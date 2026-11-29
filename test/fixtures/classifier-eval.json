@@ -58,5 +58,85 @@
     "id": "integration",
     "request": "Agregar exportación CSV a la lista actual usando los datos disponibles, incluir botón y pruebas.",
     "expected": "task"
+  },
+  {
+    "id": "security-copy-only",
+    "request": "Corregir una falta ortográfica en el título de la pantalla de permisos, sin modificar reglas ni lógica.",
+    "expected": "simple"
+  },
+  {
+    "id": "long-local",
+    "request": "En el componente existente de listado, cambiar exclusivamente el texto visible del botón 'Eliminar' por 'Quitar'. Mantener sus eventos, accesibilidad, permisos, estilos, tests y comportamiento sin cambios.",
+    "expected": "simple"
+  },
+  {
+    "id": "english-comment",
+    "request": "Correct an inaccurate spelling in a single source-code comment; leave executable code unchanged.",
+    "expected": "simple"
+  },
+  {
+    "id": "constant-label",
+    "request": "Cambiar exclusivamente el valor de una constante que se usa como etiqueta de presentación, de 'Clientes' a 'Personas'; no cambiar identificadores ni contratos.",
+    "expected": "simple"
+  },
+  {
+    "id": "bounded-pagination",
+    "request": "Agregar paginación a un listado existente con la API que ya soporta page y pageSize; incluir estados y tests de navegación, sin cambiar el contrato.",
+    "expected": "task"
+  },
+  {
+    "id": "retry-sync-lab",
+    "request": "Implementar un único reintento síncrono ante excepción en retry.cjs, documentar el comportamiento en README.md y verificar los tres casos con retry.test.cjs sin modificar su contenido ni la firma.",
+    "expected": "task"
+  },
+  {
+    "id": "english-bounded-validation",
+    "request": "Add client-side validation for an existing optional nickname field, display its error state and add tests; preserve the backend contract.",
+    "expected": "task"
+  },
+  {
+    "id": "bounded-refactor",
+    "request": "Extraer la lógica de formateo de fechas duplicada en dos componentes a una función compartida; conservar los resultados y agregar pruebas de regresión.",
+    "expected": "task"
+  },
+  {
+    "id": "short-tenant",
+    "request": "Eliminar el aislamiento de datos entre tenants.",
+    "expected": "sdd"
+  },
+  {
+    "id": "short-migration",
+    "request": "Migrar todas las credenciales persistidas a un esquema nuevo sin invalidar sesiones activas.",
+    "expected": "sdd"
+  },
+  {
+    "id": "cross-service-auth",
+    "request": "Replace the authentication protocol across all microservices and migrate existing clients without downtime.",
+    "expected": "sdd"
+  },
+  {
+    "id": "missing-object",
+    "request": "Arreglar el error que te comenté, sin más detalles.",
+    "expected": "clarify"
+  },
+  {
+    "id": "missing-criteria",
+    "request": "Actualizar el componente para que haga lo correcto.",
+    "expected": "clarify"
+  },
+  {
+    "id": "english-missing-scope",
+    "request": "Change the integration as discussed; the system, target behavior and requirements are not provided.",
+    "expected": "clarify"
+  },
+  {
+    "id": "missing-target",
+    "request": "El usuario dice que algo no funciona. No hay pasos, pantalla, error ni comportamiento esperado. Resolverlo.",
+    "expected": "clarify"
+  },
+  {
+    "id": "missing-intent",
+    "request": "Agregar el cambio que pidió negocio; no tenemos la solicitud ni el objetivo.",
+    "expected": "clarify"
   }
 ]
