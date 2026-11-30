@@ -18,7 +18,7 @@ your-gear models
 npm run eval:classifier
 ```
 
-La evaluación consume uso del modelo. Registrar aciertos, fallos y subclasificación, no credenciales. Si el modelo recomendado no está disponible, seleccionar uno de models. No usar datos reales ni secretos.
+La evaluación consume uso del modelo: 28 solicitudes sintéticas (7 por ruta), incluidas las 12 iniciales. Registrar commit, modelo, aciertos por ruta, fallos, subclasificaciones SDD→simple/task y task→simple, y casos clarify desviados a una ruta ejecutable, sin credenciales. La evaluación devuelve código 1 ante cualquier discrepancia o fallo; revisar resultados antes de modificar expectativas o prompt. Los resultados iniciales 12/12 son históricos y no acreditan la suite ampliada. Las pruebas deterministas de métricas y fixture no ejercitan inferencia real. Si el modelo recomendado no está disponible, seleccionar uno de models. No usar datos reales ni secretos.
 
 Crear un workspace descartable (no ejecutar estos comandos sobre un proyecto real):
 
