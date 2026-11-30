@@ -1,6 +1,6 @@
 # Roadmap evolutivo — Your Gear
 
-**Estado al 2026-11-27:** implementación integrada hasta 3.E.4.A; OpenSpec permite inspección, revisión y planificación SDD experimental, sin aplicación SDD. La aceptación manual avanzó en Windows con modelo real y YTK 0.1.13 sobre base descartable, pero permanece incompleta; consultar resultados y limitaciones en la [guía de aceptación](spikes/milestone-3-acceptance.md).
+**Estado al 2026-11-29:** implementación integrada hasta 3.E.4.A; OpenSpec permite inspección, revisión y planificación SDD experimental, sin aplicación SDD. La aceptación real de planificación 3.E.4.A pasó en Windows con OpenSpec 2.2.0 y modelo Pi `openai`; el Hito 3 permanece abierto por aceptación pendiente de task/verificación. Consultar resultados y límites en la [guía](spikes/milestone-3-acceptance.md).
 
 CI de implementación de referencia: [PR #28, run 45735634433](https://github.com/lucasjaviluna/your-gear/actions/runs/45735634433), exitoso en Windows, Linux y macOS: typecheck, tests, build, pack, instalación y smoke del CLI. No incluye inferencia real ni binario YTK real. El [CI del PR #23 documental](https://github.com/lucasjaviluna/your-gear/actions/runs/45506701591) también finalizó correctamente; se encuentra mergeado.
 
@@ -33,7 +33,7 @@ Skills y MCP bajo policy, configuración por usuario/proyecto, tests de herramie
 | 3.C.2 | Context Engine de lectura acotada | [#16](https://github.com/lucasjaviluna/your-gear/pull/16) |
 | 3.C.3.A | Orquestador y executor read/write/edit | [#17](https://github.com/lucasjaviluna/your-gear/pull/17) |
 | 3.C.3.B | Pruebas Node explícitas y verificación basada en evidencia | [#18](https://github.com/lucasjaviluna/your-gear/pull/18) |
-| 3.C.3.C | Contrato verificable entre planificación, ejecución y evidencia | [#28](https://github.com/lucasjaviluna/your-gear/pull/28); CI exitoso, aceptación real pendiente |
+| 3.C.3.C | Contrato verificable entre planificación, ejecución y evidencia | [#28](https://github.com/lucasjaviluna/your-gear/pull/28); CI exitoso, variantes manuales reportadas como aprobadas |
 | 3.D.1 | Journal local JSONL y consulta | [#19](https://github.com/lucasjaviluna/your-gear/pull/19) |
 | 3.D.2 | Recuperación guiada con nuevo UUID y gates | [#20](https://github.com/lucasjaviluna/your-gear/pull/20) |
 | 3.D.3 | MemoryProvider y adaptador YTK MCP opcional | [#21](https://github.com/lucasjaviluna/your-gear/pull/21) |
@@ -41,15 +41,15 @@ Skills y MCP bajo policy, configuración por usuario/proyecto, tests de herramie
 | 3.E.1 | Evaluación y decisión de proveedor OpenSpec opcional | Integrado; [ADR-006](decisions/ADR-006-optional-openspec.md) |
 | 3.E.2 | Inspección estructural de change existente | Integrado experimentalmente en PR #26 |
 | 3.E.3 | Revisión explícita de artefactos OpenSpec | Integrado experimentalmente en [PR #27](https://github.com/lucasjaviluna/your-gear/pull/27) |
-| 3.E.4.A | Planificación SDD desde change completo revisado | Propuesto; sin ejecución |
+| 3.E.4.A | Planificación SDD desde change completo revisado | Integrado experimentalmente; aceptación real de planificación aprobada |
 | 3.E.4.B | Enlace a executor y contrato de verificación con gates propios | Pendiente |
 | 3.E.4.C | Verificación SDD, sync/archive evaluados por separado | Pendiente |
 
-Los PR #13–24 y #26–29 están integrados; #25 se cerró sin merge por quedar reemplazado por #26/#27. el detalle de su CI y alcance se conserva en [seguimiento del Hito 3](milestones/milestone-3.md). El modo directo permanece por defecto, la ruta task es optativa y experimental. Por decisión del usuario se adelantó memoria agéntica para recuperación antes de SDD ([ADR-004](adr/ADR-004-optional-agent-memory.md)); YTK no es obligatorio. OpenSpec permite inspección estructural y revisión explícita, ambas experimentales; revisión no llama modelos, no persiste aprobación y no ejecuta cambios. 3.E.4.A propone planificación SDD separada; no hay aplicación SDD ejecutable.
+Los PR #13–24 y #26–29 están integrados; #25 se cerró sin merge por quedar reemplazado por #26/#27. El detalle de CI y alcance se conserva en [seguimiento del Hito 3](milestones/milestone-3.md). El modo directo permanece por defecto, la ruta task es optativa y experimental. Por decisión del usuario se adelantó memoria agéntica para recuperación antes de SDD ([ADR-004](adr/ADR-004-optional-agent-memory.md)); YTK no es obligatorio. OpenSpec permite inspección estructural, revisión explícita y planificación SDD aislada, todas experimentales; la planificación aprobada no ejecuta cambios ni concede permiso de apply.
 
-**Pendientes antes de declarar aceptación del Hito 3:** completar los casos anotados como pendientes en la [guía del Hito 3](spikes/milestone-3-acceptance.md), repetir A10 en terminal humana para comprobar el código de cancelación, completar la ampliación de evaluación semántica (12/12 casos iniciales aprobados) y obtener revisión humana de aceptación. El smoke YTK 0.1.13 pasó en base temporal; todavía faltan variantes y recuperación asistida completa. La desviación acordada permite continuar incrementos acotados, no habilitar por defecto capacidades no validadas ni usar datos reales. No certificar seguridad de producción.
+**Pendientes antes de declarar aceptación del Hito 3:** A7 de task/verificación sigue sin aceptación: el último workflow acabó `inconclusive` porque faltó evidencia de tres comprobaciones dentro del propio workflow; las comprobaciones externas no cuentan como evidencia del agente. También queda por consolidar la aceptación humana integral de task/YTK con esa evidencia. El usuario reportó como exitosas A10, A11 sin sesión, A12, las variantes del contrato y la revisión de resultados; la evaluación semántica pasó 12/12. Y7 con YTK real validó recuperación positiva, vínculo padre/hijo y bloqueo antes del executor cuando el plan pidió aclaración. 3.E.4.A sí pasó planificación real con revisión aprobada, además de los gates negativos y checks estructurales registrados en la [guía](spikes/milestone-3-acceptance.md). Mantener abierto el Hito 3 hasta resolver A7; los incrementos siguen experimentales y no se certifica seguridad de producción.
 
-**Siguiente:** PR #29 integrado con [CI exitoso](https://github.com/lucasjaviluna/your-gear/actions/runs/45737078328); se mantiene pendiente aceptación real con modelo y YTK compatible. Se adelanta un corte sin ejecución 3.E.4.A que enlaza artefactos revisados y su digest al plan, con gates de divulgación y aprobación. Antes de 3.E.4.B validar aceptación real de task/YTK y definir contrato de ejecución y evidencia. Mantener la alternativa OpenSpec opcional, validar el workflow con pruebas y conservar seguimiento explícito de la deuda de aceptación.
+**Siguiente:** repetir A7 en un fixture limpio incluyendo en el workflow las tres comprobaciones requeridas, conseguir evidencia suficiente por criterio y resultado `accepted`; después consolidar aceptación task/YTK antes de 3.E.4.B. 3.E.4.A quedó aceptado para planificación aislada experimental; OpenSpec sigue opcional y un plan aprobado no concede permiso de ejecución.
 
 ## Hitos 4–10 — Evolución de producto acordada
 

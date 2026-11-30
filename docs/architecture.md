@@ -1,6 +1,6 @@
 # Arquitectura vigente — Your Gear
 
-**Corte:** implementación integrada hasta PR #29; propuesta 3.E.4.A incluida en esta rama. Hitos 0–2 aceptados para el alcance validado; 3.A–3.E.3 y 3.C.3.C integrados con CI exitoso y aceptación real del Hito 3 pendiente. 3.E ofrece inspección y revisión OpenSpec experimentales; 3.E.4.A añade planificación aislada experimental, sin aplicación SDD. Consultar [roadmap](roadmap.md) para el estado y [seguridad](security.md) para límites. Este documento describe implementación; la [arquitectura objetivo acordada](target-architecture.md) y el [ADR-005](decisions/ADR-005-local-agentic-platform.md) registran la evolución prevista.
+**Corte:** implementación integrada hasta PR #29; 3.E.4.A está integrado y aceptado para planificación aislada experimental, sin aplicación SDD. Hitos 0–2 aceptados para el alcance validado; la aceptación global del Hito 3 sigue pendiente por A7/task-verificación, no por 3.E.4.A. Consultar [roadmap](roadmap.md) para el estado y [seguridad](security.md) para límites. Este documento describe implementación; la [arquitectura objetivo acordada](target-architecture.md) y el [ADR-005](decisions/ADR-005-local-agentic-platform.md) registran la evolución prevista.
 
 ## Componentes implementados
 
