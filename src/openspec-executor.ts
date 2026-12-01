@@ -48,6 +48,7 @@ function valid(input:SddExecutionInput):boolean {
     JSON.stringify(source.paths)===JSON.stringify(context.entries.map(entry=>entry.path)) &&
     !!source.writePaths?.length && new Set(source.writePaths).size===source.writePaths.length &&
     source.writePaths.every(path=>path!=='openspec' && !path.startsWith('openspec/') && context.entries.some(entry=>entry.path===path) && !verificationTests.includes(path)) &&
+    JSON.stringify(plan.verificationTests)===JSON.stringify(verificationTests) &&
     plan.inputDigest===openSpecPlanInputDigest(request,source,context,verificationTests) &&
     hasVerificationContract(plan,context) && isPlanApproved(plan,planDecision);
 }

@@ -110,6 +110,10 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
             const accepted=(await ask('¿Autorizar '+description+'? [s/N] ')).trim().toLowerCase()==='s';
             journal.record({kind:'tool-approval',approved:accepted}); return accepted;
           },controller.signal,writeScope,SDD_EXECUTOR_SYSTEM_PROMPT);
+          try {
+            if(refreshSddContext(cwd,result.source,controller.signal).digest!==context.digest)
+              throw new Error('El contexto cambió antes de iniciar el ejecutor SDD.');
+          } catch(error) { session.session.dispose(); throw error; }
           return executeWithSession(session,message,controller.signal);
         }});
       if(execution.status!=='awaiting-verification'){
@@ -119,9 +123,12 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
       journal.transition('verifying');
       const tests:TestEvidence[]=[];
       if(!execution.report.blockedCalls&&!execution.report.toolErrors) for(const path of run.verificationTests){
-        const evidence=await runSelectedTest(cwd,path,ask,controller.signal); tests.push(evidence);
+        const evidence=await runSelectedTest(cwd,path,async description=>{
+          const answer=await ask(description);
+          journal.record({kind:'verification-gate',gate:'test',approved:answer.trim().toLowerCase()==='s'});
+          return answer;
+        },controller.signal); tests.push(evidence);
         journal.record({kind:'test',status:evidence.status,exitCode:evidence.exitCode,outputTruncated:evidence.outputTruncated});
-        journal.record({kind:'verification-gate',gate:'test',approved:evidence.status==='exit-zero'});
         if(evidence.status!=='exit-zero')break;
       }
       const after=refreshSddContext(cwd,result.source,controller.signal);
