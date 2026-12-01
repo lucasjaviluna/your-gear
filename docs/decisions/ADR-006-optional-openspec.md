@@ -1,6 +1,6 @@
 # ADR-006 — OpenSpec como estrategia SDD opcional
 
-**Estado:** decisión de dirección, 2026-11-25; corte de estado 2026-11-29. 3.E.4.A planifica changes revisados y obtuvo aceptación real para planificación aislada en Windows. 3.E.4.B tiene un primer comando de ejecución SDD explícita en desarrollo, aún sin aceptación real. Hito 3 permanece abierto por la aceptación pendiente de task/verificación.
+**Estado:** decisión de dirección, 2026-11-25; corte de estado 2026-12-01. 3.E.4.A planifica changes revisados y obtuvo aceptación real para planificación aislada en Windows. 3.E.4.B está integrado mediante PR #32; un caso real de ejecución en fixture Windows fue aceptado con revisión delegada. Hito 3 permanece abierto por A7/task-verificación y 3.E.4.C.
 
 ## Contexto
 
@@ -26,6 +26,6 @@ El primer corte requiere pruebas deterministas de proceso, rechazo, timeout, can
 
 Se propone un corte de planificación aislada con change existente. Se reutilizan el Planner sin herramientas y el esquema de plan, vinculando el origen y contexto al digest de la entrada. La revisión de artefactos y el consentimiento de envío son decisiones separadas; la revisión de plan no habilita ejecución. Se exige schema default confirmado por el contrato JSON v2.2.0 y los cuatro artefactos done, todas las delta specs del change y presupuesto de contexto. No se admiten skips ni selección parcial. Revisar la raíz y el árbol completo, aunque solo se divulgue contexto seleccionado; una mutación observada invalida el flujo. No confundir snapshot con sandbox, validación estructural con cobertura semántica, ni plan aprobado con autoridad de ejecución. Se consultaron [fase 6 de v0](https://github.com/lucasjaviluna/your-harness-v0/blob/main/docs/PHASE_6_OPENSPEC.md), [lab SDD](https://github.com/lucasjaviluna/agent-harness-lab/blob/main/src/sdd.ts) y [contrato v2.2.0](https://github.com/Fission-AI/OpenSpec/blob/v2.2.0/docs/agent-contract.md); se reutilizan patrones, no slash commands, clasificación léxica ni lógica de permisos de otros proyectos.
 
-## Evolución 3.E.4.B/C (en desarrollo)
+## Evolución 3.E.4.B/C
 
 3.E.4.B inicia un comando `openspec run` con change y código revisados, pruebas seleccionadas, plan generado y aprobado en la misma ejecución, gate explícito de inicio, allowlist de escritura seleccionada y verificación independiente. Los archivos de OpenSpec quedan fuera del scope de escritura; no se marca tasks como done ni se ejecuta sync/archive. El primer corte es experimental, permite cambios parciales y no ofrece rollback. 3.E.4.C comienza con extracción de Requirements/Scenarios y una matriz explícita de disponibilidad de evidencia para revisión humana; no infiere cobertura semántica ni aceptación. Sync/archive requieren evaluación aparte y no forman parte de la ejecución.

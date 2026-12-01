@@ -25,4 +25,4 @@ Quedan fuera de este corte y deben evaluarse por separado con la versión fijada
 
 ## Estado
 
-Este es un primer corte aislado en desarrollo, sin integración en CLI, ejecución de sync/archive, aceptación real ni pruebas ejecutadas. No declara completo 3.E.4.C ni el Hito 3.
+El primer corte aislado se integró mediante PR #32 con una prueba automatizada de trazabilidad. Sigue sin integración en CLI ni ejecución o evaluación real de sync/archive. No declara completo 3.E.4.C ni el Hito 3.
