@@ -1,5 +1,9 @@
 # Aceptación manual — Hito 3 (workflows)
 
+## Ejecución SDD real 3.E.4.B — 2026-12-01
+
+En Windows, Node 22.23.2, OpenSpec 2.2.0 y Pi `openai/gpt-5.6-luna`, el workflow `e2951928-e5ae-40da-b403-898a6f9c2cd2` ejecutó un change `add-retry` en un fixture descartable. Codex revisó y aprobó los gates por delegación del usuario: proveedor, artefactos, contexto, divulgación, plan, inicio, operaciones, test, evidencia y revisión final. El ejecutor modificó únicamente `retry.cjs`; `retry.test.cjs` ejecutó tres escenarios y pasó con código 0, sin salida truncada. El verificador respaldó 3/3 criterios con la spec, implementación y prueba; resultado `accepted`, código 0. El journal confirmó el estado y las decisiones. Esta evidencia cubre el caso observado, no acredita cobertura general ni reemplaza revisión humana presencial. No se ejecutó sync/archive. Las pruebas automatizadas específicas también cubren rechazo de inicio, contexto alterado, prueba no vinculada y escritura fuera de scope.
+
 Estado al PR #28 (CI exitoso): pendiente de ejecución con modelo real y binario YTK real por el usuario. [CI #22](https://github.com/lucasjaviluna/your-gear/actions/runs/45504735165) pasó en Windows, Linux y macOS; PR #27 añade pruebas locales y un smoke interactivo de OpenSpec 2.2.0 en Windows. CI valida contratos, integración SDK con modelo simulado, procesos Node reales, almacenamiento local y MCP fixture; no reemplaza estas pruebas.
 
 ## Preparación (PowerShell, Windows)

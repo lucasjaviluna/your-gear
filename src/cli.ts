@@ -36,6 +36,117 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
     return;
   }
   if (args[0] === 'openspec') {
+    if (args[1] === 'run') {
+      if (!stdin.isTTY || !stdout.isTTY || !stderr.isTTY) throw new Error('La ejecución SDD requiere terminal interactiva.');
+      const { parseOpenSpecRunArgs, executeApprovedOpenSpec, refreshSddContext } = await import('./openspec-executor.ts');
+      const { planOpenSpec, SDD_PLANNER_SYSTEM_PROMPT } = await import('./openspec-plan.ts');
+      const { snapshotOpenSpec } = await import('./openspec-inspect.ts');
+      const { safePreview, runSelectedTest } = await import('./verification-evidence.ts');
+      const { verifyTask } = await import('./verification.ts');
+      const { createWorkflowJournal } = await import('./workflow-journal.ts');
+      const run = parseOpenSpecRunArgs(args.slice(2));
+      const cwd=resolve(process.cwd()), agentDir=join(homedir(),'.your-gear');
+      const tree=snapshotOpenSpec(cwd,run.change);
+      const prefix=`openspec/changes/${run.change}/`;
+      const files=[prefix+'proposal.md',prefix+'design.md',prefix+'tasks.md',...tree.specPaths];
+      if(new Set([...files,...run.contextFiles,...run.verificationTests]).size>8)
+        throw new Error('La selección SDD completa supera el límite de ocho archivos de contexto.');
+      state.journal=createWorkflowJournal(cwd,agentDir);
+      const journal=state.journal;
+      journal.transition('classifying'); journal.transition('route-review');
+      journal.record({kind:'route',recommended:'sdd',decision:'sdd'});
+      journal.transition('context-review');
+      const approval=(description:string)=>requestApproval(description,controller.signal,()=>controller.abort());
+      const ask=async(description:string)=>{
+        const answer=(await approval(description))?'s':'n';
+        if(description.startsWith('Revisar código y pruebas seleccionados') && answer==='s') {
+          const {collectContext}=await import('./context-engine.ts');
+          const reviewed=collectContext(cwd,[...files,...run.contextFiles,...run.verificationTests],controller.signal);
+          journal.record({kind:'context',digest:reviewed.digest,files:reviewed.entries.length,approved:true});
+        }
+        return answer;
+      };
+      const settings=readSettings(cwd,agentDir);
+      const plannerConfig=readConfiguration(['SDD plan'],process.env,settings,'planner');
+      const runtimeConfig=plannerConfig;
+      let modelRuntime:Awaited<ReturnType<typeof import('@earendil-works/pi-coding-agent').ModelRuntime.create>>|undefined;
+      const getRuntime=async()=>{
+        if(modelRuntime)return modelRuntime;
+        const {ModelRuntime}=await import('@earendil-works/pi-coding-agent');
+        const runtime=runtimeConfig.authMode==='pi-subscription'?await ModelRuntime.create():await (async()=>{
+          mkdirSync(agentDir,{recursive:true,mode:0o700});
+          return ModelRuntime.create({authPath:join(agentDir,'auth.json'),modelsPath:join(agentDir,'models.json')});
+        })();
+        modelRuntime=runtime;
+        return runtime;
+      };
+      const result=await planOpenSpec({cwd,script:run.script,change:run.change,files,contextFiles:run.contextFiles,
+        verificationTests:run.verificationTests,writePaths:run.writePaths,request:run.request,interactive:true,signal:controller.signal,
+        approve:approval,ask,complete:async message=>{
+          const {createToolFreeSession,runToolFreeSession}=await import('./tool-free-agent.ts');
+          journal.transition('planning');
+          const runtime=await getRuntime(), model=await selectModel(plannerConfig,runtime);
+          stderr.write(`Your Gear SDD planner: ${model.provider}/${model.id} (${plannerConfig.authMode})\n`);
+          const session=await createToolFreeSession({cwd,agentDir,modelRuntime:runtime,model},SDD_PLANNER_SYSTEM_PROMPT);
+          return runToolFreeSession(session,complete=>complete(message),controller.signal);
+        }});
+      if(result.status!=='planned'){
+        journal.finish(result.status==='cancelled'?'cancelled':'blocked');
+        stdout.write(safePreview(result)+'\n'); process.exitCode=1; return;
+      }
+      const context=refreshSddContext(cwd,result.source,controller.signal);
+      journal.transition('plan-review');
+      journal.record({kind:'plan',digest:result.plan.digest,version:result.plan.version,criteria:result.plan.acceptanceCriteria.length,decision:'approved'});
+      const executorConfig=readConfiguration(['SDD execution'],process.env,settings,'executor');
+      const execution=await executeApprovedOpenSpec({cwd,request:run.request,source:result.source,context,plan:result.plan,
+        planDecision:result.planDecision,verificationTests:run.verificationTests},{ask,signal:controller.signal,
+        refreshContext:()=>refreshSddContext(cwd,result.source,controller.signal),execute:async(message,writeScope)=>{
+          journal.transition('execution-review');
+          const runtime=await getRuntime(),model=await selectModel(executorConfig,runtime);
+          stderr.write(`Your Gear SDD executor: ${model.provider}/${model.id}\n`);
+          journal.transition('executing');
+          const {createExecutorSession,executeWithSession,SDD_EXECUTOR_SYSTEM_PROMPT}=await import('./executor-agent.ts');
+          const session=await createExecutorSession({cwd,agentDir,modelRuntime:runtime,model},async description=>{
+            const accepted=(await ask('¿Autorizar '+description+'? [s/N] ')).trim().toLowerCase()==='s';
+            journal.record({kind:'tool-approval',approved:accepted}); return accepted;
+          },controller.signal,writeScope,SDD_EXECUTOR_SYSTEM_PROMPT);
+          try {
+            if(refreshSddContext(cwd,result.source,controller.signal).digest!==context.digest)
+              throw new Error('El contexto cambió antes de iniciar el ejecutor SDD.');
+          } catch(error) { session.session.dispose(); throw error; }
+          return executeWithSession(session,message,controller.signal);
+        }});
+      if(execution.status!=='awaiting-verification'){
+        journal.finish(execution.status); stdout.write(safePreview({workflowId:journal.id,...execution})+'\n'); process.exitCode=1; return;
+      }
+      journal.record({kind:'execution',blockedCalls:execution.report.blockedCalls,toolErrors:execution.report.toolErrors});
+      journal.transition('verifying');
+      const tests:TestEvidence[]=[];
+      if(!execution.report.blockedCalls&&!execution.report.toolErrors) for(const path of run.verificationTests){
+        const evidence=await runSelectedTest(cwd,path,async description=>{
+          const answer=await ask(description);
+          journal.record({kind:'verification-gate',gate:'test',approved:answer.trim().toLowerCase()==='s'});
+          return answer;
+        },controller.signal); tests.push(evidence);
+        journal.record({kind:'test',status:evidence.status,exitCode:evidence.exitCode,outputTruncated:evidence.outputTruncated});
+        if(evidence.status!=='exit-zero')break;
+      }
+      const after=refreshSddContext(cwd,result.source,controller.signal);
+      const verifierConfig=readConfiguration(['SDD verification'],process.env,settings,'verifier');
+      const verification=await verifyTask({request:run.request,plan:result.plan,report:execution.report,before:context,after,tests},{ask,
+        signal:controller.signal,refreshDigest:()=>refreshSddContext(cwd,result.source,controller.signal).digest,
+        onDecision:(gate,approved)=>journal.record({kind:'verification-gate',gate,approved}),complete:async message=>{
+          const runtime=await getRuntime(),model=await selectModel(verifierConfig,runtime);
+          stderr.write(`Your Gear SDD verifier: ${model.provider}/${model.id}\n`);
+          const {createVerifierSession,verifyWithSession}=await import('./verifier-agent.ts');
+          return verifyWithSession(await createVerifierSession({cwd,agentDir,modelRuntime:runtime,model}),message,controller.signal);
+        }});
+      journal.record({kind:'verification',status:verification.status,supported:verification.criteria.filter(row=>row.status==='supported').length,total:result.plan.acceptanceCriteria.length});
+      journal.finish(verification.status);
+      stdout.write(safePreview({workflowId:journal.id,source:result.source,plan:result.plan,planDecision:result.planDecision,execution,tests:tests.map(({path,status,exitCode,outputTruncated})=>({path,status,exitCode,outputTruncated})),verification})+'\n');
+      if(verification.status!=='accepted')process.exitCode=1;
+      return;
+    }
     if (args[1] === 'plan' && args.length >= 8) {
       if (!stdin.isTTY || !stdout.isTTY) throw new Error('La planificación SDD requiere terminal interactiva.');
       const { planOpenSpec, SDD_PLANNER_SYSTEM_PROMPT } = await import('./openspec-plan.ts');

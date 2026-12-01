@@ -1,6 +1,6 @@
 # 3.E — Evaluación inicial de SDD y OpenSpec
 
-**Estado:** evaluación y decisión completadas, 2026-11-25; integración y aceptación pendientes. Ver [ADR-006](../decisions/ADR-006-optional-openspec.md) y [evidencia de Hito 3](milestone-3-acceptance.md).
+**Estado:** evaluación y decisión completadas, 2026-11-25; inspección/revisión y planificación 3.E.4.A integradas, aceptación real de planificación aprobada en Windows el 2026-11-29. Ejecución acotada 3.E.4.B en desarrollo; no se evaluaron sync/archive. Ver [ADR-006](../decisions/ADR-006-optional-openspec.md) y [evidencia de Hito 3](milestone-3-acceptance.md).
 
 ## Necesidad y decisión
 
