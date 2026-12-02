@@ -227,6 +227,10 @@ async function main(controller: AbortController, state: CliState): Promise<void>
     return;
   }
   if (args[0] === 'workflows' || args[0] === 'workflow') throw new Error('Uso: your-gear workflows | your-gear workflow ID');
+  const auto = args[0] === '--auto';
+  if (auto && (!stdin.isTTY || !stdout.isTTY || !stderr.isTTY)) {
+    throw new Error('La entrada automática requiere terminal interactiva.');
+  }
   const recovering = args[0] === '--recover';
   const executing = args[0] === '--run-task' || recovering;
   let taskStart = recovering ? 2 : 1;
@@ -236,7 +240,7 @@ async function main(controller: AbortController, state: CliState): Promise<void>
   if (useMemory) taskStart++;
   const recording = recovering || explicitRecord || useMemory;
   const planning = args[0] === '--plan' || executing;
-  const review = args[0] === '--review-route' || planning;
+  const review = auto || args[0] === '--review-route' || planning;
   const classify = args[0] === '--analyze-only' || review;
   if (review && (!stdin.isTTY || !stderr.isTTY)) {
     throw new Error('La revisión de ruta requiere una terminal interactiva.');
@@ -246,6 +250,8 @@ async function main(controller: AbortController, state: CliState): Promise<void>
   const planningArgs = taskArgs ?? (planning ? parsePlanningArgs(args.slice(1)) : undefined);
   const assisted = recovering && taskArgs?.promptArgs.length === 0;
   let request = classify && !assisted ? analysisPrompt(planningArgs?.promptArgs ?? args.slice(1)) : undefined;
+  const autoRequest = auto && request !== undefined ? createRequest('auto', request) : undefined;
+  if (autoRequest) beginRequest(state, autoRequest);
   const ask = async (description: string): Promise<string> => {
     const rl = createInterface({ input: stdin, output: stderr });
     const onInterrupt = () => { controller.abort(); rl.close(); };
@@ -360,6 +366,37 @@ async function main(controller: AbortController, state: CliState): Promise<void>
   stderr.write(`Your Gear: ${model.provider}/${model.id} (${config.authMode})\n`);
 
   const cwd = resolve(process.cwd());
+  if (autoRequest) {
+    const { runAutoRequest } = await import('./auto-request.ts');
+    const { createClassifierSession, classifyWithSession } = await import('./assessment-agent.ts');
+    const result = await runAutoRequest(autoRequest, {
+      signal: controller.signal, ask,
+      classify: async prompt => {
+        const session = await createClassifierSession({ cwd, agentDir, modelRuntime, model });
+        return classifyWithSession(session, prompt, controller.signal);
+      },
+      executeDirect: async directRequest => {
+        const { runDirectRequest } = await import('./direct-request.ts');
+        const directConfig = readConfiguration([directRequest.prompt], process.env, settings, 'default');
+        const directModel = await selectModel(directConfig, modelRuntime);
+        stderr.write(`Your Gear auto: simple -> direct (${directModel.provider}/${directModel.id})\n`);
+        const directResult = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model: directModel }, {
+          interactive: Boolean(stdin.isTTY && stdout.isTTY && stderr.isTTY), signal: controller.signal,
+          approve: description => requestApproval(description, controller.signal, () => controller.abort()),
+          output: text => { stdout.write(text); },
+          diagnostic: text => { stderr.write(text); },
+        });
+        if (directResult.status !== 'completed') throw directResult.error;
+      },
+    });
+    state.status = result.status;
+    if (result.status !== 'completed') {
+      const { safePreview } = await import('./verification-evidence.ts');
+      stdout.write(safePreview(result) + '\n');
+      process.exitCode = 1;
+    }
+    return;
+  }
   if (classificationRequest !== undefined) {
     if (controller.signal.aborted) throw new Error('La ejecución fue cancelada.');
     const { createClassifierSession, classifyWithSession } = await import('./assessment-agent.ts');

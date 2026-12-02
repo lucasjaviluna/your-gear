@@ -4,7 +4,7 @@ import type { RouteDecision } from './route-review.ts';
 import type { ExecutionOutcome } from './task-orchestrator.ts';
 import type { VerificationResult } from './verification.ts';
 
-export type RequestRoute = 'direct' | 'task' | 'sdd';
+export type RequestRoute = 'direct' | 'task' | 'sdd' | 'auto';
 export type RequestIdentity<R extends RequestRoute = RequestRoute> = Readonly<{ id: string; route: R }>;
 export type Request<R extends RequestRoute = RequestRoute> = RequestIdentity<R> & Readonly<{ prompt: string }>;
 export type WorkflowStatus = Terminal | 'needs-clarification';

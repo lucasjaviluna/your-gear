@@ -33,7 +33,7 @@ Pi SDK 1.6.0 proporciona runtime, eventos, herramientas, recursos y sesiones. `@
 | Configuración y auth | `config.ts`, `model-selection.ts`, ModelRuntime de Pi |
 | Política de herramientas | `policy.ts`, `gate.ts`, `approval.ts` |
 | Sesiones y extensibilidad directa | `sessions.ts`, `skills.ts`, `mcp.ts` |
-| Clasificación y decisión de ruta | `assessment.ts`, `assessment-agent.ts`, `route-review.ts` |
+| Clasificación y decisión de ruta | `assessment.ts`, `assessment-agent.ts`, `route-review.ts`, `auto-request.ts` |
 | Contexto y planificación | `context-engine.ts`, `plan.ts`, `planner-agent.ts` |
 | Ejecución de task | `task-orchestrator.ts`, `executor-agent.ts` |
 | Evidencia y revisión | `verification-evidence.ts`, `verification.ts`, `verifier-agent.ts` |
@@ -76,3 +76,7 @@ Reutilizar SDK antes de abstraer. Mantener políticas fuera del LLM; validar nue
 ### Contrato de solicitud (4.A.2)
 
 Las rutas de ejecución explícitas direct, task y SDD comparten identidad UUID y resultado de intento en `request.ts`. El CLI presenta inicio y resultado por stderr; las respuestas existentes por stdout no cambian. El modo solicitado no implica autoridad. Desde 4.A.3 los workflows registrados por CLI guardan en la cabecera JSONL v2 el requestId y requestRoute (modo solicitado), además del UUID de workflow. Se muestran en consultas y el resumen stderr incluye workflowId cuando existe. El lector conserva la forma serializada de v1, incluidos digests históricos; las recuperaciones conservan el vínculo parentId/parentDigest y generan otra identidad. No se habilita registro automático para direct ni task sin --record/--memory; no se importan permisos. Las consultas y planificación aislada no generan solicitudes de ejecución.
+
+### Entrada automática (4.B.1)
+
+`--auto` es optativo e interactivo. Comparte classifier/reviewRoute y, solo si se recomienda y selecciona simple, ejecuta `runDirectRequest` con el mismo UUID, modelo general y sesión efímera. Task/SDD aún requieren comandos explícitos; aclaración, rechazo y errores no ejecutan ni hacen fallback. No admite flags adicionales ni activa conectores. La selección no sustituye gates de tools. El modo por defecto sigue siendo direct.
