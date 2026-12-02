@@ -4,9 +4,8 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { stdin, stdout, stderr } from 'node:process';
 import { createInterface } from 'node:readline/promises';
-import { requestApproval, serializeApprovals } from './approval.ts';
+import { requestApproval } from './approval.ts';
 import { readConfiguration, readSettings, USAGE } from './config.ts';
-import { createToolCallHandler } from './gate.ts';
 import { analysisPrompt } from './assessment.ts';
 import { approveContext, collectContext, parsePlanningArgs } from './context-engine.ts';
 import { parseTaskArgs, runSelectedTest, type TestEvidence } from './verification-evidence.ts';
@@ -15,9 +14,7 @@ import { createWorkflowJournal, inspectWorkflow, listWorkflows, type WorkflowJou
 import { prepareRecovery, assertRecoverySource, recoveryRequest } from './workflow-recovery.ts';
 import type { WorkflowMemory } from './memory/workflow-memory.ts';
 import { selectModel } from './model-selection.ts';
-import { createResponseOutput, redactError } from './response-output.ts';
-import { resolveSkill } from './skills.ts';
-import { createToolTrace, traceApproval, traceSession } from './tool-trace.ts';
+import { redactError } from './response-output.ts';
 
 async function main(controller: AbortController, state: { journal?: WorkflowJournal; memory?: WorkflowMemory }): Promise<void> {
   if (Number(process.versions.node.split('.')[0]) < 22 ||
@@ -293,8 +290,7 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
     state.journal.transition('classifying');
   }
   const journal = state.journal;
-  const { createSessionManager, parseSessionArgs } = await import('./sessions.ts');
-  const { approveMcpStart, controlledMcpExtension, mcpToolNames, readMcpServer, waitForMcpTools } = await import('./mcp.ts');
+  const { parseSessionArgs } = await import('./sessions.ts');
   const showStatus = args.length === 2 && args[0] === 'auth' && args[1] === 'status';
   const listModels = args.length === 1 && args[0] === 'models';
   const sessionArgs = parseSessionArgs(classify ? ['classify'] : args);
@@ -310,7 +306,7 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
   const executorConfig = executing ? readConfiguration(['execute'], process.env, settings, 'executor') : undefined;
   const verifierConfig = executing ? readConfiguration(['verify'], process.env, settings, 'verifier') : undefined;
 
-  const { createAgentSession, DefaultResourceLoader, ModelRuntime, SettingsManager } =
+  const { ModelRuntime } =
     await import('@earendil-works/pi-coding-agent');
 
   // Subscription mode intentionally uses Pi's own credential store. No token
@@ -496,76 +492,17 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
     if (decision.status === 'cancelled') process.exitCode = 1;
     return;
   }
-  const skillPath = sessionArgs.skillPath ? resolveSkill(cwd, sessionArgs.skillPath) : undefined;
-  const signal = controller.signal;
-  const checkCancelled = () => { if (signal.aborted) throw new Error('La ejecución fue cancelada.'); };
-  checkCancelled();
-  const approve = traceApproval(serializeApprovals(
-    description => requestApproval(description, signal, () => controller.abort()), signal,
-  ), text => stderr.write(text));
-  const mcpServer = sessionArgs.mcpName ? readMcpServer(agentDir, sessionArgs.mcpName) : undefined;
-  if (mcpServer) {
-    try { await approveMcpStart(mcpServer, cwd, approve); }
-    catch (error) { checkCancelled(); throw error; }
-  }
-  checkCancelled();
-  const mcpTools = mcpServer ? mcpToolNames(mcpServer) : [];
-  const tools = ['read', 'write', 'edit', 'bash', ...mcpTools];
-  const settingsManager = SettingsManager.inMemory({ defaultTools: tools });
-  const authorize = createToolCallHandler(cwd, approve, mcpTools, signal);
-  const loader = new DefaultResourceLoader({
-    cwd, agentDir, settingsManager,
-    noExtensions: true, noSkills: true, noPromptTemplates: true,
-    noThemes: true, noContextFiles: true, additionalSkillPaths: skillPath ? [skillPath] : [],
-    extensionFactories: [...(mcpServer ? [controlledMcpExtension(mcpServer, agentDir)] : []), (pi) => { pi.on('tool_call', async (event) => {
-      const result = await authorize(event);
-      if (result?.block) stderr.write(`Your Gear: herramienta ${event.toolName} bloqueada: ${result.reason}\n`);
-      return result;
-    }); }],
+  const { createDirectRequest, runDirectRequest } = await import('./direct-request.ts');
+  const directRequest = createDirectRequest({ prompt: config.prompt, mode: sessionArgs.mode,
+    skillPath: sessionArgs.skillPath, mcpName: sessionArgs.mcpName });
+  stderr.write(`Your Gear request: ${directRequest.id}\n`);
+  const result = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model }, {
+    interactive: Boolean(stdin.isTTY && stdout.isTTY), signal: controller.signal,
+    approve: description => requestApproval(description, controller.signal, () => controller.abort()),
+    output: text => { stdout.write(text); },
+    diagnostic: text => { stderr.write(text); },
   });
-  await loader.reload();
-  if (skillPath && (loader.getSkills().skills.length !== 1 || loader.getSkills().diagnostics.some(item => item.type === 'error'))) {
-    throw new Error('No se pudo cargar la skill seleccionada. Revisá su formato.');
-  }
-  const sessionManager = await createSessionManager(cwd, agentDir, sessionArgs.mode);
-  checkCancelled();
-  const { session, extensionsResult } = await createAgentSession({
-    cwd, agentDir, modelRuntime, model, settingsManager,
-    sessionManager,
-    resourceLoader: loader, tools,
-  });
-  traceSession(sessionArgs.mode, text => stderr.write(text));
-  const output = createResponseOutput((text) => stdout.write(text));
-  const traceTool = createToolTrace((text) => stderr.write(text), mcpTools);
-  const unsubscribe = session.subscribe((event) => {
-    output.onEvent(event);
-    if (event.type === 'tool_execution_start' || event.type === 'tool_execution_end') traceTool(event);
-  });
-  const onAbort = () => { void session.abort().catch(() => stderr.write('Your Gear: no se pudo cancelar la sesión del SDK.\n')); };
-  signal.addEventListener('abort', onAbort, { once: true });
-  try {
-    checkCancelled();
-    if (extensionsResult.errors.length > 0) {
-      throw new Error(`Error cargando extensiones de seguridad (${extensionsResult.errors.length}).`);
-    }
-    if (mcpServer) {
-      await session.bindExtensions({});
-      await waitForMcpTools(mcpTools, () => session.agent.state.tools.map(tool => tool.name), 10000, signal);
-      stderr.write(`Your Gear: MCP ${mcpServer.name} listo\n`);
-    }
-    checkCancelled();
-    await session.prompt(config.prompt);
-    checkCancelled();
-    output.finish(session.getLastAssistantText());
-  } finally {
-    signal.removeEventListener('abort', onAbort);
-    unsubscribe();
-    try {
-      if (mcpServer) await session.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' });
-    } finally {
-      session.dispose();
-    }
-  }
+  if (result.status !== 'completed') throw result.error;
 }
 
 const controller = new AbortController();

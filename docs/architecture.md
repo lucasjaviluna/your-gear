@@ -25,11 +25,11 @@ Usuario / terminal (CLI)
   +-- Configuración, selección de modelo, auth Pi, policy, aprobación y cancelación
 ```
 
-Pi SDK 1.6.0 proporciona runtime, eventos, herramientas, recursos y sesiones. `@earendil-works/pi-mcp` 1.6.0 proporciona el cliente stdio para memoria. Your Gear no es un fork, ni YTK es una dependencia obligatoria del proceso directo. Hay inspección OpenSpec experimental explícita, sin workflow SDD; no hay TUI, servidor web ni motor declarativo genérico.
+Pi SDK 1.6.0 proporciona runtime, eventos, herramientas, recursos y sesiones. `@earendil-works/pi-mcp` 1.6.0 proporciona el cliente stdio para memoria. Your Gear no es un fork, ni YTK es una dependencia obligatoria del proceso directo. Hay inspección, planificación y ejecución OpenSpec experimentales y explícitas; no hay TUI, servidor web ni motor declarativo genérico.
 
 | Área | Implementación principal |
 | --- | --- |
-| Entrada, salida y coordinación | `src/cli.ts`, `src/response-output.ts`, `src/tool-trace.ts` |
+| Entrada, salida y coordinación | `src/cli.ts`, `src/direct-request.ts` (límite de aplicación para direct), `src/response-output.ts`, `src/tool-trace.ts` |
 | Configuración y auth | `config.ts`, `model-selection.ts`, ModelRuntime de Pi |
 | Política de herramientas | `policy.ts`, `gate.ts`, `approval.ts` |
 | Sesiones y extensibilidad directa | `sessions.ts`, `skills.ts`, `mcp.ts` |
@@ -40,7 +40,7 @@ Pi SDK 1.6.0 proporciona runtime, eventos, herramientas, recursos y sesiones. `@
 | Persistencia y recuperación | `workflow-journal.ts`, `workflow-recovery.ts` |
 | Memoria opcional | `memory/provider.ts`, `memory/config.ts`, `memory/ytk.ts`, `memory/checkpoint.ts`, `memory/workflow-memory.ts`, `memory/commands.ts` |
 
-El CLI todavía coordina partes del workflow; no existe una API pública independiente de orquestación. El runtime usa directamente primitivas del SDK y helpers concretos (por ejemplo `tool-free-agent.ts`), no una capa universal de adaptadores.
+El CLI conserva parsing, configuración, selección de modelo, task, SDD y diagnóstico. El modo directo delega la sesión, streaming, gates y limpieza a `runDirectRequest`, con callbacks explícitos de salida y autorización, señal de cancelación y UUID de intento. El resultado no es aceptación de tarea ni recuperación. Todavía no existe una API pública independiente para todas las rutas. El runtime usa directamente primitivas del SDK y helpers concretos (por ejemplo `tool-free-agent.ts`), no una capa universal de adaptadores.
 
 ## Modos de trabajo y fronteras
 
