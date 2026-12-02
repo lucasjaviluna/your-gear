@@ -29,14 +29,14 @@ type Metadata =
   | { kind: 'test'; status: 'exit-zero'|'failed'|'error'|'skipped'|'stale'; exitCode: number|null; outputTruncated: boolean }
   | { kind: 'verification'; status: 'accepted'|'needs-review'|'cancelled'|'inconclusive'; supported: number; total: number };
 type Event = { seq: number; at: string; stage: Stage } | { seq: number; at: string; metadata: Metadata };
-type WorkflowRequest = RequestIdentity<'task' | 'sdd'>;
+type WorkflowRequest = RequestIdentity<'task' | 'sdd' | 'auto'>;
 type Header = { schema: 1; id: string; workspace: string } |
   { schema: 2; id: string; workspace: string; requestId: string; requestRoute: WorkflowRequest['route'] };
 export type WorkflowRecord = { id: string; stage: Stage; complete: boolean; effectsMayHaveOccurred: boolean; events: Event[];
   requestId?: string; requestRoute?: WorkflowRequest['route'] };
 
 function validRequest(id: unknown, route: unknown): boolean {
-  return typeof id === 'string' && ID.test(id) && (route === 'task' || route === 'sdd');
+  return typeof id === 'string' && ID.test(id) && (route === 'task' || route === 'sdd' || route === 'auto');
 }
 
 function validTransition(from: Stage, to: Stage): boolean {

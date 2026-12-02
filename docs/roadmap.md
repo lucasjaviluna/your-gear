@@ -60,7 +60,7 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 
 | Hito | Objetivo                   | Estado    |
 | ---- | -------------------------- | --------- |
-| 4    | Unified Request Management | 4.A.1–3 integrados; 4.B.1 propuesto |
+| 4    | Unified Request Management | 4.A.1–3 y 4.B.1 integrados; 4.B.2 propuesto |
 | 5    | Connector Management       | Pendiente |
 | 6    | Reliability & Resilience   | Pendiente |
 | 7    | Advanced Context & Memory  | Pendiente |
@@ -75,7 +75,7 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 **Objetivo:** que el desarrollador envíe una solicitud y el harness coordine la estrategia apropiada, sin necesidad de conocer los comandos de cada agente.
 
 - 4.A.1: `direct-request.ts` extrae la ejecución directa del CLI; PR #33 integrado y CI exitoso en tres plataformas. 4.A.2: contrato común `request.ts` y trazas de resultado en stderr para ejecución directa, task y SDD explícitas; PR #34 integrado y CI exitoso. 4.A.3: correlación persistente de requests con journal v2 para workflows registrados, lectura compatible de v1 y nuevos UUID en recuperación; PR #35 integrado y CI exitoso. Pendiente aceptación real; no cambia la entrada por defecto. Ver [seguimiento del Hito 4](milestones/milestone-4.md).
-- 4.B.1: entrada opt-in `--auto`, clasificación LLM sin tools, revisión humana, simple confirmada delegada a direct con mismo UUID. Task/SDD bloqueadas con indicaciones, clarify/cancelación sin ejecución. 4.B.2: integrar dispatch de task y SDD con sus requisitos explícitos y gates; rutas explícitas permanecen disponibles.
+- 4.B.1: entrada opt-in `--auto` integrada en PR #36 y CI exitoso. 4.B.2: dispatch directo/task/SDD con misma identidad, una clasificación/revisión, parámetros de workflow explícitos y gates existentes. Task auto registrada; SDD sigue experimental. Rutas explícitas permanecen disponibles; aceptación real pendiente.
 - 4.C: lifecycle de solicitud, resultados parciales, cancelación y recuperación enlazada; sesiones interactivas básicas si aportan valor sin anticipar la TUI.
 
 **Criterio:** una solicitud simple, una task y una SDD habilitada usan la misma entrada y conservan políticas, gates y resultados explícitos. La aclaración o ausencia de capacidad requerida no ejecuta efectos. El CLI directo y las rutas actuales mantienen sus pruebas de regresión. No introducir automáticamente fuentes externas de requests; evaluarlas según caso real.
