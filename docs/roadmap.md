@@ -60,7 +60,7 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 
 | Hito | Objetivo                   | Estado    |
 | ---- | -------------------------- | --------- |
-| 4    | Unified Request Management | 4.A iniciado; revisión y CI pendientes |
+| 4    | Unified Request Management | 4.A.1 integrado; 4.A.2 propuesto |
 | 5    | Connector Management       | Pendiente |
 | 6    | Reliability & Resilience   | Pendiente |
 | 7    | Advanced Context & Memory  | Pendiente |
@@ -74,7 +74,7 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 
 **Objetivo:** que el desarrollador envíe una solicitud y el harness coordine la estrategia apropiada, sin necesidad de conocer los comandos de cada agente.
 
-- 4.A (primer corte): `direct-request.ts` extrae la ejecución directa del CLI, conserva gates y expone solicitud/resultado con UUID de intento. Todavía falta correlacionar task/SDD y llevar su coordinación al límite de aplicación; no cambia la entrada por defecto. Ver [seguimiento del Hito 4](milestones/milestone-4.md).
+- 4.A.1: `direct-request.ts` extrae la ejecución directa del CLI; PR #33 integrado y CI exitoso en tres plataformas. 4.A.2: contrato común `request.ts` y trazas de resultado en stderr para ejecución directa, task y SDD explícitas. 4.A.3: pendiente correlación persistente con journal e intentos de recuperación; no cambia la entrada por defecto. Ver [seguimiento del Hito 4](milestones/milestone-4.md).
 - 4.B: entrada unificada y selección semántica de direct/simple, task, SDD opcional o clarify; rutas explícitas para diagnóstico y automatización.
 - 4.C: lifecycle de solicitud, resultados parciales, cancelación y recuperación enlazada; sesiones interactivas básicas si aportan valor sin anticipar la TUI.
 

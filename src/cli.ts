@@ -15,8 +15,16 @@ import { prepareRecovery, assertRecoverySource, recoveryRequest } from './workfl
 import type { WorkflowMemory } from './memory/workflow-memory.ts';
 import { selectModel } from './model-selection.ts';
 import { redactError } from './response-output.ts';
+import { createRequest, requestOutcome, formatRequestOutcome, taskRouteStatus, workflowOutcomeStatus, type RequestIdentity, type RequestStatus } from './request.ts';
 
-async function main(controller: AbortController, state: { journal?: WorkflowJournal; memory?: WorkflowMemory }): Promise<void> {
+type CliState = { journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus };
+
+function beginRequest(state: CliState, request: RequestIdentity): void {
+  state.request = { id: request.id, route: request.route };
+  stderr.write(`Your Gear request: ${request.id}\n`);
+}
+
+async function main(controller: AbortController, state: CliState): Promise<void> {
   if (Number(process.versions.node.split('.')[0]) < 22 ||
       (Number(process.versions.node.split('.')[0]) === 22 && Number(process.versions.node.split('.')[1]) < 19)) {
     throw new Error('Se requiere Node.js >=22.19.0 (requisito de Pi SDK 1.6.0).');
@@ -42,6 +50,7 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
       const { verifyTask } = await import('./verification.ts');
       const { createWorkflowJournal } = await import('./workflow-journal.ts');
       const run = parseOpenSpecRunArgs(args.slice(2));
+      beginRequest(state, createRequest('sdd', run.request));
       const cwd=resolve(process.cwd()), agentDir=join(homedir(),'.your-gear');
       const tree=snapshotOpenSpec(cwd,run.change);
       const prefix=`openspec/changes/${run.change}/`;
@@ -89,6 +98,7 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
         }});
       if(result.status!=='planned'){
         journal.finish(result.status==='cancelled'?'cancelled':'blocked');
+        state.status = result.status;
         stdout.write(safePreview(result)+'\n'); process.exitCode=1; return;
       }
       const context=refreshSddContext(cwd,result.source,controller.signal);
@@ -114,7 +124,7 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
           return executeWithSession(session,message,controller.signal);
         }});
       if(execution.status!=='awaiting-verification'){
-        journal.finish(execution.status); stdout.write(safePreview({workflowId:journal.id,...execution})+'\n'); process.exitCode=1; return;
+        journal.finish(execution.status); state.status = execution.status; stdout.write(safePreview({workflowId:journal.id,...execution})+'\n'); process.exitCode=1; return;
       }
       journal.record({kind:'execution',blockedCalls:execution.report.blockedCalls,toolErrors:execution.report.toolErrors});
       journal.transition('verifying');
@@ -140,6 +150,7 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
         }});
       journal.record({kind:'verification',status:verification.status,supported:verification.criteria.filter(row=>row.status==='supported').length,total:result.plan.acceptanceCriteria.length});
       journal.finish(verification.status);
+      state.status = workflowOutcomeStatus(execution, verification);
       stdout.write(safePreview({workflowId:journal.id,source:result.source,plan:result.plan,planDecision:result.planDecision,execution,tests:tests.map(({path,status,exitCode,outputTruncated})=>({path,status,exitCode,outputTruncated})),verification})+'\n');
       if(verification.status!=='accepted')process.exitCode=1;
       return;
@@ -274,10 +285,12 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
     }
   }
   const classificationRequest = recovering && request !== undefined ? recoveryRequest(request) : request;
+  if (executing && classificationRequest !== undefined) beginRequest(state, createRequest('task', classificationRequest));
   const recovery = recovering && request !== undefined ? await prepareRecovery({
     cwd: process.cwd(), agentDir: join(homedir(), '.your-gear'), id: args[1], remaining: request, files: taskArgs?.files ?? [],
   }, ask, controller.signal) : undefined;
   if (recovering && !recovery) {
+    state.status = 'cancelled';
     stdout.write(JSON.stringify({ status: 'cancelled' }, null, 2) + '\n');
     process.exitCode = 1;
     return;
@@ -359,6 +372,7 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
     if (executing && (decision.status !== 'selected' || decision.route !== 'task')) {
       stdout.write(JSON.stringify({ workflowId: journal?.id, assessment, decision, execution: { status: 'blocked', reason: 'La ejecución experimental requiere selección explícita de task.' } }, null, 2) + '\n');
       journal?.finish(decision.status === 'cancelled' ? 'cancelled' : 'blocked');
+      state.status = taskRouteStatus(decision) ?? 'blocked';
       process.exitCode = 1;
       return;
     }
@@ -376,6 +390,7 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
       journal?.record({ kind: 'context', digest: context.digest, files: context.entries.length, approved: contextApproved });
       if (!contextApproved) {
         journal?.finish('cancelled');
+        if (executing) state.status = 'cancelled';
         stdout.write(JSON.stringify({ workflowId: journal?.id, assessment, decision, context: contextSummary, planDecision: { status: 'cancelled' } }, null, 2) + '\n');
         process.exitCode = 1;
         return;
@@ -475,6 +490,7 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
         } else {
           journal?.finish(planDecision.status === 'cancelled' ? 'cancelled' : execution.status === 'awaiting-verification' ? 'failed' : execution.status);
         }
+        state.status = workflowOutcomeStatus(execution, verification, planDecision.status);
         stdout.write(JSON.stringify({ workflowId: journal?.id, assessment, decision, context: contextSummary, plan, planDecision, execution,
           tests: tests.map(({ path, status, exitCode, outputTruncated }) => ({ path, status, exitCode, outputTruncated })), verification }, null, 2) + '\n');
         if (controller.signal.aborted) process.exitCode = 130;
@@ -495,21 +511,23 @@ async function main(controller: AbortController, state: { journal?: WorkflowJour
   const { createDirectRequest, runDirectRequest } = await import('./direct-request.ts');
   const directRequest = createDirectRequest({ prompt: config.prompt, mode: sessionArgs.mode,
     skillPath: sessionArgs.skillPath, mcpName: sessionArgs.mcpName });
-  stderr.write(`Your Gear request: ${directRequest.id}\n`);
+  beginRequest(state, directRequest);
   const result = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model }, {
     interactive: Boolean(stdin.isTTY && stdout.isTTY), signal: controller.signal,
     approve: description => requestApproval(description, controller.signal, () => controller.abort()),
     output: text => { stdout.write(text); },
     diagnostic: text => { stderr.write(text); },
   });
+  state.status = result.status;
   if (result.status !== 'completed') throw result.error;
 }
 
 const controller = new AbortController();
 const onSigint = () => controller.abort();
 process.on('SIGINT', onSigint);
-const workflowState: { journal?: WorkflowJournal; memory?: WorkflowMemory } = {};
+const workflowState: CliState = {};
 main(controller, workflowState).catch((error: unknown) => {
+  if (workflowState.request) workflowState.status = controller.signal.aborted ? 'cancelled' : 'failed';
   try { workflowState.journal?.finish(controller.signal.aborted ? 'cancelled' : 'failed'); }
   catch { stderr.write('Your Gear: no se pudo cerrar el registro; revisar estado antes de retomar.\n'); }
   stderr.write(`Your Gear: ${error instanceof Error ? redactError(error.message) : 'Error inesperado.'}\n`);
@@ -520,4 +538,8 @@ main(controller, workflowState).catch((error: unknown) => {
   process.off('SIGINT', onSigint);
   try { workflowState.journal?.close(); }
   catch { stderr.write('Your Gear: no se pudo cerrar el archivo de workflow.\n'); process.exitCode = 1; }
+  if (workflowState.request) {
+    stderr.write(formatRequestOutcome(requestOutcome(workflowState.request,
+      workflowState.status ?? (controller.signal.aborted ? 'cancelled' : 'failed'))));
+  }
 });

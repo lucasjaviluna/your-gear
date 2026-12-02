@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createRequest, requestOutcome, type Request, type RequestOutcome } from './request.ts';
 import { createAgentSession, DefaultResourceLoader, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { serializeApprovals } from './approval.ts';
 import { createToolCallHandler } from './gate.ts';
@@ -10,18 +10,15 @@ import { createToolTrace, traceApproval, traceSession } from './tool-trace.ts';
 
 type Options = NonNullable<Parameters<typeof createAgentSession>[0]>;
 
-export type DirectRequest = Readonly<{
-  id: string;
-  route: 'direct';
-  prompt: string;
+export type DirectRequest = Request<'direct'> & Readonly<{
   mode: SessionMode;
   skillPath?: string;
   mcpName?: string;
 }>;
 
 export type DirectRequestResult =
-  | { requestId: string; route: 'direct'; status: 'completed' }
-  | { requestId: string; route: 'direct'; status: 'failed' | 'cancelled'; error: unknown };
+  | RequestOutcome<'direct', 'completed'>
+  | (RequestOutcome<'direct', 'failed' | 'cancelled'> & { error: unknown });
 
 type DirectPorts = {
   interactive: boolean;
@@ -34,25 +31,22 @@ type DirectPorts = {
 type RuntimeOptions = Pick<Options, 'modelRuntime' | 'model'> & { cwd: string; agentDir: string };
 
 export function createDirectRequest(input: Omit<DirectRequest, 'id' | 'route'>): DirectRequest {
-  if (!input.prompt.trim()) throw new Error('La solicitud no puede estar vacía.');
-  return Object.freeze({ prompt: input.prompt, mode: input.mode,
+  return Object.freeze({ ...createRequest('direct', input.prompt), mode: input.mode,
     ...(input.skillPath ? { skillPath: input.skillPath } : {}),
-    ...(input.mcpName ? { mcpName: input.mcpName } : {}),
-    id: randomUUID(), route: 'direct' });
+    ...(input.mcpName ? { mcpName: input.mcpName } : {}) });
 }
 
 /** Application boundary for the existing direct route. The host owns UI and cancellation.
  * Completion describes the response, not acceptance of a task or rollback of effects.
  */
 export async function runDirectRequest(request: DirectRequest, options: RuntimeOptions, ports: DirectPorts): Promise<DirectRequestResult> {
-  const identity = { requestId: request.id, route: request.route } as const;
   try {
     if (ports.signal.aborted) throw new Error('La ejecución fue cancelada.');
     if (request.mcpName && !ports.interactive) throw new Error('MCP requiere una terminal interactiva para autorizar el inicio.');
     await executeDirect(request, options, ports);
-    return { ...identity, status: 'completed' };
+    return requestOutcome(request, 'completed');
   } catch (error) {
-    return { ...identity, status: ports.signal.aborted ? 'cancelled' : 'failed', error };
+    return { ...requestOutcome(request, ports.signal.aborted ? 'cancelled' : 'failed'), error };
   }
 }
 
