@@ -29,7 +29,7 @@ Pi SDK 1.6.0 proporciona runtime, eventos, herramientas, recursos y sesiones. `@
 
 | Área | Implementación principal |
 | --- | --- |
-| Entrada, salida y coordinación | `src/cli.ts`, `src/direct-request.ts` (límite de aplicación para direct), `src/response-output.ts`, `src/tool-trace.ts` |
+| Entrada, salida y coordinación | `src/cli.ts`, `src/request.ts` (identidad y resultado comunes), `src/direct-request.ts` (límite de aplicación para direct), `src/response-output.ts`, `src/tool-trace.ts` |
 | Configuración y auth | `config.ts`, `model-selection.ts`, ModelRuntime de Pi |
 | Política de herramientas | `policy.ts`, `gate.ts`, `approval.ts` |
 | Sesiones y extensibilidad directa | `sessions.ts`, `skills.ts`, `mcp.ts` |
@@ -72,3 +72,7 @@ El journal reside en `~/.your-gear/workflows/<hash cwd canónico>/<uuid>.jsonl`;
 ## Evolución
 
 Reutilizar SDK antes de abstraer. Mantener políticas fuera del LLM; validar nuevas vías de efectos y divulgación. La dirección aprobada incorpora entrada unificada, conectores opcionales, resiliencia, memoria avanzada, observabilidad, TUI y distribución de producción en Hitos 4–10. Queda integrar 3.E.4.C; un corte acotado del Hito 4 puede desarrollarse en paralelo según lo acordado, manteniendo visible la aceptación pendiente. No introducir DI/event bus universal, colas, microservicios, marketplace ni una base vectorial propia sin caso comprobado. Ver [decisiones](decisions/ADR-001-runtime.md), [extensibilidad](decisions/ADR-003-extensibility.md), [memoria](adr/ADR-004-optional-agent-memory.md) y [referencias](references.md).
+
+### Contrato de solicitud (4.A.2)
+
+Las rutas de ejecución explícitas direct, task y SDD comparten identidad UUID y resultado de intento en `request.ts`. El CLI presenta inicio y resultado por stderr; las respuestas existentes por stdout no cambian. El modo solicitado no implica autoridad. La persistencia y correlación entre request y workflow siguen pendientes, y no se modifican journal ni recuperación. Las consultas y planificación aislada no generan solicitudes de ejecución.
