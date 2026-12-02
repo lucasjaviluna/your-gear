@@ -88,3 +88,7 @@ Las rutas de ejecución explícitas direct, task y SDD comparten identidad UUID 
 ### Ciclo de vida de solicitud (4.C.1)
 
 `request-lifecycle.ts` observa la solicitud en memoria y emite fases por stderr; no es un motor de autorización. El handoff auto conserva el observador. El resultado añade indicadores de salida parcial, posibles efectos, cierre y enlace a padre. El journal sigue siendo fuente persistente para recuperación y conserva su schema y digests. Fases de observación no equivalen a evidencia ni a rollback; el script SDD externo puede producir efectos antes del executor. No hay persistencia nueva ni reintentos automáticos.
+
+### Registro de conectores (5.A.1)
+
+`connectors/policy.ts` resuelve política opcional de usuario, con denegación global antes de servidor. `connectors/mcp-config.ts` separa parsing del SDK; `connectors/registry.ts` proyecta inventario estático de configuración. Los registros previos siguen siendo fuente de comandos y scopes. No se configura desde workspace ni se inicia un proceso para listar. Los gates de memoria/MCP/SDD siguen siendo independientes. `configured` no implica salud o autorización. Las conexiones en curso no se revocan al cambiar el archivo; lifecycle y resolución de capacidades se desarrollan en los siguientes cortes.
