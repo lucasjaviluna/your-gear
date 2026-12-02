@@ -110,7 +110,7 @@ test('registro parcial, secuencia manipulada y archivo excesivo no se reparan ni
 
 test('correlación v2 persiste solo identidad y ruta y se muestra en detalle/listado', t => {
   const { cwd, agentDir, file } = fixture(t);
-  for (const route of ['task','sdd'] as const) {
+  for (const route of ['task','sdd','auto'] as const) {
     const request = createRequest(route, 'PRIVATE_PROMPT');
     const j = createWorkflowJournal(cwd,agentDir,request);
     try { j.transition('classifying'); j.finish('blocked'); }

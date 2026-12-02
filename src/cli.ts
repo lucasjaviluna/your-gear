@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline/promises';
 import { requestApproval } from './approval.ts';
 import { readConfiguration, readSettings, USAGE } from './config.ts';
 import { analysisPrompt } from './assessment.ts';
+import { parseAutoArgs, type AutoHandoff } from './auto-request.ts';
 import { approveContext, collectContext, parsePlanningArgs } from './context-engine.ts';
 import { parseTaskArgs, runSelectedTest, type TestEvidence } from './verification-evidence.ts';
 import { type VerificationResult } from './verification.ts';
@@ -24,13 +25,15 @@ function beginRequest(state: CliState, request: RequestIdentity): void {
   stderr.write(`Your Gear request: ${request.id}\n`);
 }
 
-async function main(controller: AbortController, state: CliState): Promise<void> {
+async function main(controller: AbortController, state: CliState, args: readonly string[] = process.argv.slice(2), handoff?: AutoHandoff): Promise<void> {
   if (Number(process.versions.node.split('.')[0]) < 22 ||
       (Number(process.versions.node.split('.')[0]) === 22 && Number(process.versions.node.split('.')[1]) < 19)) {
     throw new Error('Se requiere Node.js >=22.19.0 (requisito de Pi SDK 1.6.0).');
   }
 
-  const args = process.argv.slice(2);
+  if (handoff && (controller.signal.aborted || state.request?.id !== handoff.request.id || state.request.route !== 'auto' || state.journal)) {
+    throw new Error('Transferencia auto inválida o cancelada.');
+  }
   if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
     stdout.write(USAGE + '\n');
     return;
@@ -50,8 +53,9 @@ async function main(controller: AbortController, state: CliState): Promise<void>
       const { verifyTask } = await import('./verification.ts');
       const { createWorkflowJournal } = await import('./workflow-journal.ts');
       const run = parseOpenSpecRunArgs(args.slice(2));
-      const sddRequest = createRequest('sdd', run.request);
-      beginRequest(state, sddRequest);
+      if (handoff && (handoff.decision.route !== 'sdd' || handoff.assessment.recommendedRoute !== 'sdd' || handoff.request.prompt !== run.request)) throw new Error('Transferencia SDD inválida.');
+      const sddRequest = handoff?.request ?? createRequest('sdd', run.request);
+      if (!handoff) beginRequest(state, sddRequest);
       const cwd=resolve(process.cwd()), agentDir=join(homedir(),'.your-gear');
       const tree=snapshotOpenSpec(cwd,run.change);
       const prefix=`openspec/changes/${run.change}/`;
@@ -62,7 +66,7 @@ async function main(controller: AbortController, state: CliState): Promise<void>
       stderr.write('Your Gear workflow: ' + state.journal.id + '\n');
       const journal=state.journal;
       journal.transition('classifying'); journal.transition('route-review');
-      journal.record({kind:'route',recommended:'sdd',decision:'sdd'});
+      journal.record({kind:'route',recommended:handoff?.assessment.recommendedRoute ?? 'sdd',decision:'sdd'});
       journal.transition('context-review');
       const approval=(description:string)=>requestApproval(description,controller.signal,()=>controller.abort());
       const ask=async(description:string)=>{
@@ -228,6 +232,7 @@ async function main(controller: AbortController, state: CliState): Promise<void>
   }
   if (args[0] === 'workflows' || args[0] === 'workflow') throw new Error('Uso: your-gear workflows | your-gear workflow ID');
   const auto = args[0] === '--auto';
+  if (handoff && (args[0] !== '--run-task' || handoff.decision.route !== 'task' || handoff.assessment.recommendedRoute !== 'task')) throw new Error('Transferencia task inválida.');
   if (auto && (!stdin.isTTY || !stdout.isTTY || !stderr.isTTY)) {
     throw new Error('La entrada automática requiere terminal interactiva.');
   }
@@ -249,7 +254,8 @@ async function main(controller: AbortController, state: CliState): Promise<void>
   const taskArgs = executing ? parseTaskArgs(args.slice(taskStart)) : undefined;
   const planningArgs = taskArgs ?? (planning ? parsePlanningArgs(args.slice(1)) : undefined);
   const assisted = recovering && taskArgs?.promptArgs.length === 0;
-  let request = classify && !assisted ? analysisPrompt(planningArgs?.promptArgs ?? args.slice(1)) : undefined;
+  const autoInput = auto ? parseAutoArgs(args.slice(1)) : undefined;
+  let request = autoInput?.prompt ?? (classify && !assisted ? analysisPrompt(planningArgs?.promptArgs ?? args.slice(1)) : undefined);
   const autoRequest = auto && request !== undefined ? createRequest('auto', request) : undefined;
   if (autoRequest) beginRequest(state, autoRequest);
   const ask = async (description: string): Promise<string> => {
@@ -293,8 +299,9 @@ async function main(controller: AbortController, state: CliState): Promise<void>
     }
   }
   const classificationRequest = recovering && request !== undefined ? recoveryRequest(request) : request;
-  const taskRequest = executing && classificationRequest !== undefined ? createRequest('task', classificationRequest) : undefined;
-  if (taskRequest) beginRequest(state, taskRequest);
+  if (handoff && handoff.request.prompt !== classificationRequest) throw new Error('La solicitud task cambió durante la transferencia.');
+  const taskRequest = executing && classificationRequest !== undefined ? (handoff?.request ?? createRequest('task', classificationRequest)) : undefined;
+  if (taskRequest && !handoff) beginRequest(state, taskRequest);
   const recovery = recovering && request !== undefined ? await prepareRecovery({
     cwd: process.cwd(), agentDir: join(homedir(), '.your-gear'), id: args[1], remaining: request, files: taskArgs?.files ?? [],
   }, ask, controller.signal) : undefined;
@@ -366,10 +373,10 @@ async function main(controller: AbortController, state: CliState): Promise<void>
   stderr.write(`Your Gear: ${model.provider}/${model.id} (${config.authMode})\n`);
 
   const cwd = resolve(process.cwd());
-  if (autoRequest) {
+  if (autoRequest && autoInput) {
     const { runAutoRequest } = await import('./auto-request.ts');
     const { createClassifierSession, classifyWithSession } = await import('./assessment-agent.ts');
-    const result = await runAutoRequest(autoRequest, {
+    const result = await runAutoRequest(autoRequest, autoInput, {
       signal: controller.signal, ask,
       classify: async prompt => {
         const session = await createClassifierSession({ cwd, agentDir, modelRuntime, model });
@@ -388,7 +395,9 @@ async function main(controller: AbortController, state: CliState): Promise<void>
         });
         if (directResult.status !== 'completed') throw directResult.error;
       },
+      executeWorkflow: next => main(controller, state, next.args, next),
     });
+    if (result.status === 'dispatched') return;
     state.status = result.status;
     if (result.status !== 'completed') {
       const { safePreview } = await import('./verification-evidence.ts');
@@ -400,15 +409,17 @@ async function main(controller: AbortController, state: CliState): Promise<void>
   if (classificationRequest !== undefined) {
     if (controller.signal.aborted) throw new Error('La ejecución fue cancelada.');
     const { createClassifierSession, classifyWithSession } = await import('./assessment-agent.ts');
-    const session = await createClassifierSession({ cwd, agentDir, modelRuntime, model });
-    const assessment = await classifyWithSession(session, classificationRequest, controller.signal);
+    const assessment = handoff?.assessment ?? await (async () => {
+      const session = await createClassifierSession({ cwd, agentDir, modelRuntime, model });
+      return classifyWithSession(session, classificationRequest, controller.signal);
+    })();
     if (!review) {
       stdout.write(JSON.stringify(assessment, null, 2) + '\n');
       return;
     }
     const { reviewRoute } = await import('./route-review.ts');
     journal?.transition('route-review');
-    const decision = await reviewRoute(assessment, ask, controller.signal);
+    const decision = handoff?.decision ?? await reviewRoute(assessment, ask, controller.signal);
     journal?.record({ kind: 'route', recommended: assessment.recommendedRoute, decision: decision.status === 'selected' ? decision.route : decision.status });
     if (executing && (decision.status !== 'selected' || decision.route !== 'task')) {
       stdout.write(JSON.stringify({ workflowId: journal?.id, assessment, decision, execution: { status: 'blocked', reason: 'La ejecución experimental requiere selección explícita de task.' } }, null, 2) + '\n');

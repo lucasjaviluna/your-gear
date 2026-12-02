@@ -80,3 +80,7 @@ Las rutas de ejecución explícitas direct, task y SDD comparten identidad UUID 
 ### Entrada automática (4.B.1)
 
 `--auto` es optativo e interactivo. Comparte classifier/reviewRoute y, solo si se recomienda y selecciona simple, ejecuta `runDirectRequest` con el mismo UUID, modelo general y sesión efímera. Task/SDD aún requieren comandos explícitos; aclaración, rechazo y errores no ejecutan ni hacen fallback. No admite flags adicionales ni activa conectores. La selección no sustituye gates de tools. El modo por defecto sigue siendo direct.
+
+### Dispatch de workflows (4.B.2)
+
+`auto-request.ts` valida opciones explícitas y delega task/SDD mediante un handoff interno al flujo CLI existente, con assessment y decisión de la misma ejecución. No hay subprocess ni reuso de autoridad histórica. Se conserva requestId, se registra `requestRoute: auto` y el evento route distingue estrategia; task auto usa journal y SDD mantiene su registro obligatorio. El resultado es del workflow delegado, no del dispatcher. La separación de todos los coordinadores del CLI queda pendiente. Las rutas explícitas siguen intactas.
