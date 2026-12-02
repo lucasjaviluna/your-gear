@@ -84,3 +84,7 @@ Las rutas de ejecución explícitas direct, task y SDD comparten identidad UUID 
 ### Dispatch de workflows (4.B.2)
 
 `auto-request.ts` valida opciones explícitas y delega task/SDD mediante un handoff interno al flujo CLI existente, con assessment y decisión de la misma ejecución. No hay subprocess ni reuso de autoridad histórica. Se conserva requestId, se registra `requestRoute: auto` y el evento route distingue estrategia; task auto usa journal y SDD mantiene su registro obligatorio. El resultado es del workflow delegado, no del dispatcher. La separación de todos los coordinadores del CLI queda pendiente. Las rutas explícitas siguen intactas.
+
+### Ciclo de vida de solicitud (4.C.1)
+
+`request-lifecycle.ts` observa la solicitud en memoria y emite fases por stderr; no es un motor de autorización. El handoff auto conserva el observador. El resultado añade indicadores de salida parcial, posibles efectos, cierre y enlace a padre. El journal sigue siendo fuente persistente para recuperación y conserva su schema y digests. Fases de observación no equivalen a evidencia ni a rollback; el script SDD externo puede producir efectos antes del executor. No hay persistencia nueva ni reintentos automáticos.

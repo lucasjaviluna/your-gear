@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Terminal } from './workflow-journal.ts';
+import type { LifecycleSummary } from './request-lifecycle.ts';
 import type { RouteDecision } from './route-review.ts';
 import type { ExecutionOutcome } from './task-orchestrator.ts';
 import type { VerificationResult } from './verification.ts';
@@ -38,7 +39,12 @@ export function workflowOutcomeStatus(execution: ExecutionOutcome, verification?
 }
 
 /** Deliberately whitelist metadata; prompts, error text and tool results are never included. */
-export function formatRequestOutcome(result: RequestOutcome): string {
+export function formatRequestOutcome(result: RequestOutcome, lifecycle?: LifecycleSummary): string {
   const { requestId, route, status, workflowId } = result;
-  return 'Your Gear request result: ' + JSON.stringify({ requestId, route, status, ...(workflowId ? { workflowId } : {}) }) + '\n';
+  const observation = lifecycle && { lastPhase: lifecycle.lastPhase, responseStarted: lifecycle.responseStarted,
+    partialResponse: lifecycle.partialResponse, effectsMayHaveOccurred: lifecycle.effectsMayHaveOccurred,
+    partialWorkPossible: lifecycle.partialWorkPossible, cleanupFailed: lifecycle.cleanupFailed,
+    journalUncertain: lifecycle.journalUncertain, ...(lifecycle.parentWorkflowId ? { parentWorkflowId: lifecycle.parentWorkflowId } : {}) };
+  return 'Your Gear request result: ' + JSON.stringify({ requestId, route, status, ...(workflowId ? { workflowId } : {}),
+    ...(observation ? { lifecycle: observation } : {}) }) + '\n';
 }
