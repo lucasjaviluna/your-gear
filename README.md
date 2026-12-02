@@ -182,7 +182,7 @@ No reanuda automáticamente efectos ni tareas cerradas, no verifica que el proce
 | `your-gear "prompt"` | Sesión directa, herramientas según policy | Sí |
 | `--persist` / `--continue` | Conversación del modo directo | Sí |
 | `--analyze-only` / `--review-route` | Recomendación / decisión sin efectos | Sí |
-| `--auto` | Clasificación y revisión, direct si simple confirmada | Sí |
+| `--auto` | Clasificación, revisión y dispatch direct/task/SDD según requisitos | Sí |
 | `--plan` | Plan task sin ejecutar | Sí |
 | `--run-task [--record] [--memory] --verify-test archivo` | Workflow task y verificación | Sí |
 | `workflows` / `workflow ID` | Journal local | No |
@@ -319,7 +319,7 @@ Por definir antes de distribuir públicamente.
 your-gear --auto "Respondé hola y no uses herramientas"
 ```
 
-Requiere terminal interactiva. Clasifica la solicitud con el agente LLM existente y pide revisar la estrategia; solo simple recomendada y confirmada ejecuta el modo directo con sus gates y modelo general. Conserva el mismo requestId y no persiste sesión ni activa skills, MCP o memoria. Si requiere task/SDD, indica el comando explícito correspondiente; no ejecuta ni reduce automáticamente el alcance. Clarify y rechazo tampoco ejecutan. No admite otras opciones (usá `--` para texto literal). El prompt se envía al proveedor del clasificador y, al ejecutar direct, al proveedor configurado. El modo directo habitual sigue sin cambios; la selección automática completa es futura.
+Requiere terminal interactiva. Clasifica la solicitud con el agente LLM existente y pide revisar la estrategia; solo simple recomendada y confirmada ejecuta el modo directo con sus gates y modelo general. Conserva el mismo requestId y no persiste sesión ni activa skills, MCP o memoria. Para task/SDD se requieren las opciones explícitas descritas en 4.B.2; no reduce automáticamente el alcance. Clarify y rechazo no ejecutan. El prompt se envía al proveedor del clasificador y, al ejecutar, al proveedor configurado para la ruta. El modo directo habitual sigue sin cambios.
 
 ### Dispatch automático de task y SDD (4.B.2)
 

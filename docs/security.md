@@ -7,7 +7,7 @@
 | Vía | Control vigente | Límites |
 | --- | --- | --- |
 | Directo read | Política de ruta, lectura dentro del workspace | No detecta todos los secretos; sin gate interactivo por lectura |
-| Entrada --auto (4.B.1) | Clasificador sin tools, revisión interactiva, solo simple recomendada y seleccionada, gates direct existentes | Envía prompt al clasificador y a direct cuando procede; no es sandbox ni prueba de clasificación correcta; task/SDD solo con requisitos explícitos y gates propios desde 4.B.2, sin fallback |
+| Entrada --auto (4.B.2) | Clasificador sin tools, revisión interactiva, coincidencia de recomendación y selección, requisitos explícitos y gates de cada ruta | Envía prompt al clasificador y a la ruta elegida; no es sandbox ni prueba de clasificación correcta; sin fallback ni alcance inventado |
 | Directo write/edit/bash | Vista previa y autorización por operación, sin TTY se deniega | Bash puede afectar fuera del workspace y heredar entorno |
 | Skill explícita | Validación de ruta antes de cargar; no autodescubrimiento | Texto no confiable, no elimina la necesidad de gate |
 | MCP directo | Registro de usuario, gate de arranque, allowlist exacta y aprobación por llamada | El servidor puede iniciar efectos fuera de las tools, heredar entorno y crear descendientes |

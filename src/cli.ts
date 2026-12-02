@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline/promises';
 import { requestApproval } from './approval.ts';
 import { readConfiguration, readSettings, USAGE } from './config.ts';
 import { analysisPrompt } from './assessment.ts';
-import { parseAutoArgs, type AutoHandoff } from './auto-request.ts';
+import type { AutoHandoff } from './auto-request.ts';
 import { approveContext, collectContext, parsePlanningArgs } from './context-engine.ts';
 import { parseTaskArgs, runSelectedTest, type TestEvidence } from './verification-evidence.ts';
 import { type VerificationResult } from './verification.ts';
@@ -31,7 +31,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
     throw new Error('Se requiere Node.js >=22.19.0 (requisito de Pi SDK 1.6.0).');
   }
 
-  if (handoff && (controller.signal.aborted || state.request?.id !== handoff.request.id || state.request.route !== 'auto' || state.journal)) {
+  if (handoff && (controller.signal.aborted || state.request?.id !== handoff.request.id || state.request?.route !== 'auto' || state.journal)) {
     throw new Error('Transferencia auto inválida o cancelada.');
   }
   if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
@@ -254,7 +254,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
   const taskArgs = executing ? parseTaskArgs(args.slice(taskStart)) : undefined;
   const planningArgs = taskArgs ?? (planning ? parsePlanningArgs(args.slice(1)) : undefined);
   const assisted = recovering && taskArgs?.promptArgs.length === 0;
-  const autoInput = auto ? parseAutoArgs(args.slice(1)) : undefined;
+  const autoInput = auto ? (await import('./auto-request.ts')).parseAutoArgs(args.slice(1)) : undefined;
   let request = autoInput?.prompt ?? (classify && !assisted ? analysisPrompt(planningArgs?.promptArgs ?? args.slice(1)) : undefined);
   const autoRequest = auto && request !== undefined ? createRequest('auto', request) : undefined;
   if (autoRequest) beginRequest(state, autoRequest);
