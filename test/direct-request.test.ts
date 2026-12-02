@@ -40,5 +40,5 @@ test('MCP no interactivo falla antes de leer configuración o iniciar el runtime
   const result = await runDirectRequest(request, options, ports(new AbortController().signal));
   assert.equal(result.requestId, request.id);
   assert.equal(result.status, 'failed');
-  if (result.status !== 'completed') assert.match(String(result.error), /terminal interactiva/);
+  assert.match(String(result.error), /terminal interactiva/);
 });
