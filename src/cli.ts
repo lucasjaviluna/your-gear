@@ -50,14 +50,16 @@ async function main(controller: AbortController, state: CliState): Promise<void>
       const { verifyTask } = await import('./verification.ts');
       const { createWorkflowJournal } = await import('./workflow-journal.ts');
       const run = parseOpenSpecRunArgs(args.slice(2));
-      beginRequest(state, createRequest('sdd', run.request));
+      const sddRequest = createRequest('sdd', run.request);
+      beginRequest(state, sddRequest);
       const cwd=resolve(process.cwd()), agentDir=join(homedir(),'.your-gear');
       const tree=snapshotOpenSpec(cwd,run.change);
       const prefix=`openspec/changes/${run.change}/`;
       const files=[prefix+'proposal.md',prefix+'design.md',prefix+'tasks.md',...tree.specPaths];
       if(new Set([...files,...run.contextFiles,...run.verificationTests]).size>8)
         throw new Error('La selección SDD completa supera el límite de ocho archivos de contexto.');
-      state.journal=createWorkflowJournal(cwd,agentDir);
+      state.journal=createWorkflowJournal(cwd,agentDir,sddRequest);
+      stderr.write('Your Gear workflow: ' + state.journal.id + '\n');
       const journal=state.journal;
       journal.transition('classifying'); journal.transition('route-review');
       journal.record({kind:'route',recommended:'sdd',decision:'sdd'});
@@ -285,7 +287,8 @@ async function main(controller: AbortController, state: CliState): Promise<void>
     }
   }
   const classificationRequest = recovering && request !== undefined ? recoveryRequest(request) : request;
-  if (executing && classificationRequest !== undefined) beginRequest(state, createRequest('task', classificationRequest));
+  const taskRequest = executing && classificationRequest !== undefined ? createRequest('task', classificationRequest) : undefined;
+  if (taskRequest) beginRequest(state, taskRequest);
   const recovery = recovering && request !== undefined ? await prepareRecovery({
     cwd: process.cwd(), agentDir: join(homedir(), '.your-gear'), id: args[1], remaining: request, files: taskArgs?.files ?? [],
   }, ask, controller.signal) : undefined;
@@ -297,7 +300,8 @@ async function main(controller: AbortController, state: CliState): Promise<void>
   }
   if (assistedDigest && recovery?.parentDigest !== assistedDigest) throw new Error('El registro anterior cambió; revisá la recuperación.');
   if (recording) {
-    state.journal = createWorkflowJournal(process.cwd(), join(homedir(), '.your-gear'));
+    if (!taskRequest) throw new Error('Falta la identidad de solicitud task.');
+    state.journal = createWorkflowJournal(process.cwd(), join(homedir(), '.your-gear'), taskRequest);
     stderr.write('Your Gear workflow: ' + state.journal.id + '\n');
     if (recovery) state.journal.record({ kind: 'recovery', ...recovery });
     state.journal.transition('classifying');
@@ -540,6 +544,6 @@ main(controller, workflowState).catch((error: unknown) => {
   catch { stderr.write('Your Gear: no se pudo cerrar el archivo de workflow.\n'); process.exitCode = 1; }
   if (workflowState.request) {
     stderr.write(formatRequestOutcome(requestOutcome(workflowState.request,
-      workflowState.status ?? (controller.signal.aborted ? 'cancelled' : 'failed'))));
+      workflowState.status ?? (controller.signal.aborted ? 'cancelled' : 'failed'), workflowState.journal?.id)));
   }
 });

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { RequestIdentity } from './request.ts';
 
 const ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const DIGEST = /^[a-f0-9]{64}$/;
@@ -28,8 +29,15 @@ type Metadata =
   | { kind: 'test'; status: 'exit-zero'|'failed'|'error'|'skipped'|'stale'; exitCode: number|null; outputTruncated: boolean }
   | { kind: 'verification'; status: 'accepted'|'needs-review'|'cancelled'|'inconclusive'; supported: number; total: number };
 type Event = { seq: number; at: string; stage: Stage } | { seq: number; at: string; metadata: Metadata };
-type Header = { schema: 1; id: string; workspace: string };
-export type WorkflowRecord = { id: string; stage: Stage; complete: boolean; effectsMayHaveOccurred: boolean; events: Event[] };
+type WorkflowRequest = RequestIdentity<'task' | 'sdd'>;
+type Header = { schema: 1; id: string; workspace: string } |
+  { schema: 2; id: string; workspace: string; requestId: string; requestRoute: WorkflowRequest['route'] };
+export type WorkflowRecord = { id: string; stage: Stage; complete: boolean; effectsMayHaveOccurred: boolean; events: Event[];
+  requestId?: string; requestRoute?: WorkflowRequest['route'] };
+
+function validRequest(id: unknown, route: unknown): boolean {
+  return typeof id === 'string' && ID.test(id) && (route === 'task' || route === 'sdd');
+}
 
 function validTransition(from: Stage, to: Stage): boolean {
   if (terminals.has(from)) return false;
@@ -94,8 +102,14 @@ function readRecord(path: string, id: string, workspace: string): WorkflowRecord
   try { parsed = raw.slice(0,-1).split('\n').map(line => JSON.parse(line)); }
   catch { throw new Error('Registro JSONL dañado; se conserva sin cambios.'); }
   const [header, ...events] = parsed as [Header, ...Event[]];
-  if (!header || header.schema !== 1 || header.id !== id || header.workspace !== workspace ||
-      Object.keys(header).length !== 3 || !events.length || events.length > MAX_EVENTS) throw new Error('Registro inválido.');
+  if (!header || header.id !== id || header.workspace !== workspace ||
+      !events.length || events.length > MAX_EVENTS) throw new Error('Registro inválido.');
+  if (header.schema === 1) {
+    if (Object.keys(header).length !== 3) throw new Error('Registro inválido.');
+  } else if (header.schema === 2) {
+    if (Object.keys(header).length !== 5 || !validRequest(header.requestId, header.requestRoute) || header.requestId === id)
+      throw new Error('Registro inválido.');
+  } else throw new Error('Registro inválido.');
   let stage: Stage = 'created';
   for (const [i, e] of events.entries()) {
     if (!e || e.seq !== i || typeof e.at !== 'string' || !Number.isFinite(Date.parse(e.at)) || Object.keys(e).length !== 3) throw new Error('Evento inválido.');
@@ -105,7 +119,9 @@ function readRecord(path: string, id: string, workspace: string): WorkflowRecord
       stage = e.stage;
     } else if (!metadataValid(e.metadata, stage)) throw new Error('Metadatos inválidos.');
   }
-  return { id, stage, complete: terminals.has(stage), effectsMayHaveOccurred: events.some(e => 'stage' in e && (e.stage === 'executing' || e.stage === 'verifying')), events };
+  // Keep the schema-1 record's serialized shape unchanged: recovery digests depend on it.
+  return { id, stage, complete: terminals.has(stage), effectsMayHaveOccurred: events.some(e => 'stage' in e && (e.stage === 'executing' || e.stage === 'verifying')), events,
+    ...(header.schema === 2 ? { requestId: header.requestId, requestRoute: header.requestRoute } : {}) };
 }
 
 export function inspectWorkflow(cwd: string, agentDir: string, id: string): WorkflowRecord {
@@ -123,16 +139,22 @@ export function listWorkflows(cwd: string, agentDir: string) {
       catch { return []; }
     })
     .sort((a,b) => b.mtime-a.mtime).slice(0,50).map(({id}) => {
-      try { const record = inspectWorkflow(cwd,agentDir,id); return { id, stage: record.stage, complete: record.complete, effectsMayHaveOccurred: record.effectsMayHaveOccurred, hasCheckpoint: record.events.some(e => 'metadata' in e && e.metadata.kind === 'memory-checkpoint') }; }
+      try { const record = inspectWorkflow(cwd,agentDir,id); return { id, stage: record.stage, complete: record.complete, effectsMayHaveOccurred: record.effectsMayHaveOccurred, hasCheckpoint: record.events.some(e => 'metadata' in e && e.metadata.kind === 'memory-checkpoint'),
+        ...(record.requestId ? { requestId: record.requestId, requestRoute: record.requestRoute } : {}) }; }
       catch { return { id, stage: 'unreadable', complete: false }; }
     });
 }
 
 /** One writer per new UUID. A failed write stops further transitions, never permits replay. */
-export function createWorkflowJournal(cwd: string, agentDir: string) {
+export function createWorkflowJournal(cwd: string, agentDir: string, request?: WorkflowRequest) {
   const id = randomUUID();
+  // Capture only correlation metadata, never the prompt or caller-provided extra fields.
+  const correlation = request ? { requestId: request.id, requestRoute: request.route } : undefined;
+  if (correlation && (!validRequest(correlation.requestId, correlation.requestRoute) || correlation.requestId === id))
+    throw new Error('Identidad de solicitud inválida para workflow.');
   const path = join(directory(cwd, agentDir, true), id + '.jsonl');
-  const header: Header = { schema: 1, id, workspace: workspaceKey(cwd) };
+  const workspace = workspaceKey(cwd);
+  const header: Header = correlation ? { schema: 2, id, workspace, ...correlation } : { schema: 1, id, workspace };
   const fd = openSync(path, 'wx', 0o600);
   let stage: Stage = 'created';
   let seq = 0, bytes = 0, closed = false, broken = false;

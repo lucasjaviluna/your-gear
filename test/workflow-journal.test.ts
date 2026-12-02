@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createRequest } from '../src/request.ts';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -105,4 +106,67 @@ test('registro parcial, secuencia manipulada y archivo excesivo no se reparan ni
   assert.throws(()=>inspectWorkflow(cwd,agentDir,j.id),/Evento inválido/);
   writeFileSync(path,'x'.repeat(256*1024+1));
   assert.throws(()=>inspectWorkflow(cwd,agentDir,j.id),/Registro no permitido/);
+});
+
+test('correlación v2 persiste solo identidad y ruta y se muestra en detalle/listado', t => {
+  const { cwd, agentDir, file } = fixture(t);
+  for (const route of ['task','sdd'] as const) {
+    const request = createRequest(route, 'PRIVATE_PROMPT');
+    const j = createWorkflowJournal(cwd,agentDir,request);
+    try { j.transition('classifying'); j.finish('blocked'); }
+    finally { j.close(); }
+    const raw = readFileSync(file(j.id),'utf8');
+    const header = JSON.parse(raw.split('\n')[0]);
+    assert.equal(header.schema,2);
+    assert.notEqual(j.id,request.id);
+    assert.equal(header.requestId,request.id);
+    assert.equal(header.requestRoute,route);
+    assert.doesNotMatch(raw,/PRIVATE_PROMPT|prompt/);
+    const record = inspectWorkflow(cwd,agentDir,j.id);
+    assert.equal(record.requestId,request.id);
+    assert.equal(record.requestRoute,route);
+    assert.equal(record.stage,'blocked');
+    const listed = listWorkflows(cwd,agentDir).find(row=>row.id===j.id);
+    assert.ok(listed && 'requestId' in listed);
+    assert.equal(listed.requestId,request.id);
+    assert.equal(listed.requestRoute,route);
+  }
+});
+
+test('schema 1 mantiene forma serializada y no inventa identidad histórica', t => {
+  const { cwd, agentDir, file } = fixture(t);
+  const j = createWorkflowJournal(cwd,agentDir);
+  j.close();
+  const [header, ...events] = readFileSync(file(j.id),'utf8').trimEnd().split('\n').map(line=>JSON.parse(line));
+  assert.equal(header.schema,1);
+  const record = inspectWorkflow(cwd,agentDir,j.id);
+  assert.equal(JSON.stringify(record),JSON.stringify({
+    id:j.id,stage:'created',complete:false,effectsMayHaveOccurred:false,events,
+  }));
+  assert.equal(Object.hasOwn(record,'requestId'),false);
+  assert.equal(Object.hasOwn(listWorkflows(cwd,agentDir)[0],'requestId'),false);
+});
+
+test('identidad inválida no crea archivos; encabezado v2 alterado no se reutiliza', t => {
+  const { cwd, agentDir, file } = fixture(t);
+  assert.throws(()=>createWorkflowJournal(cwd,agentDir,{id:'../outside',route:'task'}),/Identidad/);
+  assert.equal(existsSync(agentDir),false);
+  const request = createRequest('task','fixture');
+  const j = createWorkflowJournal(cwd,agentDir,request);
+  j.close();
+  const path=file(j.id);
+  const [line,...rest]=readFileSync(path,'utf8').split('\n');
+  const header=JSON.parse(line);
+  for (const invalid of [
+    {...header,requestId:'bad'}, {...header,requestRoute:'direct'},
+    {...header,requestId:j.id}, {...header,extra:'PRIVATE'},
+    {...header,schema:1}, {...header,schema:3},
+    {schema:2,id:j.id,workspace:header.workspace,requestRoute:'task'},
+  ]) {
+    const altered=[JSON.stringify(invalid),...rest].join('\n');
+    writeFileSync(path,altered);
+    assert.throws(()=>inspectWorkflow(cwd,agentDir,j.id),/Registro inválido/);
+    assert.equal(listWorkflows(cwd,agentDir)[0].stage,'unreadable');
+    assert.equal(readFileSync(path,'utf8'),altered);
+  }
 });

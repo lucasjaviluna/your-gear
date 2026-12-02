@@ -10,7 +10,7 @@ export type Request<R extends RequestRoute = RequestRoute> = RequestIdentity<R> 
 export type WorkflowStatus = Terminal | 'needs-clarification';
 export type RequestStatus = WorkflowStatus | 'completed';
 export type RequestOutcome<R extends RequestRoute = RequestRoute, S extends RequestStatus = RequestStatus> =
-  Readonly<{ requestId: string; route: R; status: S }>;
+  Readonly<{ requestId: string; route: R; status: S; workflowId?: string }>;
 
 export function createRequest<R extends RequestRoute>(route: R, prompt: string): Request<R> {
   if (!prompt.trim()) throw new Error('La solicitud no puede estar vacía.');
@@ -18,9 +18,9 @@ export function createRequest<R extends RequestRoute>(route: R, prompt: string):
 }
 
 export function requestOutcome<R extends RequestRoute, S extends RequestStatus>(
-  request: RequestIdentity<R>, status: S,
+  request: RequestIdentity<R>, status: S, workflowId?: string,
 ): RequestOutcome<R, S> {
-  return Object.freeze({ requestId: request.id, route: request.route, status });
+  return Object.freeze({ requestId: request.id, route: request.route, status, ...(workflowId ? { workflowId } : {}) });
 }
 
 /** A recommendation is not authorization; only a task selection proceeds. */
@@ -39,6 +39,6 @@ export function workflowOutcomeStatus(execution: ExecutionOutcome, verification?
 
 /** Deliberately whitelist metadata; prompts, error text and tool results are never included. */
 export function formatRequestOutcome(result: RequestOutcome): string {
-  const { requestId, route, status } = result;
-  return 'Your Gear request result: ' + JSON.stringify({ requestId, route, status }) + '\n';
+  const { requestId, route, status, workflowId } = result;
+  return 'Your Gear request result: ' + JSON.stringify({ requestId, route, status, ...(workflowId ? { workflowId } : {}) }) + '\n';
 }
