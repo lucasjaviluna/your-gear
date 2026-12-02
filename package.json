@@ -22,6 +22,7 @@
     "pack:check": "npm run build && node scripts/smoke-package.mjs",
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
+    "test:acceptance": "node --experimental-strip-types --test test/task-acceptance.test.ts test/auto-request.test.ts test/request-lifecycle.test.ts test/request.test.ts test/workflow-journal.test.ts test/workflow-recovery.test.ts",
     "eval:classifier": "npm run build && node scripts/eval-classifier.mjs"
   },
   "dependencies": {

@@ -333,3 +333,7 @@ Los paths son ejemplos: seleccioná archivos existentes y un change válido. Las
 ### Ciclo de vida de solicitudes (4.C.1)
 
 El CLI emite `Your Gear request phase:` con UUID y fase por stderr. El resultado final incluye `lifecycle.lastPhase`, `responseStarted`, `partialResponse`, `effectsMayHaveOccurred`, `partialWorkPossible`, `cleanupFailed`, `journalUncertain` y, en recuperación registrada, `parentWorkflowId`. Son observaciones de ejecución, no prueba de cambios ni autorización. `partialResponse` indica streaming directo iniciado sin resultado exitoso; `partialWorkPossible` indica que puede haber efectos sin aceptación/finalización exitosa. Ctrl+C procesado en una solicitud cancelada retorna 130. Un cierre fallido no invalida por sí solo la revisión ya realizada, pero devuelve salida no cero. Consultá el journal para recuperación de registros sin cierre; no se reintenta ni se reanuda automáticamente. Los metadatos no contienen prompt ni respuesta. Stdout conserva sus formatos.
+
+### Aceptación del Hito 4 (4.C.2)
+
+`npm run test:acceptance` ejecuta pruebas de integración y contratos de solicitud, sin modelos remotos. `node scripts/prepare-request-lab.mjs task` (o `sdd`) crea un laboratorio descartable para ejecutar con el CLI recién construido y Pi autorizado. Ver [matriz y comandos de aceptación real](docs/spikes/milestone-4-acceptance.md). CI no sustituye ejecución interactiva y aceptación humana.
