@@ -60,7 +60,7 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 
 | Hito | Objetivo                   | Estado    |
 | ---- | -------------------------- | --------- |
-| 4    | Unified Request Management | Pendiente |
+| 4    | Unified Request Management | 4.A iniciado; revisión y CI pendientes |
 | 5    | Connector Management       | Pendiente |
 | 6    | Reliability & Resilience   | Pendiente |
 | 7    | Advanced Context & Memory  | Pendiente |
@@ -74,7 +74,7 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 
 **Objetivo:** que el desarrollador envíe una solicitud y el harness coordine la estrategia apropiada, sin necesidad de conocer los comandos de cada agente.
 
-- 4.A: límite de aplicación reutilizable, contrato mínimo de solicitud/resultado e identidad correlacionable con workflow/intento. Extraer coordinación de cli.ts solo donde sea necesaria.
+- 4.A (primer corte): `direct-request.ts` extrae la ejecución directa del CLI, conserva gates y expone solicitud/resultado con UUID de intento. Todavía falta correlacionar task/SDD y llevar su coordinación al límite de aplicación; no cambia la entrada por defecto. Ver [seguimiento del Hito 4](milestones/milestone-4.md).
 - 4.B: entrada unificada y selección semántica de direct/simple, task, SDD opcional o clarify; rutas explícitas para diagnóstico y automatización.
 - 4.C: lifecycle de solicitud, resultados parciales, cancelación y recuperación enlazada; sesiones interactivas básicas si aportan valor sin anticipar la TUI.
 
@@ -142,6 +142,6 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 
 ## Regla de avance y trabajo transversal
 
-El próximo incremento sigue siendo **3.E — evaluación e integración opcional de SDD/OpenSpec**. No iniciar Hito 4 ni renumerar Hitos 0–3 como consecuencia de esta actualización documental.
+Se inicia 4.A en paralelo por acuerdo documentado; Hito 3 sigue abierto por A7 y 3.E.4.C. No se renumeran hitos ni se amplía la ejecución SDD. La aceptación de Hito 3 y el cierre de 4.A se registran por separado.
 
 Reliability, seguridad, observabilidad y UX son responsabilidades transversales: incorporar lo mínimo necesario en cada cambio desde ahora; los hitos 6/8/9 consolidan esas capacidades, no retrasan controles necesarios. No comenzar un hito por volumen de funciones: completar aceptación anterior o acordar y documentar una desviación explícita, sus límites y deuda. La prioridad puede cambiar por evidencia; registrar decisiones y actualizar visión/arquitectura/roadmap cuando corresponda. Mantener tareas pequeñas, tests, CI y revisión humana antes de merge.
