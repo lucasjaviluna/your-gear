@@ -43,3 +43,13 @@ test('resultado de workflow nunca confunde ejecución con aceptación', () => {
   assert.equal(workflowOutcomeStatus({ status: 'cancelled', reason: 'fixture' }), 'cancelled');
   assert.equal(workflowOutcomeStatus({ status: 'blocked', reason: 'fixture' }, undefined, 'needs-clarification'), 'needs-clarification');
 });
+
+test('resultado registrado incluye workflowId sin agregar contenido de solicitud', () => {
+  const request=createRequest('task','PRIVATE_PROMPT');
+  const workflowId=createRequest('task','fixture').id;
+  const outcome=requestOutcome(request,'accepted',workflowId);
+  assert.deepEqual(outcome,{requestId:request.id,route:'task',status:'accepted',workflowId});
+  assert.equal(formatRequestOutcome(outcome),'Your Gear request result: '+JSON.stringify(outcome)+'\n');
+  assert.doesNotMatch(formatRequestOutcome(outcome),/PRIVATE_PROMPT/);
+  assert.equal(Object.hasOwn(requestOutcome(request,'blocked'),'workflowId'),false);
+});

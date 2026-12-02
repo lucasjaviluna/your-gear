@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createRequest } from '../src/request.ts';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -72,4 +73,26 @@ test('cancelación no produce enlace; solicitud nueva se acota al trabajo restan
   assert.match(recoveryRequest('Solo documentar el cambio'),/Solo documentar el cambio/);
   assert.match(recoveryRequest('Solo documentar el cambio'),/no repitas efectos/);
   assert.throws(()=>recoveryRequest('a'.repeat(20000)),/demasiado larga/);
+});
+
+test('recuperación de workflow v2 conserva la correlación histórica y crea otro intento', async t => {
+  const { cwd,agentDir }=fixture(t);
+  const originalRequest=createRequest('task','initial');
+  const parent=createWorkflowJournal(cwd,agentDir,originalRequest);
+  try { parent.transition('classifying'); } finally { parent.close(); }
+  const original=inspectWorkflow(cwd,agentDir,parent.id);
+  const link=await prepareRecovery({cwd,agentDir,id:parent.id,remaining:'remaining',files:[]},async()=> 's');
+  assert.ok(link);
+  const newRequest=createRequest('task','remaining');
+  const child=createWorkflowJournal(cwd,agentDir,newRequest);
+  try { child.record({kind:'recovery',...link}); child.transition('classifying'); }
+  finally { child.close(); }
+  const record=inspectWorkflow(cwd,agentDir,child.id);
+  assert.notEqual(parent.id,child.id);
+  assert.notEqual(originalRequest.id,newRequest.id);
+  assert.equal(original.requestId,originalRequest.id);
+  assert.equal(record.requestId,newRequest.id);
+  assert.ok(record.events.some(event=>'metadata' in event && event.metadata.kind==='recovery' && event.metadata.parentId===parent.id && event.metadata.parentDigest===link.parentDigest));
+  assert.deepEqual(inspectWorkflow(cwd,agentDir,parent.id),original);
+  assertRecoverySource(cwd,agentDir,link);
 });
