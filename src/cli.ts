@@ -16,13 +16,16 @@ import { prepareRecovery, assertRecoverySource, recoveryRequest } from './workfl
 import type { WorkflowMemory } from './memory/workflow-memory.ts';
 import { selectModel } from './model-selection.ts';
 import { redactError } from './response-output.ts';
+import { createRequestLifecycle, resolveRequestStatus, type RequestLifecycle } from './request-lifecycle.ts';
 import { createRequest, requestOutcome, formatRequestOutcome, taskRouteStatus, workflowOutcomeStatus, type RequestIdentity, type RequestStatus } from './request.ts';
 
-type CliState = { journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus };
+type CliState = { journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
 
 function beginRequest(state: CliState, request: RequestIdentity): void {
+  if (state.request) throw new Error('La solicitud ya tiene identidad.');
   state.request = { id: request.id, route: request.route };
   stderr.write(`Your Gear request: ${request.id}\n`);
+  state.lifecycle = createRequestLifecycle(state.request, text => { stderr.write(text); });
 }
 
 async function main(controller: AbortController, state: CliState, args: readonly string[] = process.argv.slice(2), handoff?: AutoHandoff): Promise<void> {
@@ -56,6 +59,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       if (handoff && (handoff.decision.route !== 'sdd' || handoff.assessment.recommendedRoute !== 'sdd' || handoff.request.prompt !== run.request)) throw new Error('Transferencia SDD inválida.');
       const sddRequest = handoff?.request ?? createRequest('sdd', run.request);
       if (!handoff) beginRequest(state, sddRequest);
+      state.lifecycle?.enter('context-review');
       const cwd=resolve(process.cwd()), agentDir=join(homedir(),'.your-gear');
       const tree=snapshotOpenSpec(cwd,run.change);
       const prefix=`openspec/changes/${run.change}/`;
@@ -92,11 +96,13 @@ async function main(controller: AbortController, state: CliState, args: readonly
         modelRuntime=runtime;
         return runtime;
       };
+      // The approved external script is not sandboxed; conservatively flag possible effects.
+      state.lifecycle?.markPossibleEffects();
       const result=await planOpenSpec({cwd,script:run.script,change:run.change,files,contextFiles:run.contextFiles,
         verificationTests:run.verificationTests,writePaths:run.writePaths,request:run.request,interactive:true,signal:controller.signal,
         approve:approval,ask,complete:async message=>{
           const {createToolFreeSession,runToolFreeSession}=await import('./tool-free-agent.ts');
-          journal.transition('planning');
+          journal.transition('planning'); state.lifecycle?.enter('planning');
           const runtime=await getRuntime(), model=await selectModel(plannerConfig,runtime);
           stderr.write(`Your Gear SDD planner: ${model.provider}/${model.id} (${plannerConfig.authMode})\n`);
           const session=await createToolFreeSession({cwd,agentDir,modelRuntime:runtime,model},SDD_PLANNER_SYSTEM_PROMPT);
@@ -108,16 +114,17 @@ async function main(controller: AbortController, state: CliState, args: readonly
         stdout.write(safePreview(result)+'\n'); process.exitCode=1; return;
       }
       const context=refreshSddContext(cwd,result.source,controller.signal);
-      journal.transition('plan-review');
+      journal.transition('plan-review'); state.lifecycle?.enter('plan-review');
       journal.record({kind:'plan',digest:result.plan.digest,version:result.plan.version,criteria:result.plan.acceptanceCriteria.length,decision:'approved'});
       const executorConfig=readConfiguration(['SDD execution'],process.env,settings,'executor');
+      state.lifecycle?.enter('execution-review');
       const execution=await executeApprovedOpenSpec({cwd,request:run.request,source:result.source,context,plan:result.plan,
         planDecision:result.planDecision,verificationTests:run.verificationTests},{ask,signal:controller.signal,
         refreshContext:()=>refreshSddContext(cwd,result.source,controller.signal),execute:async(message,writeScope)=>{
           journal.transition('execution-review');
           const runtime=await getRuntime(),model=await selectModel(executorConfig,runtime);
           stderr.write(`Your Gear SDD executor: ${model.provider}/${model.id}\n`);
-          journal.transition('executing');
+          journal.transition('executing'); state.lifecycle?.enter('executing');
           const {createExecutorSession,executeWithSession,SDD_EXECUTOR_SYSTEM_PROMPT}=await import('./executor-agent.ts');
           const session=await createExecutorSession({cwd,agentDir,modelRuntime:runtime,model},async description=>{
             const accepted=(await ask('¿Autorizar '+description+'? [s/N] ')).trim().toLowerCase()==='s';
@@ -133,7 +140,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         journal.finish(execution.status); state.status = execution.status; stdout.write(safePreview({workflowId:journal.id,...execution})+'\n'); process.exitCode=1; return;
       }
       journal.record({kind:'execution',blockedCalls:execution.report.blockedCalls,toolErrors:execution.report.toolErrors});
-      journal.transition('verifying');
+      journal.transition('verifying'); state.lifecycle?.enter('verifying');
       const tests:TestEvidence[]=[];
       if(!execution.report.blockedCalls&&!execution.report.toolErrors) for(const path of run.verificationTests){
         const evidence=await runSelectedTest(cwd,path,async description=>{
@@ -316,7 +323,10 @@ async function main(controller: AbortController, state: CliState, args: readonly
     if (!taskRequest) throw new Error('Falta la identidad de solicitud task.');
     state.journal = createWorkflowJournal(process.cwd(), join(homedir(), '.your-gear'), taskRequest);
     stderr.write('Your Gear workflow: ' + state.journal.id + '\n');
-    if (recovery) state.journal.record({ kind: 'recovery', ...recovery });
+    if (recovery) {
+      state.journal.record({ kind: 'recovery', ...recovery });
+      state.lifecycle?.linkRecovery(recovery.parentId);
+    }
     state.journal.transition('classifying');
   }
   const journal = state.journal;
@@ -335,6 +345,10 @@ async function main(controller: AbortController, state: CliState, args: readonly
   const plannerConfig = planning ? readConfiguration(['plan'], process.env, settings, 'planner') : undefined;
   const executorConfig = executing ? readConfiguration(['execute'], process.env, settings, 'executor') : undefined;
   const verifierConfig = executing ? readConfiguration(['verify'], process.env, settings, 'verifier') : undefined;
+  const directRequest = !classify && config ? (await import('./direct-request.ts')).createDirectRequest({
+    prompt: config.prompt, mode: sessionArgs.mode, skillPath: sessionArgs.skillPath, mcpName: sessionArgs.mcpName,
+  }) : undefined;
+  if (directRequest) beginRequest(state, directRequest);
 
   const { ModelRuntime } =
     await import('@earendil-works/pi-coding-agent');
@@ -377,8 +391,12 @@ async function main(controller: AbortController, state: CliState, args: readonly
     const { runAutoRequest } = await import('./auto-request.ts');
     const { createClassifierSession, classifyWithSession } = await import('./assessment-agent.ts');
     const result = await runAutoRequest(autoRequest, autoInput, {
-      signal: controller.signal, ask,
+      signal: controller.signal, ask: description => {
+        state.lifecycle?.enter('route-review');
+        return ask(description);
+      },
       classify: async prompt => {
+        state.lifecycle?.enter('classifying');
         const session = await createClassifierSession({ cwd, agentDir, modelRuntime, model });
         return classifyWithSession(session, prompt, controller.signal);
       },
@@ -387,10 +405,11 @@ async function main(controller: AbortController, state: CliState, args: readonly
         const directConfig = readConfiguration([directRequest.prompt], process.env, settings, 'default');
         const directModel = await selectModel(directConfig, modelRuntime);
         stderr.write(`Your Gear auto: simple -> direct (${directModel.provider}/${directModel.id})\n`);
+        state.lifecycle?.enter('executing');
         const directResult = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model: directModel }, {
           interactive: Boolean(stdin.isTTY && stdout.isTTY && stderr.isTTY), signal: controller.signal,
           approve: description => requestApproval(description, controller.signal, () => controller.abort()),
-          output: text => { stdout.write(text); },
+          output: text => { state.lifecycle?.markResponse(text); stdout.write(text); },
           diagnostic: text => { stderr.write(text); },
         });
         if (directResult.status !== 'completed') throw directResult.error;
@@ -410,6 +429,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
     if (controller.signal.aborted) throw new Error('La ejecución fue cancelada.');
     const { createClassifierSession, classifyWithSession } = await import('./assessment-agent.ts');
     const assessment = handoff?.assessment ?? await (async () => {
+      state.lifecycle?.enter('classifying');
       const session = await createClassifierSession({ cwd, agentDir, modelRuntime, model });
       return classifyWithSession(session, classificationRequest, controller.signal);
     })();
@@ -418,7 +438,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       return;
     }
     const { reviewRoute } = await import('./route-review.ts');
-    journal?.transition('route-review');
+    journal?.transition('route-review'); state.lifecycle?.enter('route-review');
     const decision = handoff?.decision ?? await reviewRoute(assessment, ask, controller.signal);
     journal?.record({ kind: 'route', recommended: assessment.recommendedRoute, decision: decision.status === 'selected' ? decision.route : decision.status });
     if (executing && (decision.status !== 'selected' || decision.route !== 'task')) {
@@ -430,7 +450,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
     }
     if (planning && decision.status === 'selected' && decision.route === 'task' && plannerConfig) {
       if (controller.signal.aborted) throw new Error('La ejecución fue cancelada.');
-      journal?.transition('context-review');
+      journal?.transition('context-review'); state.lifecycle?.enter('context-review');
       const verificationTests = executing ? (taskArgs?.tests ?? []).map(path => collectContext(cwd,[path],controller.signal).entries[0].path) : undefined;
       if (executing && (!verificationTests?.length || new Set(verificationTests).size !== verificationTests.length)) {
         throw new Error('Para ejecutar task, seleccioná de una a tres pruebas Node existentes y distintas mediante --verify-test.');
@@ -447,14 +467,14 @@ async function main(controller: AbortController, state: CliState, args: readonly
         process.exitCode = 1;
         return;
       }
-      journal?.transition('planning');
+      journal?.transition('planning'); state.lifecycle?.enter('planning');
       const plannerModel = await selectModel(plannerConfig, modelRuntime);
       stderr.write(`Your Gear planner: ${plannerModel.provider}/${plannerModel.id}\n`);
       const { createPlannerSession, planWithSession } = await import('./planner-agent.ts');
       const { reviewPlan } = await import('./plan.ts');
       const planner = await createPlannerSession({ cwd, agentDir, modelRuntime, model: plannerModel });
       const plan = await planWithSession(planner, classificationRequest, assessment, controller.signal, context, verificationTests);
-      journal?.transition('plan-review');
+      journal?.transition('plan-review'); state.lifecycle?.enter('plan-review');
       const planDecision = await reviewPlan(plan, ask, controller.signal);
       journal?.record({ kind: 'plan', digest: plan.digest, version: plan.version, criteria: plan.acceptanceCriteria.length, decision: planDecision.status });
       if (useMemory && journal && planDecision.status === 'approved') {
@@ -467,12 +487,12 @@ async function main(controller: AbortController, state: CliState, args: readonly
         const { createExecutorSession, executeWithSession } = await import('./executor-agent.ts');
         const refreshContext = () => collectContext(cwd, contextFiles, controller.signal);
         if (recovery) assertRecoverySource(cwd, agentDir, recovery);
-        journal?.transition('execution-review');
+        journal?.transition('execution-review'); state.lifecycle?.enter('execution-review');
         const execution = await executeApprovedTask({ request: classificationRequest, assessment, decision, context, plan, planDecision }, {
           signal: controller.signal, refreshContext, ask,
           execute: async message => {
             if (recovery) assertRecoverySource(cwd, agentDir, recovery);
-            journal?.transition('executing');
+            journal?.transition('executing'); state.lifecycle?.enter('executing');
             const executorModel = await selectModel(executorConfig, modelRuntime);
             stderr.write(`Your Gear executor: ${executorModel.provider}/${executorModel.id}\n`);
             const executor = await createExecutorSession({ cwd, agentDir, modelRuntime, model: executorModel },
@@ -499,7 +519,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         if (execution.status === 'awaiting-verification' && verifierConfig) {
           journal?.record({ kind: 'execution', blockedCalls: execution.report.blockedCalls, toolErrors: execution.report.toolErrors });
           await state.memory?.checkpoint('execution','Ejecutor retornó; llamadas bloqueadas: '+execution.report.blockedCalls+'; errores de herramientas: '+execution.report.toolErrors+'. El trabajo restante requiere inspección.');
-          journal?.transition('verifying');
+          journal?.transition('verifying'); state.lifecycle?.enter('verifying');
           try {
             if (!execution.report.blockedCalls && !execution.report.toolErrors) {
               for (const path of plan.verificationTests ?? []) {
@@ -560,14 +580,13 @@ async function main(controller: AbortController, state: CliState, args: readonly
     if (decision.status === 'cancelled') process.exitCode = 1;
     return;
   }
-  const { createDirectRequest, runDirectRequest } = await import('./direct-request.ts');
-  const directRequest = createDirectRequest({ prompt: config.prompt, mode: sessionArgs.mode,
-    skillPath: sessionArgs.skillPath, mcpName: sessionArgs.mcpName });
-  beginRequest(state, directRequest);
+  const { runDirectRequest } = await import('./direct-request.ts');
+  if (!directRequest) throw new Error('Falta la solicitud directa.');
+  state.lifecycle?.enter('executing');
   const result = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model }, {
     interactive: Boolean(stdin.isTTY && stdout.isTTY), signal: controller.signal,
     approve: description => requestApproval(description, controller.signal, () => controller.abort()),
-    output: text => { stdout.write(text); },
+    output: text => { state.lifecycle?.markResponse(text); stdout.write(text); },
     diagnostic: text => { stderr.write(text); },
   });
   state.status = result.status;
@@ -581,17 +600,19 @@ const workflowState: CliState = {};
 main(controller, workflowState).catch((error: unknown) => {
   if (workflowState.request) workflowState.status = controller.signal.aborted ? 'cancelled' : 'failed';
   try { workflowState.journal?.finish(controller.signal.aborted ? 'cancelled' : 'failed'); }
-  catch { stderr.write('Your Gear: no se pudo cerrar el registro; revisar estado antes de retomar.\n'); }
+  catch { workflowState.lifecycle?.markJournalUncertain(); stderr.write('Your Gear: no se pudo cerrar el registro; revisar estado antes de retomar.\n'); }
   stderr.write(`Your Gear: ${error instanceof Error ? redactError(error.message) : 'Error inesperado.'}\n`);
   process.exitCode = controller.signal.aborted ? 130 : 1;
 }).finally(async () => {
   try { await workflowState.memory?.close(); }
-  catch { stderr.write('Your Gear: no se pudo cerrar memoria.\n'); }
+  catch { workflowState.lifecycle?.markCleanupFailure(); stderr.write('Your Gear: no se pudo cerrar memoria.\n'); process.exitCode ||= 1; }
   process.off('SIGINT', onSigint);
   try { workflowState.journal?.close(); }
-  catch { stderr.write('Your Gear: no se pudo cerrar el archivo de workflow.\n'); process.exitCode = 1; }
+  catch { workflowState.lifecycle?.markCleanupFailure(true); stderr.write('Your Gear: no se pudo cerrar el archivo de workflow.\n'); process.exitCode ||= 1; }
   if (workflowState.request) {
-    stderr.write(formatRequestOutcome(requestOutcome(workflowState.request,
-      workflowState.status ?? (controller.signal.aborted ? 'cancelled' : 'failed'), workflowState.journal?.id)));
+    const status = resolveRequestStatus(workflowState.status, controller.signal.aborted);
+    if (status === 'cancelled' && controller.signal.aborted) process.exitCode = 130;
+    stderr.write(formatRequestOutcome(requestOutcome(workflowState.request, status, workflowState.journal?.id),
+      workflowState.lifecycle?.summary(status)));
   }
 });
