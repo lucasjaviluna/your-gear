@@ -15,6 +15,8 @@ import { createWorkflowJournal, inspectWorkflow, listWorkflows, type WorkflowJou
 import { prepareRecovery, assertRecoverySource, recoveryRequest } from './workflow-recovery.ts';
 import type { WorkflowMemory } from './memory/workflow-memory.ts';
 import { selectModel } from './model-selection.ts';
+import { describeFailure, failureExitCode, formatFailure, GearFailure } from './reliability/failure.ts';
+import { readDeadlineMs, startDeadline } from './reliability/deadline.ts';
 import { redactError } from './response-output.ts';
 import { createRequestLifecycle, resolveRequestStatus, type RequestLifecycle } from './request-lifecycle.ts';
 import { createRequest, requestOutcome, formatRequestOutcome, taskRouteStatus, workflowOutcomeStatus, type RequestIdentity, type RequestStatus } from './request.ts';
@@ -645,24 +647,45 @@ async function main(controller: AbortController, state: CliState, args: readonly
 }
 
 const controller = new AbortController();
-const onSigint = () => controller.abort();
+const onSigint = () => controller.abort(new GearFailure('cancelled','La ejecución fue cancelada.'));
 process.on('SIGINT', onSigint);
 const workflowState: CliState = {};
-main(controller, workflowState).catch((error: unknown) => {
-  if (workflowState.request) workflowState.status = controller.signal.aborted ? 'cancelled' : 'failed';
-  try { workflowState.journal?.finish(controller.signal.aborted ? 'cancelled' : 'failed'); }
+let stopDeadline = () => {};
+let failureReported = false;
+async function runCli() {
+  const args=process.argv.slice(2);
+  // Preserve standalone informational flags, independent of execution configuration.
+  if (!(args.length === 1 && ['--help','-h','--version'].includes(args[0]))) {
+    stopDeadline=startDeadline(controller,readDeadlineMs(process.env.YOUR_GEAR_TIMEOUT_MS));
+  }
+  try { await main(controller,workflowState,args); }
+  finally { stopDeadline(); }
+}
+runCli().catch((error: unknown) => {
+  const failure=describeFailure(error,controller.signal);
+  const cancelled=failure.code==='cancelled'||failure.code==='deadline-exceeded';
+  if (workflowState.request) workflowState.status = cancelled ? 'cancelled' : 'failed';
+  try { workflowState.journal?.finish(cancelled ? 'cancelled' : 'failed'); }
   catch { workflowState.lifecycle?.markJournalUncertain(); stderr.write('Your Gear: no se pudo cerrar el registro; revisar estado antes de retomar.\n'); }
   stderr.write(`Your Gear: ${error instanceof Error ? redactError(error.message) : 'Error inesperado.'}\n`);
-  process.exitCode = controller.signal.aborted ? 130 : 1;
+  stderr.write(formatFailure(error,controller.signal));
+  failureReported=true;
+  process.exitCode = controller.signal.aborted ? failureExitCode(controller.signal) : cancelled ? 130 : 1;
 }).finally(async () => {
+  // A deadline only limits work, not cleanup. Never convert a completed/accepted
+  // operation into a failure because of a late interrupt during cleanup.
+  const abortedDuringWork=controller.signal.aborted;
   try { await workflowState.memory?.close(); }
   catch { workflowState.lifecycle?.markCleanupFailure(); stderr.write('Your Gear: no se pudo cerrar memoria.\n'); process.exitCode ||= 1; }
   process.off('SIGINT', onSigint);
   try { workflowState.journal?.close(); }
   catch { workflowState.lifecycle?.markCleanupFailure(true); stderr.write('Your Gear: no se pudo cerrar el archivo de workflow.\n'); process.exitCode ||= 1; }
+  const status = resolveRequestStatus(workflowState.status, abortedDuringWork);
+  if (abortedDuringWork && status !== 'completed' && status !== 'accepted') {
+    process.exitCode = failureExitCode(controller.signal);
+    if (!failureReported) stderr.write(formatFailure(undefined,controller.signal));
+  }
   if (workflowState.request) {
-    const status = resolveRequestStatus(workflowState.status, controller.signal.aborted);
-    if (status === 'cancelled' && controller.signal.aborted) process.exitCode = 130;
     stderr.write(formatRequestOutcome(requestOutcome(workflowState.request, status, workflowState.journal?.id),
       workflowState.lifecycle?.summary(status)));
   }
