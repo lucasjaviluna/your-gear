@@ -370,3 +370,16 @@ your-gear connectors check sdd /ruta/absoluta/openspec.js add-retry
 El preflight local no invoca modelos ni inicia procesos. `eligible` significa únicamente que la selección supera las validaciones estáticas; no acredita disponibilidad, confianza ni permisos. `blocked` devuelve código 1 para una capacidad requerida; `degraded` devuelve código 0 para una opcional no resuelta. El resultado distingue política inválida, desactivación, falta de registro, registro/selección inválidos y selección faltante. Reporta tipo de scope y procedencia sin exponer rutas, argumentos, proyecto ni credenciales. MCP comprueba el registro exacto y el conteo de herramientas, no su existencia remota. SDD comprueba un script local regular y el identificador de change, no el contenido ni la versión. La memoria se restringe al workspace canónico registrado.
 
 El CLI aplica preflight a selecciones MCP y SDD explícitas, incluida la delegación auto SDD. Los checkpoints y la enumeración de recuperación usan memoria opcional; recuperar desde un checkpoint sin prompt requiere memoria válida. Las aprobaciones y validaciones de los adaptadores se conservan; no se activa un conector desde el prompt, no se cambia de ruta ni se reutilizan permisos. El núcleo sin conectores conserva su comportamiento.
+
+### Lifecycle y diagnóstico activo (5.B.1–5.B.2)
+
+```bash
+your-gear connectors probe memory
+your-gear connectors probe mcp fixture
+your-gear connectors probe sdd /ruta/absoluta/openspec.js add-retry
+your-gear connectors probe --optional memory
+```
+
+`list` y `check` siguen siendo inspecciones estáticas sin procesos. `probe` es una comprobación puntual, sin LLM, que exige terminal interactiva y aprobación explícita del proceso exacto. No reutiliza permisos ni guarda resultados. MCP negocia la conexión y verifica nombres de herramientas permitidas mediante tools/list (no ejecuta tools); YTK comprueba su contrato MCP sin leer ni escribir memorias deliberadamente; OpenSpec reutiliza su inspección aprobada de versión/status/validate y reporta por separado disponibilidad, schema, planificación y validez estructural. Disponibilidad no significa que el change esté listo ni que una futura conexión funcione. Los procesos pueden realizar efectos al iniciar (YTK puede migrar su base): usar solo binarios confiables, no es sandbox.
+
+El diagnóstico devuelve `available`, `unavailable`, `denied`, `cancelled`, `not-eligible` o `interactive-required`, sin errores crudos, comandos ni datos. El resultado requerido no disponible sale con código 1, el opcional se degrada con 0; cancelación sale con 130. Las fases de recursos MCP/YTK incluyen starting, ready, failed/cancelled, closing, closed, close-failed y cleanup-uncertain; `closed` indica que el callback de cierre retornó, no demuestra que todos los descendientes terminaron. OpenSpec usa procesos breves con su propio cleanup, no una sesión reutilizable. MCP directo y consultas de memoria emiten fases por stderr; stdout conserva sus formatos. Los cierres de YTK y checkpoints se coalescen, sin retry de cierre incierto. No hay pooling, retries automáticos ni garantía de detener toda inicialización interna del SDK. Un probe opcional no disponible no activa otro conector ni autoriza continuar una tarea que lo necesita.
