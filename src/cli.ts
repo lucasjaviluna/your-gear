@@ -14,6 +14,7 @@ import { type VerificationResult } from './verification.ts';
 import { createWorkflowJournal, inspectWorkflow, listWorkflows, type WorkflowJournal } from './workflow-journal.ts';
 import { prepareRecovery, assertRecoverySource, recoveryRequest } from './workflow-recovery.ts';
 import type { WorkflowMemory } from './memory/workflow-memory.ts';
+import { parseRecallArgs, recallForPlanning, assertRecallScope, type RecallSnapshot } from './memory/recall.ts';
 import { selectModel } from './model-selection.ts';
 import { describeFailure, failureExitCode, formatFailure, GearFailure } from './reliability/failure.ts';
 import type { ReasoningOperation } from './reliability/retry.ts';
@@ -343,8 +344,9 @@ async function main(controller: AbortController, state: CliState, args: readonly
     throw new Error('La revisión de ruta requiere una terminal interactiva.');
   }
   if (recovering && args.length > 1 && (!args[1] || args[1].startsWith('-'))) throw new Error('Uso: your-gear --recover ID --context archivo --verify-test archivo "trabajo pendiente"');
-  const taskArgs = executing ? parseTaskArgs(args.slice(taskStart)) : undefined;
-  const planningArgs = taskArgs ?? (planning ? parsePlanningArgs(args.slice(1)) : undefined);
+  const recallOptions = !recovering && (args[0]==='--plan'||args[0]==='--run-task') ? parseRecallArgs(args.slice(taskStart)) : {rest:args.slice(taskStart),query:undefined};
+  const taskArgs = executing ? parseTaskArgs(recallOptions.rest) : undefined;
+  const planningArgs = taskArgs ?? (planning ? parsePlanningArgs(recallOptions.rest) : undefined);
   const assisted = recovering && taskArgs?.promptArgs.length === 0;
   const autoInput = auto ? (await import('./auto-request.ts')).parseAutoArgs(args.slice(1)) : undefined;
   let request = autoInput?.prompt ?? (classify && !assisted ? analysisPrompt(planningArgs?.promptArgs ?? args.slice(1)) : undefined);
@@ -556,12 +558,32 @@ async function main(controller: AbortController, state: CliState, args: readonly
         process.exitCode = 1;
         return;
       }
+      let recall:RecallSnapshot|undefined;
+      if(recallOptions.query){
+        const recalled=await recallForPlanning(recallOptions.query,{
+          ...memoryOptions,
+          onCleanupUncertain:()=>{state.journalUncertain=true;state.lifecycle?.markCleanupFailure();},
+        });
+        if(recalled.status==='approved'){
+          recall=recalled.snapshot;
+          const metadata={kind:'memory-recall' as const,status:'approved' as const,count:recall.entries.length,bytes:recall.bytes,digest:recall.digest,scopeDigest:recall.scopeDigest};
+          journal?.record(metadata);
+          stderr.write('Your Gear memory recall: '+JSON.stringify(metadata)+'\n');
+        }else{
+          journal?.record({kind:'memory-recall',status:recalled.status});
+          stderr.write('Your Gear memory recall: '+JSON.stringify({status:recalled.status})+'; continúa sin memoria histórica.\n');
+        }
+        if(collectContext(cwd,contextFiles,controller.signal).digest!==context.digest)throw new Error('El contexto local cambió durante recall; repetí la revisión.');
+      }
       journal?.transition('planning'); state.lifecycle?.enter('planning');
       const plannerModel = await selectModel(plannerConfig, modelRuntime);
       stderr.write(`Your Gear planner: ${plannerModel.provider}/${plannerModel.id}\n`);
       const { createPlannerSession, planWithSession } = await import('./planner-agent.ts');
       const { reviewPlan } = await import('./plan.ts');
-      const plan = await reason(state,'planner',async()=>planWithSession(await createPlannerSession({ cwd, agentDir, modelRuntime, model: plannerModel }),classificationRequest,assessment,controller.signal,context,verificationTests,state.budget));
+      const plan = await reason(state,'planner',async()=>{
+        if(recall)assertRecallScope({cwd,agentDir},recall);
+        return planWithSession(await createPlannerSession({ cwd, agentDir, modelRuntime, model: plannerModel }),classificationRequest,assessment,controller.signal,context,verificationTests,state.budget,recall);
+      });
       journal?.transition('plan-review'); state.lifecycle?.enter('plan-review');
       const planDecision = await reviewPlan(plan, ask, controller.signal);
       journal?.record({ kind: 'plan', digest: plan.digest, version: plan.version, criteria: plan.acceptanceCriteria.length, decision: planDecision.status });
