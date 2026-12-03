@@ -1,3 +1,4 @@
+import { GearFailure } from '../reliability/failure.ts';
 import { McpClient, StdioTransport } from '@earendil-works/pi-mcp';
 import { boundedConnector, checkConnectorCancellation, closeOnce } from '../connectors/lifecycle.ts';
 import type { MemoryConfig } from './config.ts';
@@ -114,6 +115,6 @@ export async function connectYtk(config: MemoryConfig, signal?: AbortSignal, all
     },check,dispose,allowWrites);
   } catch {
     await dispose().catch(()=>{});
-    throw new Error('No se pudo conectar con el proveedor de memoria.');
+    throw new GearFailure('connector-unavailable', 'No se pudo conectar con el proveedor de memoria.');
   }
 }
