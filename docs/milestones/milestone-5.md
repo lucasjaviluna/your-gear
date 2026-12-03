@@ -41,9 +41,9 @@ Base: main 9853742d139f2374ae9e5491863598b280150d58; PR #39 integrado y CI exito
 ## 5.C.1 — Integración y compatibilidad
 
 - Regresiones de memoria opcional: startup parcial, cierre, journal local, lectura de confirmación fallida tras save, no retry ni referencia no confirmada, checkpoints posteriores al cierre. La configuración de memoria se revalida después de consentimiento en workflows/recuperación/listado. SDD explícito revalida política después de autorizar el proceso. Probe MCP y memoria refrescan resolución tras aprobación. No se amplían permisos ni se revocan conexiones activas. Las operaciones del workflow siguen secuenciales; no se ofrece una API concurrente de checkpoints.
-- Siete tests de integración adicionales. `npm run test:connectors` agrupa suites de conectores; `npm test` conserva inclusión por glob. CI pendiente; suite local no ejecutada.
+- Siete tests de integración adicionales. `npm run test:connectors` agrupa suites de conectores; `npm test` conserva inclusión por glob. PR #43 integrado; CI exitoso (run 47020401418). Suite local no ejecutada.
 
 ## 5.C.2 — Preparación de aceptación real
 
 - [Matriz de aceptación](../spikes/milestone-5-acceptance.md), 12 casos, laboratorio MCP stdio con home separado y registro de arranques, configuración YTK descartable opcional y reutilización de prepare-request-lab y smoke:ytk. No toca home real ni instala dependencias de terceros. Probes no requieren credenciales.
-- Pendiente ejecutar matriz interactiva con conectores disponibles y registrar evidencia PASS/FAIL/BLOCKED/NOT RUN. No declarar aceptado Hito 5 hasta validar casos requeridos o acordar explícitamente desviación. Hitos 3/4 mantienen pendientes. El siguiente hito de implementación es 6.A (taxonomía de errores y límites), sujeto a aceptación o avance paralelo acordado.
+- Pendiente ejecutar matriz interactiva con conectores disponibles y registrar evidencia PASS/FAIL/BLOCKED/NOT RUN. No declarar aceptado Hito 5 hasta validar casos requeridos o acordar explícitamente desviación. Hitos 3/4 mantienen pendientes. El usuario confirmó merge y solicitó avanzar; se inicia 6.A en paralelo con aceptación real de Hitos 3–5 explícitamente pendiente.

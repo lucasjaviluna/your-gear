@@ -1,3 +1,4 @@
+import { GearFailure } from './reliability/failure.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import { createMcpExtension } from '@earendil-works/pi-coding-agent';
@@ -13,7 +14,7 @@ export function mcpToolNames(server: McpServer): string[] {
 /** Call before loading the extension or creating the session. */
 export async function approveMcpStart(server: McpServer, cwd: string, approve: Approval): Promise<void> {
   const description = `inicio MCP ${server.name} (cwd=${JSON.stringify(cwd)}): ${JSON.stringify([server.command, ...server.args])}\nHerramientas: ${JSON.stringify(server.tools)}\nEl proceso no está aislado y puede realizar efectos fuera de las herramientas`;
-  if (!await approve(description)) throw new Error('Inicio MCP no autorizado.');
+  if (!await approve(description)) throw new GearFailure('approval-denied', 'Inicio MCP no autorizado.');
 }
 
 export function controlledMcpExtension(server: McpServer, agentDir: string) {
@@ -31,7 +32,7 @@ export async function waitForMcpTools(expected: string[], available: () => strin
     if (signal?.aborted) throw new Error('La ejecución fue cancelada.');
     const names = available();
     if (expected.every(name => names.includes(name))) return;
-    if (Date.now() >= deadline) throw new Error('MCP no registró todas las herramientas configuradas.');
+    if (Date.now() >= deadline) throw new GearFailure('connector-unavailable', 'MCP no registró todas las herramientas configuradas.');
     try { await delay(Math.min(50, Math.max(0, deadline - Date.now())), undefined, { signal }); }
     catch (error) {
       if (signal?.aborted) throw new Error('La ejecución fue cancelada.');
