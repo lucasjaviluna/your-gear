@@ -418,3 +418,14 @@ Ejemplo PowerShell: `$env:YOUR_GEAR_MAX_RETRIES='2'; $env:YOUR_GEAR_MAX_MODEL_AT
 `your-gear workspace status` muestra free/locked/uncertain y la ruta local del lock (PID cuando disponible). Las solicitudes Gear se excluyen por cwd canónico y directorio de usuario; auto conserva su lock al delegar. No espera ni roba locks. Si una ejecución muere, inspeccioná procesos, cambios y journal antes de retirar manualmente solo el marcador y directorio exactos informados, sin borrar recursivamente. Nunca hacerlo mientras pueda existir otro proceso activo. No cubre otras cuentas, directorios anidados distintos ni procesos externos.
 
 `your-gear workflow reconcile ID --context src/file.ts --context test/file.test.ts` compara huellas históricas de workflows registrados con archivos actuales; no acredita qué trabajo terminó ni detecta todos los efectos. Sin baseline o acceso a un archivo, informa incertidumbre. No usa LLM ni altera el journal. Para task parcial, incluso cerrado como failed/cancelled/inconclusive con posibles efectos: `your-gear --recover ID --context src/file.ts --verify-test test/file.test.ts "solo trabajo pendiente"`. Requiere confirmación y todas las aprobaciones nuevas; no restaura permisos ni ejecuta rollback. SDD debe iniciar un nuevo openspec run con su alcance explícito. Ver [Hito 6](docs/milestones/milestone-6.md) y [aceptación](docs/spikes/milestone-6-acceptance.md). Suite focalizada: `npm run test:resilience`.
+
+### Advanced Context & Memory — recall explícito (7.A.1)
+
+Con la memoria YTK previamente configurada para el workspace, podés solicitar una búsqueda local explícita antes de planificar:
+
+```powershell
+your-gear --plan --recall "retry policy" --context src/client.ts "Revisar reintentos del cliente"
+your-gear --run-task --record --recall "retry policy" --context src/client.ts --verify-test test/client.test.cjs "Actualizar reintentos"
+```
+
+La opción va antes de --context/--verify-test y después de --record/--memory si se usan. No habilita guardados, ni envía automáticamente la solicitud a YTK. Primero se aprueba la búsqueda local exacta; después se revisan las entradas seleccionadas antes de enviar al planner. Máximo tres entradas de tipos decision/discovery/pattern/preference, 2400 bytes JSON por entrada y 6000 bytes JSON totales; checkpoints y resúmenes quedan fuera. La memoria es histórica/no confiable, no otorga permisos ni sustituye evidencia local. Sin memoria, deshabilitada, rechazada o con fallo ordinario, continúa el plan sin recall; cancelación y cierre incierto bloquean. Solo --plan/--run-task; no se integra todavía en direct, auto, SDD ni --recover. No modifica el comportamiento de --memory para checkpoints. Ver [Hito 7](docs/milestones/milestone-7.md).
