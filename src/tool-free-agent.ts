@@ -1,3 +1,4 @@
+import type { ModelOperation, OperationBudget } from './reliability/operation-budget.ts';
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { createResponseOutput } from './response-output.ts';
 
@@ -23,7 +24,7 @@ export async function createToolFreeSession(options: Pick<Options, 'cwd' | 'agen
   return session;
 }
 
-export async function runToolFreeSession<T>(session: Awaited<ReturnType<typeof createToolFreeSession>>, run: (complete: (message: string) => Promise<string>) => Promise<T>, signal: AbortSignal) {
+export async function runToolFreeSession<T>(session: Awaited<ReturnType<typeof createToolFreeSession>>, run: (complete: (message: string) => Promise<string>) => Promise<T>, signal: AbortSignal, budget?: OperationBudget, operation: ModelOperation = 'planner') {
   const output = createResponseOutput(() => {});
   const unsubscribe = session.subscribe(event => output.onEvent(event));
   const abort = () => { void session.abort().catch(() => {}); };
@@ -32,7 +33,8 @@ export async function runToolFreeSession<T>(session: Awaited<ReturnType<typeof c
     return await run(async message => {
       if (signal.aborted) throw new Error('La ejecución fue cancelada.');
       if (session.agent.state.tools.length) throw new Error('El agente no puede usar herramientas.');
-      await session.prompt(message);
+      if (budget) await budget.run(operation,()=>session.prompt(message));
+      else await session.prompt(message);
       if (signal.aborted) throw new Error('La ejecución fue cancelada.');
       const text = session.getLastAssistantText();
       output.finish(text);
