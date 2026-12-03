@@ -337,3 +337,23 @@ El CLI emite `Your Gear request phase:` con UUID y fase por stderr. El resultado
 ### Aceptación del Hito 4 (4.C.2)
 
 `npm run test:acceptance` ejecuta pruebas de integración y contratos de solicitud, sin modelos remotos. `node scripts/prepare-request-lab.mjs task` (o `sdd`) crea un laboratorio descartable para ejecutar con el CLI recién construido y Pi autorizado. Ver [matriz y comandos de aceptación real](docs/spikes/milestone-4-acceptance.md). CI no sustituye ejecución interactiva y aceptación humana.
+
+### Registro de conectores (5.A.1)
+
+```bash
+your-gear connectors list
+```
+
+Inventario local sin modelo ni conexiones. Opcionalmente crear `~/.your-gear/connectors.json` (en Windows, `%USERPROFILE%\.your-gear\connectors.json`):
+
+```json
+{
+  "schema": 1,
+  "memory": false,
+  "mcp": true,
+  "sdd": false,
+  "mcpServers": { "fixture": false }
+}
+```
+
+Los flags omitidos conservan el comportamiento anterior: selección explícita, nunca arranque automático. `false` global prevalece sobre cualquier permiso de servidor. `true` solo permite seleccionar; no concede aprobación ni registra procesos. Las definiciones existentes `mcp.json` y `memory.json` permanecen sin migración. SDD todavía necesita script/change explícitos. El archivo del workspace no puede anular esta política. Si falta memoria o está deshabilitada, sigue aplicando el fallback opcional de checkpoints y la recuperación manual; si se solicita un MCP o SDD deshabilitado se rechaza. Una política malformada bloquea los conectores, no el núcleo sin conectores. El inventario distingue disabled, not-configured, configured, invalid y selection-required; no comprueba conexión ni disponibilidad remota. No expone ejecutables, argumentos, bases o proyecto. No revoca sesiones en curso.

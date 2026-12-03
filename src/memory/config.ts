@@ -1,5 +1,6 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { connectorEnabled, readConnectorPolicy } from '../connectors/policy.ts';
 
 export type MemoryConfig = { command: string; project: string; database: string; area?: string; cwd: string };
 function object(value: unknown): value is Record<string, unknown> {
@@ -9,6 +10,7 @@ const safe = (value: unknown, max: number): value is string => typeof value === 
 
 /** Only user-owned configuration can authorize a binary and an exact workspace scope. */
 export function readMemoryConfig(cwd: string, agentDir: string): MemoryConfig | undefined {
+  if (!connectorEnabled(readConnectorPolicy(agentDir),'memory')) return undefined;
   let raw: string;
   try { raw = readFileSync(join(agentDir,'memory.json'),'utf8'); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw new Error('No se pudo leer memory.json.'); }
