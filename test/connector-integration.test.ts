@@ -12,14 +12,13 @@ import { runMemoryCommand } from '../src/memory/commands.ts';
 
 function fixture(t: {after: (fn: () => void) => void}) {
   const root=realpathSync(mkdtempSync(join(tmpdir(),'gear-partial-')));
-  t.after(()=>rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
   const cwd=join(root,'workspace'), agentDir=join(root,'user'), database=join(root,'memory.sqlite');
   mkdirSync(cwd);mkdirSync(agentDir);writeFileSync(database,'fixture');
   const put=(file:string,value:unknown)=>writeFileSync(join(agentDir,file),JSON.stringify(value));
   const register=(project='fixture')=>put('memory.json',{workspaces:{[cwd]:{provider:'ytk',command:process.execPath,database,project}}});
   register();
   const journal=createWorkflowJournal(cwd,agentDir);
-  t.after(()=>journal.close());
+  t.after(()=>{journal.close();rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
   for(const phase of ['classifying','route-review','context-review','planning','plan-review'] as const)journal.transition(phase);
   const plan=versionPlan({objective:'Fixture',scope:'retry.cjs',steps:['Inspect'],acceptanceCriteria:['Tests pass'],risks:[],assumptions:[],unknowns:[]});
   const warnings:string[]=[], controller=new AbortController();
@@ -69,15 +68,16 @@ test('uncertain checkpoint write is never repeated or published; close coalesces
 
 test('checkpoint after closing is ignored and normal finish runs once',async t=>{
   const f=fixture(t);
-  let finishes=0,closes=0;
+  let finishes=0,closes=0,saves=0;
   const memory=await openWorkflowMemory({...f.options,connect:async()=>provider({
+    save:async()=>{saves++;return 'late';},
     finish:async()=>{finishes++;},close:async()=>{closes++;},
   })},f.journal,f.plan,['retry.cjs']);
   assert.ok(memory);
   const closing=memory.close();
   await memory.checkpoint('plan','late');
   await Promise.all([closing,memory.close()]);
-  assert.deepEqual([finishes,closes],[1,1]);
+  assert.deepEqual([finishes,closes,saves],[1,1,0]);
 });
 
 test('policy or registry changes during approval prevent both optional and required memory connections',async t=>{
