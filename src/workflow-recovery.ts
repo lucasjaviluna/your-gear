@@ -25,13 +25,14 @@ export async function prepareRecovery(input: {
   eligible(parent);
   if (parent.effectsMayHaveOccurred && !input.files.length) throw new Error('Seleccioná al menos un archivo actualizado con --context para recuperar una tarea con posibles efectos.');
   const parentDigest = digest(parent);
-  const reconciliation=reconcileWorkflow(parent,input.cwd,input.files,signal);
   const contextDigest=input.files.length?collectContext(input.cwd,input.files,signal).digest:undefined;
+  const reconciliation=reconcileWorkflow(parent,input.cwd,input.files,signal);
+  if(contextDigest!==undefined&&collectContext(input.cwd,input.files,signal).digest!==contextDigest)throw new Error('El contexto de recuperación cambió antes de la aprobación.');
   const answer = await ask([
     'Recuperación guiada: ' + parent.id,
     'Última fase registrada: ' + parent.stage,
     'Posibles efectos anteriores: ' + (parent.effectsMayHaveOccurred ? 'sí' : 'no registrados'),
-    'Evidencia local (no acredita qué trabajo terminó): ' + JSON.stringify(reconciliation),
+    'Evidencia local (no acredita qué trabajo terminó): ' + JSON.stringify(reconciliation).replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')),
     'El registro no permite saber si el proceso anterior sigue activo ni todos los archivos que cambió.',
     'Confirmá que la ejecución anterior y sus procesos terminaron, que inspeccionaste el workspace y que la solicitud describe solo el trabajo pendiente.',
     'Se creará un nuevo workflow con nueva clasificación, contexto, plan y todas las aprobaciones. No se reproducen llamadas ni se recuperan permisos.',
