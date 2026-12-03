@@ -11,11 +11,15 @@ const npmCli = process.env.npm_execpath;
 if (!npmCli) throw new Error('Ejecutá este smoke mediante npm run pack:check.');
 
 function npm(args, cwd, expectedStatus = 0, extraEnv = {}) {
+  // Installation can fetch platform-specific dependencies. Keep all other smoke calls bounded as before.
+  const timeout = args[0] === 'install' ? 360000 : 180000;
   const result = spawnSync(process.execPath, [npmCli, ...args], {
-    cwd, encoding: 'utf8', timeout: 180000, maxBuffer: 4 * 1024 * 1024,
+    cwd, encoding: 'utf8', timeout, maxBuffer: 4 * 1024 * 1024,
     env: { ...process.env, NO_COLOR: '1', ...extraEnv },
   });
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw new Error(`npm ${args[0]}: ${result.error.code ?? 'spawn error'} (timeout ${timeout} ms)`, { cause: result.error });
+  }
   assert.equal(result.status, expectedStatus,
     `npm ${args[0]}: estado inesperado ${result.status}\n${result.stderr}`);
   return result;
@@ -41,7 +45,10 @@ try {
   writeFileSync(join(workspace, 'package.json'), JSON.stringify({
     name: 'your-gear-smoke', private: true, scripts: { smoke: 'your-gear' },
   }));
-  npm(['install', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund', '--no-package-lock', tarball], workspace);
+  // npm ci has already populated the cache in CI. Prefer cached metadata/tarballs,
+  // but allow a real registry fetch when needed; never substitute a linked checkout.
+  console.log('Instalando paquete en workspace temporal (prefer-offline, timeout 360s)...');
+  npm(['install', '--prefer-offline', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund', '--no-package-lock', tarball], workspace);
 
   const installed = JSON.parse(readFileSync(join(workspace, 'node_modules', 'your-gear', 'package.json'), 'utf8'));
   assert.equal(installed.version, manifest.version);
