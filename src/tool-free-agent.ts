@@ -1,3 +1,4 @@
+import { controlledPiRetrySettings } from './reliability/retry.ts';
 import type { ModelOperation, OperationBudget } from './reliability/operation-budget.ts';
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { createResponseOutput } from './response-output.ts';
@@ -7,7 +8,7 @@ type Options = NonNullable<Parameters<typeof createAgentSession>[0]>;
 /** Separate, ephemeral reasoning session; no project resources or executable tools. */
 export async function createToolFreeSession(options: Pick<Options, 'cwd' | 'agentDir' | 'modelRuntime' | 'model'> & { cwd: string; agentDir: string }, systemPrompt: string) {
   const { cwd, agentDir } = options;
-  const settingsManager = SettingsManager.inMemory({ defaultTools: [] });
+  const settingsManager = SettingsManager.inMemory({ defaultTools: [], retry: controlledPiRetrySettings(), cacheWarming:'off', compaction:{enabled:false} });
   const loader = new DefaultResourceLoader({
     cwd, agentDir, settingsManager, systemPrompt,
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
@@ -26,7 +27,7 @@ export async function createToolFreeSession(options: Pick<Options, 'cwd' | 'agen
 
 export async function runToolFreeSession<T>(session: Awaited<ReturnType<typeof createToolFreeSession>>, run: (complete: (message: string) => Promise<string>) => Promise<T>, signal: AbortSignal, budget?: OperationBudget, operation: ModelOperation = 'planner') {
   const output = createResponseOutput(() => {});
-  const unsubscribe = session.subscribe(event => output.onEvent(event));
+  const unsubscribe = session.subscribe(event => { budget?.observe(event); output.onEvent(event); });
   const abort = () => { void session.abort().catch(() => {}); };
   signal.addEventListener('abort', abort, { once: true });
   try {
