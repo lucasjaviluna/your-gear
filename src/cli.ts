@@ -25,7 +25,7 @@ import { redactError } from './response-output.ts';
 import { createRequestLifecycle, resolveRequestStatus, type RequestLifecycle } from './request-lifecycle.ts';
 import { createRequest, requestOutcome, formatRequestOutcome, taskRouteStatus, workflowOutcomeStatus, type RequestIdentity, type RequestStatus } from './request.ts';
 
-type CliState = { lock?: WorkspaceLock; budget?: OperationBudget; journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
+type CliState = { lock?: WorkspaceLock; journalUncertain?: boolean; budget?: OperationBudget; journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
 
 function ensureWorkspace(state:CliState,signal:AbortSignal){
   if(signal.aborted)throw new GearFailure('cancelled','La ejecución fue cancelada.');
@@ -703,7 +703,7 @@ runCli().catch((error: unknown) => {
   const cancelled=failure.code==='cancelled'||failure.code==='deadline-exceeded'||failure.code==='attempt-budget-exceeded'||failure.code==='consumption-budget-exceeded'||failure.code==='usage-unavailable';
   if (workflowState.request) workflowState.status = cancelled ? 'cancelled' : 'failed';
   try { workflowState.journal?.finish(cancelled ? 'cancelled' : 'failed'); }
-  catch { workflowState.lifecycle?.markJournalUncertain(); stderr.write('Your Gear: no se pudo cerrar el registro; revisar estado antes de retomar.\n'); }
+  catch { workflowState.journalUncertain=true; workflowState.lifecycle?.markJournalUncertain(); stderr.write('Your Gear: no se pudo cerrar el registro; revisar estado antes de retomar.\n'); }
   stderr.write(`Your Gear: ${error instanceof Error ? redactError(error.message) : 'Error inesperado.'}\n`);
   stderr.write(formatFailure(error,controller.signal));
   failureReported=true;
@@ -712,7 +712,7 @@ runCli().catch((error: unknown) => {
   // A deadline only limits work, not cleanup. Never convert a completed/accepted
   // operation into a failure because of a late interrupt during cleanup.
   const abortedDuringWork=controller.signal.aborted;
-  let cleanupUncertain=false;
+  let cleanupUncertain=workflowState.journalUncertain===true;
   try { await workflowState.memory?.close(); }
   catch { cleanupUncertain=true; workflowState.lifecycle?.markCleanupFailure(); stderr.write('Your Gear: no se pudo cerrar memoria.\n'); process.exitCode ||= 1; }
   try { workflowState.journal?.close(); }
