@@ -1,3 +1,4 @@
+import { withConnectorLifecycle, type ConnectorPhase } from '../connectors/lifecycle.ts';
 import type { MemoryProvider } from './provider.ts';
 import { readMemoryConfig, type MemoryConfig } from './config.ts';
 import { safePreview } from '../verification-evidence.ts';
@@ -15,6 +16,7 @@ export async function runMemoryCommand(command: MemoryCommand, options: {
   approve: (description:string) => Promise<boolean>;
   connect: (config:MemoryConfig) => Promise<MemoryProvider>;
   signal?: AbortSignal;
+  observe?: (phase: ConnectorPhase) => void;
 }): Promise<unknown> {
   const check = () => { if (options.signal?.aborted) throw new Error('La ejecución fue cancelada.'); };
   check();
@@ -28,13 +30,21 @@ export async function runMemoryCommand(command: MemoryCommand, options: {
     '\nEl binario puede migrar la base y no está aislado. Este comando no solicita guardados de memoria.');
   check();
   if (!accepted) throw new Error('Inicio de memoria no autorizado.');
-  const provider = await options.connect(config);
-  try {
-    check();
-    if (command.kind === 'status') return {status:'available',provider:'ytk',project:config.project};
-    if (command.kind === 'list') return {entries:await provider.list()};
-    if (command.kind === 'search') return {entries:await provider.search(command.value)};
-    if (command.kind === 'get') return {entry:await provider.get(command.value)};
-    throw new Error('Comando de memoria inválido.');
-  } finally { await provider.close(); }
+  // The approval is for this exact configuration, not later registry edits.
+  const current = readMemoryConfig(options.cwd,options.agentDir);
+  if (!current || JSON.stringify(current) !== JSON.stringify(config)) throw new Error('La configuración de memoria cambió durante la aprobación.');
+  let provider: MemoryProvider | undefined;
+  return withConnectorLifecycle({
+    signal: options.signal, observe: options.observe,
+    start: async () => { provider = await options.connect(config); },
+    run: async () => {
+      check();
+      if (command.kind === 'status') return {status:'available',provider:'ytk',project:config.project};
+      if (command.kind === 'list') return {entries:await provider!.list()};
+      if (command.kind === 'search') return {entries:await provider!.search(command.value)};
+      if (command.kind === 'get') return {entry:await provider!.get(command.value)};
+      throw new Error('Comando de memoria inválido.');
+    },
+    close: async () => { if (provider) await provider.close(); else return 'uncertain' as const; },
+  });
 }

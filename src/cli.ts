@@ -47,6 +47,19 @@ async function main(controller: AbortController, state: CliState, args: readonly
     return;
   }
   if (args[0] === 'connectors') {
+    if (args[1] === 'probe') {
+      const { parseCapabilityCheck } = await import('./connectors/capabilities.ts');
+      const { probeCapability } = await import('./connectors/probe.ts');
+      const { safePreview } = await import('./verification-evidence.ts');
+      const result = await probeCapability({cwd:process.cwd(),agentDir:join(homedir(),'.your-gear')},parseCapabilityCheck(args.slice(2)),{
+        interactive:Boolean(stdin.isTTY && stdout.isTTY && stderr.isTTY),
+        signal:controller.signal, approve:description=>requestApproval(description,controller.signal,()=>controller.abort()),
+      });
+      stdout.write(safePreview(result) + '\n');
+      if (result.status === 'cancelled') process.exitCode = 130;
+      else if (result.outcome === 'blocked') process.exitCode = 1;
+      return;
+    }
     if (args[1] === 'check') {
       const { parseCapabilityCheck, resolveCapability } = await import('./connectors/capabilities.ts');
       const { safePreview } = await import('./verification-evidence.ts');
@@ -55,7 +68,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       if (result.outcome === 'blocked') process.exitCode = 1;
       return;
     }
-    if (args.length !== 2 || args[1] !== 'list') throw new Error('Uso: your-gear connectors list | connectors check [--optional] memory|mcp NOMBRE|sdd RUTA_JS CHANGE');
+    if (args.length !== 2 || args[1] !== 'list') throw new Error('Uso: your-gear connectors list | connectors check|probe [--optional] memory|mcp NOMBRE|sdd RUTA_JS CHANGE');
     const { listConnectors } = await import('./connectors/registry.ts');
     const { safePreview } = await import('./verification-evidence.ts');
     stdout.write(safePreview(listConnectors(process.cwd(),join(homedir(),'.your-gear'))) + '\n');
@@ -253,6 +266,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       interactive: Boolean(stdin.isTTY && stdout.isTTY), signal: controller.signal,
       approve: description => requestApproval(description, controller.signal, () => controller.abort()),
       connect: config => connectYtk(config, controller.signal),
+      observe: phase => { stderr.write('Your Gear connector: memory ' + phase + '\n'); },
     });
     stdout.write(safePreview(result) + '\n');
     return;

@@ -3,6 +3,7 @@ import { createAgentSession, DefaultResourceLoader, SettingsManager } from '@ear
 import { serializeApprovals } from './approval.ts';
 import { createToolCallHandler } from './gate.ts';
 import { approveMcpStart, controlledMcpExtension, mcpToolNames, readMcpServer, waitForMcpTools } from './mcp.ts';
+import { closeOnce, withConnectorLifecycle } from './connectors/lifecycle.ts';
 import { createResponseOutput } from './response-output.ts';
 import { createSessionManager, type SessionMode } from './sessions.ts';
 import { resolveSkill } from './skills.ts';
@@ -63,6 +64,9 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
   if (mcpServer) {
     try { await approveMcpStart(mcpServer, cwd, approve); }
     catch (error) { checkCancelled(); throw error; }
+    checkCancelled();
+    if (JSON.stringify(readMcpServer(agentDir, mcpServer.name)) !== JSON.stringify(mcpServer))
+      throw new Error('La configuración MCP cambió durante la aprobación.');
   }
   checkCancelled();
   const mcpTools = mcpServer ? mcpToolNames(mcpServer) : [];
@@ -99,25 +103,38 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
   });
   const onAbort = () => { void session.abort().catch(() => ports.diagnostic('Your Gear: no se pudo cancelar la sesión del SDK.\n')); };
   signal.addEventListener('abort', onAbort, { once: true });
+  let lifecycleOwnsShutdown = false;
+  const shutdownMcp = closeOnce(async () => { await session.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' }); });
   try {
     checkCancelled();
     if (extensionsResult.errors.length > 0) {
       throw new Error(`Error cargando extensiones de seguridad (${extensionsResult.errors.length}).`);
     }
+    const prompt = async () => {
+      checkCancelled();
+      await session.prompt(request.prompt);
+      checkCancelled();
+      output.finish(session.getLastAssistantText());
+    };
     if (mcpServer) {
-      await session.bindExtensions({});
-      await waitForMcpTools(mcpTools, () => session.agent.state.tools.map(tool => tool.name), 10000, signal);
-      ports.diagnostic(`Your Gear: MCP ${mcpServer.name} listo\n`);
-    }
-    checkCancelled();
-    await session.prompt(request.prompt);
-    checkCancelled();
-    output.finish(session.getLastAssistantText());
+      lifecycleOwnsShutdown = true;
+      await withConnectorLifecycle({
+        signal,
+        start: async () => {
+          await session.bindExtensions({});
+          await waitForMcpTools(mcpTools, () => session.agent.state.tools.map(tool => tool.name), 10000, signal);
+          ports.diagnostic(`Your Gear: MCP ${mcpServer.name} listo\n`);
+        },
+        run: prompt,
+        close: shutdownMcp,
+        observe: phase => ports.diagnostic('Your Gear connector: mcp ' + phase + '\n'),
+      });
+    } else await prompt();
   } finally {
     signal.removeEventListener('abort', onAbort);
     unsubscribe();
     try {
-      if (mcpServer) await session.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' });
+      if (mcpServer && !lifecycleOwnsShutdown) await shutdownMcp();
     } finally {
       session.dispose();
     }
