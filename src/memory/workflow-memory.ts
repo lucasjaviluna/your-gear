@@ -25,6 +25,12 @@ async function configFor(options:Options,requirement:Requirement):Promise<Memory
   }
   return config;
 }
+/** An approval binds the exact user-owned registration, not later edits. */
+async function assertApprovedConfig(options:Options,config:MemoryConfig,requirement:Requirement):Promise<void>{
+  const current=await configFor(options,requirement);
+  check(options.signal);
+  if(JSON.stringify(current)!==JSON.stringify(config))throw new Error('La configuración de memoria cambió durante la aprobación.');
+}
 export async function openWorkflowMemory(options:Options,journal:WorkflowJournal,plan:Plan,files:readonly string[]):Promise<WorkflowMemory|undefined>{
   let provider:MemoryProvider|undefined;
   try{
@@ -39,26 +45,28 @@ export async function openWorkflowMemory(options:Options,journal:WorkflowJournal
     const answer=await options.ask('Memoria experimental: se guardará localmente este resumen del plan y las rutas seleccionadas, junto con estados y contadores posteriores. No se guardan prompts crudos ni salidas de herramientas. Revisá secretos/datos sensibles. YTK puede migrar la base; no es sandbox.\n'+safePreview({config,brief})+'\n¿Autorizar esta sesión y checkpoints automáticos? [s/N] ');
     check(options.signal);
     if(!accepted(answer))return undefined;
+    await assertApprovedConfig(options,config,'optional');
     provider=await (options.connect??connectYtk)(config,options.signal,true);
     const p=provider;
     const session=await p.start();
     check(options.signal);
-    let degraded=false;
+    let degraded=false, closing=false;
     const warn=()=>options.warn('Memoria no disponible; se conserva recuperación manual. No se reintenta una escritura incierta.\n');
     const result:WorkflowMemory={
       async checkpoint(phase,observation){
         check(options.signal);
-        if(degraded)return;
+        if(degraded||closing)return;
         try{await storeCheckpoint(p,session.id,journal,memoryScope(config),phase,brief,observation);}
         catch{check(options.signal);degraded=true;warn();}
       },
-      close: closeOnce(async () => {
+      close: async () => { closing=true; await dispose(); },
+    };
+    const dispose=closeOnce(async () => {
         try{
           if(!degraded&&!options.signal.aborted)await p.finish(session.id);
         }catch{warn();}
         finally{try{await p.close();}catch{warn();}}
-      }),
-    };
+    });
     return result;
   }catch{
     if(provider)await provider.close().catch(()=>{});
@@ -77,6 +85,7 @@ export async function recoverFromMemory(options:Options,id:string,files:readonly
   const answer=await options.ask('Consultar memoria local para recuperar '+id+' (sin LLM; el binario puede migrar la base).\n'+safePreview(config)+'\n¿Autorizar inicio? [s/N] ');
   check(options.signal);
   if(!accepted(answer))return undefined;
+  await assertApprovedConfig(options,config,'required');
   const provider=await (options.connect??connectYtk)(config,options.signal);
   try{
     const checkpoint=await readCheckpoint(provider,parent,memoryScope(config));
@@ -103,6 +112,7 @@ export async function listRecoveries(options:Options):Promise<unknown[]>{
     const answer=await options.ask('Consultar objetivos de tareas sin cierre desde YTK (sin LLM; el binario puede migrar la base).\n'+safePreview(config)+'\n¿Autorizar inicio? [s/N] ');
     check(options.signal);
     if(!accepted(answer))return candidates;
+    await assertApprovedConfig(options,config,'optional');
     provider=await (options.connect??connectYtk)(config,options.signal);
     const results:unknown[]=[];
     let remaining=5;
