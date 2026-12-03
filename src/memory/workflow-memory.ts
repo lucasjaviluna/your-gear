@@ -3,6 +3,7 @@ import { isAbsolute, relative, sep } from 'node:path';
 import { decideTool } from '../policy.ts';
 import type { MemoryProvider } from './provider.ts';
 import type { MemoryConfig } from './config.ts';
+import { closeOnce } from '../connectors/lifecycle.ts';
 import { resolveMemoryCapability, type Requirement } from '../connectors/capabilities.ts';
 import { connectYtk } from './ytk.ts';
 import { createBrief, checkpointRequest, memoryScope, readCheckpoint, storeCheckpoint, type CheckpointPhase } from './checkpoint.ts';
@@ -51,12 +52,12 @@ export async function openWorkflowMemory(options:Options,journal:WorkflowJournal
         try{await storeCheckpoint(p,session.id,journal,memoryScope(config),phase,brief,observation);}
         catch{check(options.signal);degraded=true;warn();}
       },
-      async close(){
+      close: closeOnce(async () => {
         try{
           if(!degraded&&!options.signal.aborted)await p.finish(session.id);
         }catch{warn();}
         finally{try{await p.close();}catch{warn();}}
-      },
+      }),
     };
     return result;
   }catch{
