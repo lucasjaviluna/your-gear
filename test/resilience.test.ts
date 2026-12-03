@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -136,7 +136,7 @@ test('CLI status and reconcile are read-only; occupied workspace blocks direct b
   const lock=acquireWorkspaceLock(cwd,actualAgentDir);
   const cli=fileURLToPath(new URL('../src/cli.ts',import.meta.url));
   const run=(args:string[])=>spawnSync(process.execPath,['--experimental-strip-types',cli,...args],{
-    cwd,encoding:'utf8',timeout:5000,env:{...process.env,HOME:home,USERPROFILE:home,YOUR_GEAR_AUTH_MODE:'pi-subscription'},
+    cwd,encoding:'utf8',timeout:5000,env:{...process.env,HOME:home,USERPROFILE:home,YOUR_GEAR_AUTH_MODE:'pi-subscription',YOUR_GEAR_PROVIDER:'openai'},
   });
   try{
     const status=run(['workspace','status']);
