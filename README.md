@@ -357,3 +357,16 @@ Inventario local sin modelo ni conexiones. Opcionalmente crear `~/.your-gear/con
 ```
 
 Los flags omitidos conservan el comportamiento anterior: selección explícita, nunca arranque automático. `false` global prevalece sobre cualquier permiso de servidor. `true` solo permite seleccionar; no concede aprobación ni registra procesos. Las definiciones existentes `mcp.json` y `memory.json` permanecen sin migración. SDD todavía necesita script/change explícitos. El archivo del workspace no puede anular esta política. Si falta memoria o está deshabilitada, sigue aplicando el fallback opcional de checkpoints y la recuperación manual; si se solicita un MCP o SDD deshabilitado se rechaza. Una política malformada bloquea los conectores, no el núcleo sin conectores. El inventario distingue disabled, not-configured, configured, invalid y selection-required; no comprueba conexión ni disponibilidad remota. No expone ejecutables, argumentos, bases o proyecto. No revoca sesiones en curso.
+
+### Resolución de capacidades (5.A.2)
+
+```bash
+your-gear connectors check memory
+your-gear connectors check --optional memory
+your-gear connectors check mcp fixture
+your-gear connectors check sdd /ruta/absoluta/openspec.js add-retry
+```
+
+El preflight local no invoca modelos ni inicia procesos. `eligible` significa únicamente que la selección supera las validaciones estáticas; no acredita disponibilidad, confianza ni permisos. `blocked` devuelve código 1 para una capacidad requerida; `degraded` devuelve código 0 para una opcional no resuelta. El resultado distingue política inválida, desactivación, falta de registro, registro/selección inválidos y selección faltante. Reporta tipo de scope y procedencia sin exponer rutas, argumentos, proyecto ni credenciales. MCP comprueba el registro exacto y el conteo de herramientas, no su existencia remota. SDD comprueba un script local regular y el identificador de change, no el contenido ni la versión. La memoria se restringe al workspace canónico registrado.
+
+El CLI aplica preflight a selecciones MCP y SDD explícitas, incluida la delegación auto SDD. Los checkpoints y la enumeración de recuperación usan memoria opcional; recuperar desde un checkpoint sin prompt requiere memoria válida. Las aprobaciones y validaciones de los adaptadores se conservan; no se activa un conector desde el prompt, no se cambia de ruta ni se reutilizan permisos. El núcleo sin conectores conserva su comportamiento.
