@@ -1,3 +1,4 @@
+import type { RecallSnapshot } from './memory/recall.ts';
 import type { OperationBudget } from './reliability/operation-budget.ts';
 import { generatePlan, PLANNER_SYSTEM_PROMPT } from './plan.ts';
 import type { ContextSnapshot } from './context-engine.ts';
@@ -8,6 +9,6 @@ export function createPlannerSession(options: Parameters<typeof createToolFreeSe
   return createToolFreeSession(options, PLANNER_SYSTEM_PROMPT);
 }
 
-export function planWithSession(session: Awaited<ReturnType<typeof createPlannerSession>>, request: string, assessment: Assessment, signal: AbortSignal, context?: ContextSnapshot, verificationTests?: readonly string[], budget?: OperationBudget) {
-  return runToolFreeSession(session, complete => generatePlan(request, assessment, complete, signal, context, verificationTests), signal, budget, 'planner');
+export function planWithSession(session: Awaited<ReturnType<typeof createPlannerSession>>, request: string, assessment: Assessment, signal: AbortSignal, context?: ContextSnapshot, verificationTests?: readonly string[], budget?: OperationBudget, recall?: RecallSnapshot) {
+  return runToolFreeSession(session, complete => generatePlan(request, assessment, complete, signal, context, verificationTests, recall), signal, budget, 'planner');
 }
