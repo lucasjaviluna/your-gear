@@ -86,12 +86,14 @@ export async function executeWithSession(executor: Awaited<ReturnType<typeof cre
   signal.addEventListener('abort', abort, { once: true });
   try {
     if (signal.aborted) throw new Error('La ejecución fue cancelada.');
-    if (budget) await budget.run('executor',()=>session.prompt(message));
-    else await session.prompt(message);
-    if (signal.aborted) throw new Error('La ejecución fue cancelada.');
-    const summary = session.getLastAssistantText();
-    output.finish(summary);
-    return { summary: summary ?? '', blockedCalls: executor.blockedCalls(), toolErrors };
+    const prompt = async () => {
+      await session.prompt(message);
+      if (signal.aborted) throw new Error('La ejecución fue cancelada.');
+      const summary = session.getLastAssistantText();
+      output.finish(summary);
+      return { summary: summary ?? '', blockedCalls: executor.blockedCalls(), toolErrors };
+    };
+    return await (budget ? budget.run('executor',prompt) : prompt());
   } finally {
     signal.removeEventListener('abort', abort);
     unsubscribe();
