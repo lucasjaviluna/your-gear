@@ -1,3 +1,4 @@
+import { GearFailure } from './reliability/failure.ts';
 /** Report Pi's streamed text and final provider status without duplicating output.
  * The SDK may resolve prompt() even when its completed assistant message says
  * stopReason=error. Keep diagnostics separate from the agent loop.
@@ -72,21 +73,21 @@ export function createResponseOutput(write: (text: string) => void) {
       if (text || streamed) write('\n');
 
       if (aborted || assistant?.stopReason === 'aborted') {
-        throw new Error('La ejecución fue cancelada.');
+        throw new GearFailure('cancelled', 'La ejecución fue cancelada.');
       }
       if (assistant?.stopReason === 'error') {
         const reason = assistant.errorMessage ? ` Detalle: ${redactError(assistant.errorMessage)}` : '';
-        throw new Error(`El proveedor devolvió un error al generar la respuesta.${reason}`);
+        throw new GearFailure('provider-error', `El proveedor devolvió un error al generar la respuesta.${reason}`);
       }
       if (assistant?.stopReason === 'length') {
-        throw new Error('El modelo alcanzó el límite de generación antes de finalizar.');
+        throw new GearFailure('generation-limit', 'El modelo alcanzó el límite de generación antes de finalizar.');
       }
       if (assistant?.stopReason === 'deferred') {
-        throw new Error('El proveedor dejó la respuesta pendiente; el prototipo todavía no recupera respuestas diferidas.');
+        throw new GearFailure('deferred-response', 'El proveedor dejó la respuesta pendiente; el prototipo todavía no recupera respuestas diferidas.');
       }
       if (!text.trim() && !streamed.trim()) {
         const stop = assistant?.stopReason ?? 'sin mensaje de asistente';
-        throw new Error(
+        throw new GearFailure('empty-response',
           `Pi terminó sin contenido de texto (estado: ${stop}). ` +
           'Probá otro modelo de "node src/cli.ts models" o comprobá la autorización ChatGPT en Pi.',
         );
