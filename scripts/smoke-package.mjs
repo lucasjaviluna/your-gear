@@ -62,7 +62,7 @@ try {
   assert.match(invalidBudget.stderr,/"code":"invalid-configuration"/);
   const invalidOperationTimeout = npm(['run','--silent','smoke','--','--analyze-only','hola'],workspace,1,{YOUR_GEAR_OPERATION_TIMEOUT_MS:'invalid'});
   assert.match(invalidOperationTimeout.stderr,/YOUR_GEAR_OPERATION_TIMEOUT_MS/);
-  assert.match(npm(['run','--silent','smoke','--','--version'],workspace,0,{YOUR_GEAR_MAX_MODEL_ATTEMPTS:'0'}).stdout.trim(),new RegExp('^'+manifest.version.replaceAll('.','\\.')+'
+  assert.equal(npm(['run','--silent','smoke','--','--version'],workspace,0,{YOUR_GEAR_MAX_MODEL_ATTEMPTS:'0'}).stdout.trim(),manifest.version);
   assert.match(npm(['run','--silent','smoke','--','--help'],workspace,0,{YOUR_GEAR_TIMEOUT_MS:'invalid'}).stdout,/Uso: your-gear/);
   // Semantic classification requires a model. CI validates early error paths without credentials.
   assert.match(invoke(['--analyze-only', 'Agregar permisos por rol'], 1).stderr, /JSON inválida/);
