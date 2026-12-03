@@ -582,7 +582,12 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const { reviewPlan } = await import('./plan.ts');
       const plan = await reason(state,'planner',async()=>{
         if(recall)assertRecallScope({cwd,agentDir},recall);
-        return planWithSession(await createPlannerSession({ cwd, agentDir, modelRuntime, model: plannerModel }),classificationRequest,assessment,controller.signal,context,verificationTests,state.budget,recall);
+        const session=await createPlannerSession({ cwd, agentDir, modelRuntime, model: plannerModel });
+        try{
+          if(recall)assertRecallScope({cwd,agentDir},recall);
+          if(recallOptions.query&&collectContext(cwd,contextFiles,controller.signal).digest!==context.digest)throw new Error('El contexto local cambió antes del planner; repetí la revisión.');
+        }catch(error){session.dispose();throw error;}
+        return planWithSession(session,classificationRequest,assessment,controller.signal,context,verificationTests,state.budget,recall);
       });
       journal?.transition('plan-review'); state.lifecycle?.enter('plan-review');
       const planDecision = await reviewPlan(plan, ask, controller.signal);
