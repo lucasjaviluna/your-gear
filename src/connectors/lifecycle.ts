@@ -9,6 +9,10 @@ export function checkConnectorCancellation(signal?: AbortSignal): void {
  * The owner must still close the transport. Observe late rejection even if already cancelled.
  */
 export async function boundedConnector<T>(action: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    void action.catch(() => {});
+    throw new Error('Operación de conector cancelada o agotada.');
+  }
   let listener = () => {};
   try {
     return await Promise.race([action, new Promise<never>((_, reject) => {
