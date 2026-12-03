@@ -19,17 +19,25 @@ import { describeFailure, failureExitCode, formatFailure, GearFailure } from './
 import type { ReasoningOperation } from './reliability/retry.ts';
 import { createOperationBudget, readOperationLimits, type OperationBudget } from './reliability/operation-budget.ts';
 import { readDeadlineMs, startDeadline } from './reliability/deadline.ts';
+import { acquireWorkspaceLock, workspaceLockStatus, type WorkspaceLock } from './reliability/workspace-lock.ts';
+import { effectBaseline, inspectReconciliation } from './reliability/reconciliation.ts';
 import { redactError } from './response-output.ts';
 import { createRequestLifecycle, resolveRequestStatus, type RequestLifecycle } from './request-lifecycle.ts';
 import { createRequest, requestOutcome, formatRequestOutcome, taskRouteStatus, workflowOutcomeStatus, type RequestIdentity, type RequestStatus } from './request.ts';
 
-type CliState = { budget?: OperationBudget; journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
+type CliState = { lock?: WorkspaceLock; budget?: OperationBudget; journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
 
-function beginRequest(state: CliState, request: RequestIdentity): void {
+function ensureWorkspace(state:CliState,signal:AbortSignal){
+  if(signal.aborted)throw new GearFailure('cancelled','La ejecución fue cancelada.');
+  state.lock??=acquireWorkspaceLock(process.cwd(),join(homedir(),'.your-gear'),signal);
+}
+
+function beginRequest(state: CliState, request: RequestIdentity, signal:AbortSignal): void {
   if (state.request) throw new Error('La solicitud ya tiene identidad.');
   state.request = { id: request.id, route: request.route };
   stderr.write(`Your Gear request: ${request.id}\n`);
   state.lifecycle = createRequestLifecycle(state.request, text => { stderr.write(text); });
+  ensureWorkspace(state,signal);
 }
 
 function reason<T>(state:CliState,operation:ReasoningOperation,action:()=>Promise<T>):Promise<T>{
@@ -56,6 +64,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
   }
   if (args[0] === 'connectors') {
     if (args[1] === 'probe') {
+      if(stdin.isTTY && stdout.isTTY && stderr.isTTY)ensureWorkspace(state,controller.signal);
       const { parseCapabilityCheck } = await import('./connectors/capabilities.ts');
       const { probeCapability } = await import('./connectors/probe.ts');
       const { safePreview } = await import('./verification-evidence.ts');
@@ -108,7 +117,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       await preflightSdd();
       if (handoff && (handoff.decision.route !== 'sdd' || handoff.assessment.recommendedRoute !== 'sdd' || handoff.request.prompt !== run.request)) throw new Error('Transferencia SDD inválida.');
       const sddRequest = handoff?.request ?? createRequest('sdd', run.request);
-      if (!handoff) beginRequest(state, sddRequest);
+      if (!handoff) beginRequest(state, sddRequest,controller.signal);
       state.lifecycle?.enter('context-review');
       const cwd=resolve(process.cwd()), agentDir=join(homedir(),'.your-gear');
       const tree=snapshotOpenSpec(cwd,run.change);
@@ -147,6 +156,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         return runtime;
       };
       // The approved external script is not sandboxed; conservatively flag possible effects.
+      journal.record({kind:'external-inspection'});
       state.lifecycle?.markPossibleEffects();
       const result=await planOpenSpec({cwd,script:run.script,change:run.change,files,contextFiles:run.contextFiles,
         verificationTests:run.verificationTests,writePaths:run.writePaths,request:run.request,interactive:true,signal:controller.signal,
@@ -174,6 +184,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         planDecision:result.planDecision,verificationTests:run.verificationTests},{ask,signal:controller.signal,
         refreshContext:()=>refreshSddContext(cwd,result.source,controller.signal),execute:async(message,writeScope)=>{
           journal.transition('execution-review');
+          journal.record({kind:'effect-baseline',files:effectBaseline(context)});
           const runtime=await getRuntime(),model=await selectModel(executorConfig,runtime);
           stderr.write(`Your Gear SDD executor: ${model.provider}/${model.id}\n`);
           journal.transition('executing'); state.lifecycle?.enter('executing');
@@ -226,6 +237,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const { planOpenSpec, SDD_PLANNER_SYSTEM_PROMPT } = await import('./openspec-plan.ts');
       const { safePreview } = await import('./verification-evidence.ts');
       const cwd = resolve(process.cwd()), agentDir = join(homedir(), '.your-gear');
+      ensureWorkspace(state,controller.signal);
       const result = await planOpenSpec({cwd, script:args[2], change:args[3], files:args.slice(4), interactive:true,
         signal:controller.signal, approve:approveSddProcess,
         ask:async description => (await requestApproval(description, controller.signal, () => controller.abort())) ? 's' : 'n',
@@ -255,6 +267,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       await preflightSdd();
       const { reviewOpenSpec } = await import('./openspec-review.ts');
       const { safePreview } = await import('./verification-evidence.ts');
+      ensureWorkspace(state,controller.signal);
       const result = await reviewOpenSpec({cwd:process.cwd(), script:args[2], change:args[3], files:args.slice(4), interactive:true,
         signal:controller.signal, approve:approveSddProcess,
         ask:async description => (await requestApproval(description, controller.signal, () => controller.abort())) ? 's' : 'n'});
@@ -267,6 +280,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
     await preflightSdd();
     const { inspectOpenSpec } = await import('./openspec-inspect.ts');
     const { safePreview } = await import('./verification-evidence.ts');
+    ensureWorkspace(state,controller.signal);
     const result = await inspectOpenSpec({cwd:process.cwd(), script:args[2], change:args[3], interactive:Boolean(stdin.isTTY && stdout.isTTY), signal:controller.signal, approve:approveSddProcess});
     stdout.write(safePreview(result) + '\n');
     return;
@@ -275,7 +289,9 @@ async function main(controller: AbortController, state: CliState, args: readonly
     const { parseMemoryCommand, runMemoryCommand } = await import('./memory/commands.ts');
     const { connectYtk } = await import('./memory/ytk.ts');
     const { safePreview } = await import('./verification-evidence.ts');
-    const result = await runMemoryCommand(parseMemoryCommand(args.slice(1)), {
+    const command=parseMemoryCommand(args.slice(1));
+    if(args[1]!=='status' && stdin.isTTY && stdout.isTTY)ensureWorkspace(state,controller.signal);
+    const result = await runMemoryCommand(command, {
       cwd: process.cwd(), agentDir: join(homedir(), '.your-gear'),
       interactive: Boolean(stdin.isTTY && stdout.isTTY), signal: controller.signal,
       approve: description => requestApproval(description, controller.signal, () => controller.abort()),
@@ -283,6 +299,19 @@ async function main(controller: AbortController, state: CliState, args: readonly
       observe: phase => { stderr.write('Your Gear connector: memory ' + phase + '\n'); },
     });
     stdout.write(safePreview(result) + '\n');
+    return;
+  }
+  if (args[0]==='workspace') {
+    if(args.length!==2||args[1]!=='status')throw new Error('Uso: your-gear workspace status');
+    stdout.write(JSON.stringify(workspaceLockStatus(process.cwd(),join(homedir(),'.your-gear')),null,2)+'\n');
+    return;
+  }
+  if(args[0]==='workflow'&&args[1]==='reconcile'){
+    if(!args[2])throw new Error('Uso: your-gear workflow reconcile ID [--context archivo]');
+    const selection=parsePlanningArgs(args.slice(3));
+    if(selection.promptArgs.length)throw new Error('Uso: your-gear workflow reconcile ID [--context archivo]');
+    const {safePreview}=await import('./verification-evidence.ts');
+    stdout.write(safePreview(inspectReconciliation(process.cwd(),join(homedir(),'.your-gear'),args[2],selection.files,controller.signal))+'\n');
     return;
   }
   if (args[0] === 'workflows' && args.length === 1) {
@@ -320,7 +349,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
   const autoInput = auto ? (await import('./auto-request.ts')).parseAutoArgs(args.slice(1)) : undefined;
   let request = autoInput?.prompt ?? (classify && !assisted ? analysisPrompt(planningArgs?.promptArgs ?? args.slice(1)) : undefined);
   const autoRequest = auto && request !== undefined ? createRequest('auto', request) : undefined;
-  if (autoRequest) beginRequest(state, autoRequest);
+  if (autoRequest) beginRequest(state, autoRequest,controller.signal);
   const ask = async (description: string): Promise<string> => {
     const rl = createInterface({ input: stdin, output: stderr });
     const onInterrupt = () => { controller.abort(); rl.close(); };
@@ -334,6 +363,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
 
   let assistedDigest: string | undefined;
   const memoryOptions = { cwd: process.cwd(), agentDir: join(homedir(), '.your-gear'), ask, signal: controller.signal, warn: (message:string) => stderr.write(message) };
+  if(recovering)ensureWorkspace(state,controller.signal);
   if (recovering && args.length === 1) {
     const { listRecoveries } = await import('./memory/workflow-memory.ts');
     const { safePreview } = await import('./verification-evidence.ts');
@@ -364,7 +394,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
   const classificationRequest = recovering && request !== undefined ? recoveryRequest(request) : request;
   if (handoff && handoff.request.prompt !== classificationRequest) throw new Error('La solicitud task cambió durante la transferencia.');
   const taskRequest = executing && classificationRequest !== undefined ? (handoff?.request ?? createRequest('task', classificationRequest)) : undefined;
-  if (taskRequest && !handoff) beginRequest(state, taskRequest);
+  if (taskRequest && !handoff) beginRequest(state, taskRequest,controller.signal);
   const recovery = recovering && request !== undefined ? await prepareRecovery({
     cwd: process.cwd(), agentDir: join(homedir(), '.your-gear'), id: args[1], remaining: request, files: taskArgs?.files ?? [],
   }, ask, controller.signal) : undefined;
@@ -408,7 +438,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
   const directRequest = !classify && config ? (await import('./direct-request.ts')).createDirectRequest({
     prompt: config.prompt, mode: sessionArgs.mode, skillPath: sessionArgs.skillPath, mcpName: sessionArgs.mcpName,
   }) : undefined;
-  if (directRequest) beginRequest(state, directRequest);
+  if (directRequest) beginRequest(state, directRequest,controller.signal);
+  else if(config)ensureWorkspace(state,controller.signal);
 
   const { ModelRuntime } =
     await import('@earendil-works/pi-coding-agent');
@@ -545,6 +576,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         const refreshContext = () => collectContext(cwd, contextFiles, controller.signal);
         if (recovery) assertRecoverySource(cwd, agentDir, recovery);
         journal?.transition('execution-review'); state.lifecycle?.enter('execution-review');
+        journal?.record({kind:'effect-baseline',files:effectBaseline(context)});
         const execution = await executeApprovedTask({ request: classificationRequest, assessment, decision, context, plan, planDecision }, {
           signal: controller.signal, refreshContext, ask,
           execute: async message => {
@@ -680,11 +712,17 @@ runCli().catch((error: unknown) => {
   // A deadline only limits work, not cleanup. Never convert a completed/accepted
   // operation into a failure because of a late interrupt during cleanup.
   const abortedDuringWork=controller.signal.aborted;
+  let cleanupUncertain=false;
   try { await workflowState.memory?.close(); }
-  catch { workflowState.lifecycle?.markCleanupFailure(); stderr.write('Your Gear: no se pudo cerrar memoria.\n'); process.exitCode ||= 1; }
-  process.off('SIGINT', onSigint);
+  catch { cleanupUncertain=true; workflowState.lifecycle?.markCleanupFailure(); stderr.write('Your Gear: no se pudo cerrar memoria.\n'); process.exitCode ||= 1; }
   try { workflowState.journal?.close(); }
-  catch { workflowState.lifecycle?.markCleanupFailure(true); stderr.write('Your Gear: no se pudo cerrar el archivo de workflow.\n'); process.exitCode ||= 1; }
+  catch { cleanupUncertain=true; workflowState.lifecycle?.markCleanupFailure(true); stderr.write('Your Gear: no se pudo cerrar el archivo de workflow.\n'); process.exitCode ||= 1; }
+  if(workflowState.lock){
+    if(cleanupUncertain)stderr.write('Your Gear: lock conservado por cleanup incierto; consultá workspace status.\n');
+    else try{workflowState.lock.release();}
+    catch(error){workflowState.lifecycle?.markCleanupFailure();stderr.write(formatFailure(error));process.exitCode ||= 1;}
+  }
+  process.off('SIGINT', onSigint);
   const status = resolveRequestStatus(workflowState.status, abortedDuringWork);
   if (abortedDuringWork && status !== 'completed' && status !== 'accepted') {
     process.exitCode = failureExitCode(controller.signal);
