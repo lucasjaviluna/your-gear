@@ -47,7 +47,15 @@ async function main(controller: AbortController, state: CliState, args: readonly
     return;
   }
   if (args[0] === 'connectors') {
-    if (args.length !== 2 || args[1] !== 'list') throw new Error('Uso: your-gear connectors list');
+    if (args[1] === 'check') {
+      const { parseCapabilityCheck, resolveCapability } = await import('./connectors/capabilities.ts');
+      const { safePreview } = await import('./verification-evidence.ts');
+      const result = resolveCapability({cwd:process.cwd(),agentDir:join(homedir(),'.your-gear')},parseCapabilityCheck(args.slice(2)));
+      stdout.write(safePreview(result) + '\n');
+      if (result.outcome === 'blocked') process.exitCode = 1;
+      return;
+    }
+    if (args.length !== 2 || args[1] !== 'list') throw new Error('Uso: your-gear connectors list | connectors check [--optional] memory|mcp NOMBRE|sdd RUTA_JS CHANGE');
     const { listConnectors } = await import('./connectors/registry.ts');
     const { safePreview } = await import('./verification-evidence.ts');
     stdout.write(safePreview(listConnectors(process.cwd(),join(homedir(),'.your-gear'))) + '\n');
@@ -56,6 +64,12 @@ async function main(controller: AbortController, state: CliState, args: readonly
   if (args[0] === 'openspec') {
     const { requireConnectorEnabled } = await import('./connectors/policy.ts');
     requireConnectorEnabled(join(homedir(),'.your-gear'),'sdd');
+    // Preserve the CLI's usage/TTY gates before resolving an explicit selection.
+    const preflightSdd = async () => {
+      const { requireCapability } = await import('./connectors/capabilities.ts');
+      requireCapability({cwd:process.cwd(),agentDir:join(homedir(),'.your-gear')},
+        {kind:'sdd',requirement:'required',script:args[2],change:args[3]});
+    };
     if (args[1] === 'run') {
       if (!stdin.isTTY || !stdout.isTTY || !stderr.isTTY) throw new Error('La ejecución SDD requiere terminal interactiva.');
       const { parseOpenSpecRunArgs, executeApprovedOpenSpec, refreshSddContext } = await import('./openspec-executor.ts');
@@ -65,6 +79,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const { verifyTask } = await import('./verification.ts');
       const { createWorkflowJournal } = await import('./workflow-journal.ts');
       const run = parseOpenSpecRunArgs(args.slice(2));
+      await preflightSdd();
       if (handoff && (handoff.decision.route !== 'sdd' || handoff.assessment.recommendedRoute !== 'sdd' || handoff.request.prompt !== run.request)) throw new Error('Transferencia SDD inválida.');
       const sddRequest = handoff?.request ?? createRequest('sdd', run.request);
       if (!handoff) beginRequest(state, sddRequest);
@@ -179,6 +194,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
     }
     if (args[1] === 'plan' && args.length >= 8) {
       if (!stdin.isTTY || !stdout.isTTY) throw new Error('La planificación SDD requiere terminal interactiva.');
+      await preflightSdd();
       const { planOpenSpec, SDD_PLANNER_SYSTEM_PROMPT } = await import('./openspec-plan.ts');
       const { safePreview } = await import('./verification-evidence.ts');
       const cwd = resolve(process.cwd()), agentDir = join(homedir(), '.your-gear');
@@ -209,6 +225,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
     }
     if (args[1] === 'review' && args.length >= 8) {
       if (!stdin.isTTY || !stdout.isTTY) throw new Error('La revisión requiere terminal interactiva.');
+      await preflightSdd();
       const { reviewOpenSpec } = await import('./openspec-review.ts');
       const { safePreview } = await import('./verification-evidence.ts');
       const result = await reviewOpenSpec({cwd:process.cwd(), script:args[2], change:args[3], files:args.slice(4), interactive:true,
@@ -219,6 +236,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
       return;
     }
     if (args.length !== 4 || args[1] !== 'inspect') throw new Error('Uso: your-gear openspec inspect RUTA_ABSOLUTA_JS CHANGE | openspec review RUTA_ABSOLUTA_JS CHANGE ARCHIVOS... | openspec plan RUTA_ABSOLUTA_JS CHANGE ARCHIVOS...');
+    if (!stdin.isTTY || !stdout.isTTY) throw new Error('La inspección requiere terminal interactiva.');
+    await preflightSdd();
     const { inspectOpenSpec } = await import('./openspec-inspect.ts');
     const { safePreview } = await import('./verification-evidence.ts');
     const result = await inspectOpenSpec({cwd:process.cwd(), script:args[2], change:args[3], interactive:Boolean(stdin.isTTY && stdout.isTTY), signal:controller.signal, approve:description => requestApproval(description, controller.signal, () => controller.abort())});
@@ -350,8 +369,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
   }
   const agentDir = join(homedir(), '.your-gear');
   if (sessionArgs.mcpName) {
-    const { requireConnectorEnabled } = await import('./connectors/policy.ts');
-    requireConnectorEnabled(agentDir,'mcp',sessionArgs.mcpName);
+    const { requireCapability } = await import('./connectors/capabilities.ts');
+    requireCapability({cwd:process.cwd(),agentDir}, {kind:'mcp',requirement:'required',name:sessionArgs.mcpName});
   }
   const settings = showStatus || listModels ? undefined : readSettings(process.cwd(), agentDir);
   const config = showStatus || listModels ? undefined : readConfiguration(sessionArgs.promptArgs, process.env, settings, classify ? 'classifier' : 'default');

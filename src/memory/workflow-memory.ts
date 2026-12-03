@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { isAbsolute, relative, sep } from 'node:path';
 import { decideTool } from '../policy.ts';
 import type { MemoryProvider } from './provider.ts';
-import { readMemoryConfig, type MemoryConfig } from './config.ts';
+import type { MemoryConfig } from './config.ts';
+import { resolveMemoryCapability, type Requirement } from '../connectors/capabilities.ts';
 import { connectYtk } from './ytk.ts';
 import { createBrief, checkpointRequest, memoryScope, readCheckpoint, storeCheckpoint, type CheckpointPhase } from './checkpoint.ts';
 import { inspectWorkflow, listWorkflows, type WorkflowJournal } from '../workflow-journal.ts';
@@ -15,16 +16,19 @@ export type WorkflowMemory = { checkpoint:(phase:CheckpointPhase,observation:str
 const accepted = (s:string)=>s.trim().toLowerCase()==='s';
 function check(signal:AbortSignal){if(signal.aborted)throw new Error('La ejecución fue cancelada.');}
 
-async function configFor(options:Options):Promise<MemoryConfig>{
-  const config=readMemoryConfig(options.cwd,options.agentDir);
-  if(!config)throw new Error('Memoria no configurada para este workspace.');
+async function configFor(options:Options,requirement:Requirement):Promise<MemoryConfig>{
+  const {config,resolution}=resolveMemoryCapability(options,requirement);
+  if(!config){
+    if(resolution.outcome==='degraded')options.warn('Memoria opcional no resuelta ('+resolution.status+').\n');
+    throw new Error('Memoria no configurada para este workspace.');
+  }
   return config;
 }
 export async function openWorkflowMemory(options:Options,journal:WorkflowJournal,plan:Plan,files:readonly string[]):Promise<WorkflowMemory|undefined>{
   let provider:MemoryProvider|undefined;
   try{
     check(options.signal);
-    const config=await configFor(options);
+    const config=await configFor(options,'optional');
     // Keep the database and executable out of the executor's writable scope.
     for(const path of [config.command,config.database]){
       const rel=relative(config.cwd,path);
@@ -68,7 +72,7 @@ export async function recoverFromMemory(options:Options,id:string,files:readonly
   check(options.signal);
   const parent=inspectWorkflow(options.cwd,options.agentDir,id);
   if(parent.complete)throw new Error('El workflow anterior está cerrado; iniciá una tarea nueva.');
-  const config=await configFor(options);
+  const config=await configFor(options,'required');
   const answer=await options.ask('Consultar memoria local para recuperar '+id+' (sin LLM; el binario puede migrar la base).\n'+safePreview(config)+'\n¿Autorizar inicio? [s/N] ');
   check(options.signal);
   if(!accepted(answer))return undefined;
@@ -94,7 +98,7 @@ export async function listRecoveries(options:Options):Promise<unknown[]>{
   if(!candidates.some(row=>'hasCheckpoint' in row&&row.hasCheckpoint))return candidates;
   let provider:MemoryProvider|undefined;
   try{
-    const config=await configFor(options);
+    const config=await configFor(options,'optional');
     const answer=await options.ask('Consultar objetivos de tareas sin cierre desde YTK (sin LLM; el binario puede migrar la base).\n'+safePreview(config)+'\n¿Autorizar inicio? [s/N] ');
     check(options.signal);
     if(!accepted(answer))return candidates;

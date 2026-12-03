@@ -61,7 +61,7 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 | Hito | Objetivo                   | Estado    |
 | ---- | -------------------------- | --------- |
 | 4    | Unified Request Management | 4.A–C.2 integrados; aceptación real pendiente |
-| 5    | Connector Management       | 5.A.1 propuesto |
+| 5    | Connector Management       | 5.A.1 integrado; 5.A.2 en revisión |
 | 6    | Reliability & Resilience   | Pendiente |
 | 7    | Advanced Context & Memory  | Pendiente |
 | 8    | Telemetry & Observability  | Pendiente |
@@ -84,8 +84,8 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 
 **Objetivo:** habilitar y deshabilitar integraciones sin acoplar el núcleo a sus implementaciones.
 
-- 5.A.1: política de activación de usuario `connectors.json` e inventario sin conexiones; compatibilidad con registros previos, precedencia de denegación y sin arranque automático.
-- 5.A.2: resolución de capacidades requeridas/opcionales, scopes y procedencia/confianza.
+- 5.A.1 (PR #40 integrado, CI exitoso): política de activación de usuario `connectors.json` e inventario sin conexiones; compatibilidad con registros previos, precedencia de denegación y sin arranque automático.
+- 5.A.2: resolución estática de capacidades requeridas/opcionales, scopes y procedencia/confianza, `connectors check` y preflight de selecciones explícitas. Ver [Hito 5](milestones/milestone-5.md).
 - 5.B: lifecycle, disponibilidad, diagnóstico y cierre coherentes de memoria, MCP y SDD según sus contratos; skills conservan su mecanismo propio. Reutilizar MemoryProvider y cliente Pi MCP.
 - 5.C: pruebas de compatibilidad, desactivación, fallo parcial y políticas de acceso; extensiones adicionales solo ante casos concretos.
 
