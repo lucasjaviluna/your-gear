@@ -1,5 +1,5 @@
 import { McpClient, StdioTransport } from '@earendil-works/pi-mcp';
-import { boundedConnector, closeOnce } from '../connectors/lifecycle.ts';
+import { boundedConnector, checkConnectorCancellation, closeOnce } from '../connectors/lifecycle.ts';
 import type { MemoryConfig } from './config.ts';
 import type { MemoryDraft, MemoryEntry, MemoryProvider, MemorySession } from './provider.ts';
 
@@ -97,6 +97,7 @@ export async function connectYtk(config: MemoryConfig, signal?: AbortSignal, all
   const transport = new StdioTransport({command:config.command,args:ytkArgs(config),cwd:config.cwd});
   const dispose = closeOnce(() => client.close());
   const check = async () => {
+    checkConnectorCancellation(signal);
     const tools = await boundedConnector(client.listTools(),deadline());
     if (!names.every(name=>tools.some(tool=>tool.name===name))) throw new Error('Servidor de memoria incompatible.');
   };
@@ -104,6 +105,7 @@ export async function connectYtk(config: MemoryConfig, signal?: AbortSignal, all
     await boundedConnector(client.connect(transport),deadline());
     await check();
     return createYtkProvider(config,async (name,args) => {
+      checkConnectorCancellation(signal);
       const callSignal = deadline();
       const result = await boundedConnector(client.callTool(name,args,{signal:callSignal}),callSignal);
       if (result.isError) throw new Error('Operación de memoria rechazada.');
