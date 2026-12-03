@@ -114,10 +114,13 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
     }
     const prompt = async () => {
       checkCancelled();
-      if (ports.budget) await ports.budget.run('direct',()=>session.prompt(request.prompt));
-      else await session.prompt(request.prompt);
-      checkCancelled();
-      output.finish(session.getLastAssistantText());
+      const generate = async () => {
+        await session.prompt(request.prompt);
+        checkCancelled();
+        output.finish(session.getLastAssistantText());
+      };
+      if (ports.budget) await ports.budget.run('direct',generate);
+      else await generate();
     };
     if (mcpServer) {
       lifecycleOwnsShutdown = true;
