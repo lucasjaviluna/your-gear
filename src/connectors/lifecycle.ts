@@ -1,4 +1,4 @@
-export type ConnectorPhase = 'starting' | 'ready' | 'failed' | 'cancelled' | 'closing' | 'closed' | 'close-failed';
+export type ConnectorPhase = 'starting' | 'ready' | 'failed' | 'cancelled' | 'closing' | 'closed' | 'close-failed' | 'cleanup-uncertain';
 type Observer = (phase: ConnectorPhase) => void;
 
 export function checkConnectorCancellation(signal?: AbortSignal): void {
@@ -33,7 +33,7 @@ export async function withConnectorLifecycle<T>(options: {
   signal?: AbortSignal;
   start: () => Promise<void>;
   run: () => Promise<T>;
-  close: () => Promise<void>;
+  close: () => Promise<void | 'uncertain'>;
   observe?: Observer;
 }): Promise<T> {
   const emit = (phase: ConnectorPhase) => { try { options.observe?.(phase); } catch { /* diagnostics are not authority */ } };
@@ -53,7 +53,7 @@ export async function withConnectorLifecycle<T>(options: {
     throw error;
   } finally {
     emit('closing');
-    try { await options.close(); emit('closed'); }
+    try { const status = await options.close(); emit(status === 'uncertain' ? 'cleanup-uncertain' : 'closed'); }
     catch (error) {
       emit('close-failed');
       if (!failed) throw error;
