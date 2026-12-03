@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRequest } from '../src/request.ts';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWorkflowJournal, inspectWorkflow, listWorkflows, type WorkflowJournal } from '../src/workflow-journal.ts';
@@ -10,7 +10,7 @@ import { prepareRecovery, assertRecoverySource, recoveryRequest } from '../src/w
 function fixture(t: { after: (fn: () => void) => void }) {
   const root = mkdtempSync(join(tmpdir(),'gear-recover-'));
   const cwd = join(root,'work'), other = join(root,'other'), agentDir = join(root,'user');
-  mkdirSync(cwd); mkdirSync(other);
+  mkdirSync(cwd); mkdirSync(other); mkdirSync(join(cwd,'src')); writeFileSync(join(cwd,'src','a.ts'),'export const a=1;');
   const journal = createWorkflowJournal(cwd,agentDir);
   t.after(() => { journal.close(); rmSync(root,{recursive:true,force:true}); });
   return { cwd, other, agentDir, journal, input: { cwd, agentDir, id: journal.id, remaining: 'Trabajo pendiente', files: ['src/a.ts'] } };
@@ -50,7 +50,7 @@ test('rechazo, terminal, workspace ajeno y contexto ausente no crean nuevo inten
   await assert.rejects(prepareRecovery({...input,files:[]},noAsk),/al menos un archivo/);
   await assert.rejects(prepareRecovery({...input,cwd:other},noAsk));
   await assert.rejects(prepareRecovery({...input,remaining:'   '},noAsk),/trabajo pendiente/);
-  journal.finish('cancelled');
+  journal.transition('verifying'); journal.finish('accepted');
   await assert.rejects(prepareRecovery(input,noAsk),/cerrado/);
   assert.equal(listWorkflows(cwd,agentDir).length,1);
 });

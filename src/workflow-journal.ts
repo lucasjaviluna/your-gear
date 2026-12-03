@@ -18,6 +18,8 @@ const next: Record<Phase, readonly Stage[]> = {
 const terminals = new Set<string>(['accepted','needs-review','inconclusive','cancelled','blocked','failed']);
 const earlyTerminals = new Set<string>(['cancelled','blocked','failed']);
 type Metadata =
+  | { kind: 'effect-baseline'; files: {pathDigest:string;contentDigest:string}[] }
+  | { kind: 'external-inspection' }
   | { kind: 'memory-checkpoint'; phase: 'plan'|'execution'|'verification'; entryId: string; digest: string; scopeDigest: string }
   | { kind: 'recovery'; parentId: string; parentDigest: string }
   | { kind: 'route'; recommended: 'simple'|'task'|'sdd'|'clarify'; decision: 'simple'|'task'|'sdd'|'needs-clarification'|'cancelled' }
@@ -56,6 +58,17 @@ function metadataValid(value: unknown, stage: Stage): value is Metadata {
     case 'memory-checkpoint': return keys(['kind','phase','entryId','digest','scopeDigest']) && ((stage==='plan-review' && m.phase==='plan') || (stage==='executing' && m.phase==='execution') || (stage==='verifying' && m.phase==='verification')) && typeof m.entryId==='string' && /^[a-zA-Z0-9_-]{1,200}$/.test(m.entryId) && digest(m.digest) && digest(m.scopeDigest);
     case 'recovery': return stage === 'created' && keys(['kind','parentId','parentDigest']) && typeof m.parentId === 'string' && ID.test(m.parentId) && digest(m.parentDigest);
     case 'route': return stage === 'route-review' && keys(['kind','recommended','decision']) && one(m.recommended,['simple','task','sdd','clarify']) && one(m.decision,['simple','task','sdd','needs-clarification','cancelled']);
+    case 'effect-baseline': {
+      if(stage!=='execution-review'||!keys(['kind','files'])||!Array.isArray(m.files)||m.files.length>8)return false;
+      const seen=new Set<string>();
+      return m.files.every((row:unknown)=>{
+        if(!row||typeof row!=='object'||Array.isArray(row))return false;
+        const r=row as Record<string,unknown>;
+        if(Object.keys(r).length!==2||!digest(r.pathDigest)||!digest(r.contentDigest)||seen.has(r.pathDigest as string))return false;
+        seen.add(r.pathDigest as string);return true;
+      });
+    }
+    case 'external-inspection': return stage==='context-review'&&keys(['kind']);
     case 'context': return stage === 'context-review' && keys(['kind','digest','files','approved']) && digest(m.digest) && count(m.files) && typeof m.approved === 'boolean';
     case 'plan': return stage === 'plan-review' && keys(['kind','digest','version','criteria','decision']) && digest(m.digest) && count(m.version) && count(m.criteria) && one(m.decision,['approved','needs-clarification','cancelled']);
     case 'tool-approval': return stage === 'executing' && keys(['kind','approved']) && typeof m.approved === 'boolean';
@@ -120,7 +133,7 @@ function readRecord(path: string, id: string, workspace: string): WorkflowRecord
     } else if (!metadataValid(e.metadata, stage)) throw new Error('Metadatos inválidos.');
   }
   // Keep the schema-1 record's serialized shape unchanged: recovery digests depend on it.
-  return { id, stage, complete: terminals.has(stage), effectsMayHaveOccurred: events.some(e => 'stage' in e && (e.stage === 'executing' || e.stage === 'verifying')), events,
+  return { id, stage, complete: terminals.has(stage), effectsMayHaveOccurred: events.some(e => 'stage' in e ? (e.stage === 'executing' || e.stage === 'verifying') : e.metadata.kind==='external-inspection'), events,
     ...(header.schema === 2 ? { requestId: header.requestId, requestRoute: header.requestRoute } : {}) };
 }
 
