@@ -130,7 +130,7 @@ test('legacy evidence remains unknown and SDD cannot downgrade recovery to task'
 
 test('CLI status and reconcile are read-only; occupied workspace blocks direct before model auth', {timeout:20000}, t=>{
   const {cwd,agentDir}=fixture(t),home=join(agentDir,'home');
-  mkdirSync(home);
+  mkdirSync(home,{recursive:true});
   const actualAgentDir=join(home,'.your-gear');
   const journal=baselineJournal(cwd,actualAgentDir);journal.finish('failed');journal.close();
   const lock=acquireWorkspaceLock(cwd,actualAgentDir);
