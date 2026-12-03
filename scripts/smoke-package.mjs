@@ -32,7 +32,7 @@ try {
   assert.equal(packed[0].name, manifest.name);
   assert.equal(packed[0].version, manifest.version);
   const files = new Set(packed[0].files.map(file => file.path));
-  for (const required of ['package.json', 'README.md', 'dist/cli.js', 'dist/direct-request.js', 'dist/request.js', 'dist/request-lifecycle.js', 'dist/reliability/failure.js', 'dist/reliability/deadline.js', 'dist/reliability/operation-budget.js', 'dist/reliability/retry.js', 'dist/reliability/usage.js', 'dist/connectors/policy.js', 'dist/connectors/mcp-config.js', 'dist/connectors/registry.js', 'dist/connectors/capabilities.js', 'dist/connectors/lifecycle.js', 'dist/connectors/probe.js', 'dist/auto-request.js', 'dist/config.js', 'dist/openspec-inspect.js', 'dist/openspec-review.js', 'dist/openspec-plan.js', 'dist/assessment.js', 'dist/assessment-agent.js', 'dist/planner-agent.js', 'dist/plan.js', 'dist/tool-free-agent.js', 'dist/context-engine.js', 'dist/task-orchestrator.js', 'dist/executor-agent.js', 'dist/verification-evidence.js', 'dist/verification.js', 'dist/verifier-agent.js', 'dist/workflow-journal.js', 'dist/workflow-recovery.js', 'dist/memory/provider.js', 'dist/memory/config.js', 'dist/memory/ytk.js', 'dist/memory/commands.js', 'dist/memory/checkpoint.js', 'dist/memory/workflow-memory.js', 'docs/references.md']) {
+  for (const required of ['package.json', 'README.md', 'dist/cli.js', 'dist/direct-request.js', 'dist/request.js', 'dist/request-lifecycle.js', 'dist/reliability/failure.js', 'dist/reliability/deadline.js', 'dist/reliability/operation-budget.js', 'dist/reliability/retry.js', 'dist/reliability/usage.js', 'dist/reliability/workspace-lock.js', 'dist/reliability/reconciliation.js', 'dist/connectors/policy.js', 'dist/connectors/mcp-config.js', 'dist/connectors/registry.js', 'dist/connectors/capabilities.js', 'dist/connectors/lifecycle.js', 'dist/connectors/probe.js', 'dist/auto-request.js', 'dist/config.js', 'dist/openspec-inspect.js', 'dist/openspec-review.js', 'dist/openspec-plan.js', 'dist/assessment.js', 'dist/assessment-agent.js', 'dist/planner-agent.js', 'dist/plan.js', 'dist/tool-free-agent.js', 'dist/context-engine.js', 'dist/task-orchestrator.js', 'dist/executor-agent.js', 'dist/verification-evidence.js', 'dist/verification.js', 'dist/verifier-agent.js', 'dist/workflow-journal.js', 'dist/workflow-recovery.js', 'dist/memory/provider.js', 'dist/memory/config.js', 'dist/memory/ytk.js', 'dist/memory/commands.js', 'dist/memory/checkpoint.js', 'dist/memory/workflow-memory.js', 'docs/references.md']) {
     assert.ok(files.has(required), `Falta en el tarball: ${required}`);
   }
   for (const file of files) {
@@ -106,6 +106,10 @@ try {
   const memoryStatus = npm(['run','--silent','smoke','--','memory','status'], workspace, 0, { HOME: home, USERPROFILE: home });
   assert.deepEqual(JSON.parse(memoryStatus.stdout), { status: 'disabled' });
   const isolated = { HOME: home, USERPROFILE: home };
+  const lockStatus = JSON.parse(npm(['run','--silent','smoke','--','workspace','status'],workspace,0,isolated).stdout);
+  assert.equal(lockStatus.status,'free');
+  assert.equal(existsSync(join(agent,'workspace-locks')),false,'El diagnóstico no debe crear locks');
+  assert.match(npm(['run','--silent','smoke','--','workflow','reconcile','invalid'],workspace,1,isolated).stderr,/ID de workflow inválido/);
   const inventory = () => JSON.parse(npm(['run','--silent','smoke','--','connectors','list'],workspace,0,isolated).stdout);
   assert.equal(inventory().memory.status,'not-configured');
   assert.equal(inventory().sdd.status,'selection-required');
