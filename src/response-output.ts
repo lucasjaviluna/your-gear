@@ -1,3 +1,4 @@
+import { isTransientAssistantFailure } from './reliability/retry.ts';
 import { GearFailure } from './reliability/failure.ts';
 /** Report Pi's streamed text and final provider status without duplicating output.
  * The SDK may resolve prompt() even when its completed assistant message says
@@ -6,6 +7,7 @@ import { GearFailure } from './reliability/failure.ts';
 
 type Assistant = {
   stopReason: string;
+  transient: boolean;
   errorMessage?: string;
   content: readonly { type: string; text?: string }[];
 };
@@ -35,6 +37,7 @@ function parseAssistant(value: unknown): Assistant | undefined {
     : [];
   return {
     stopReason: value.stopReason,
+    transient: isTransientAssistantFailure(value),
     errorMessage: typeof value.errorMessage === 'string' ? value.errorMessage : undefined,
     content,
   };
@@ -77,7 +80,7 @@ export function createResponseOutput(write: (text: string) => void) {
       }
       if (assistant?.stopReason === 'error') {
         const reason = assistant.errorMessage ? ` Detalle: ${redactError(assistant.errorMessage)}` : '';
-        throw new GearFailure('provider-error', `El proveedor devolvió un error al generar la respuesta.${reason}`);
+        throw new GearFailure(assistant.transient && !streamed && !text ? 'transient-provider-error' : 'provider-error', `El proveedor devolvió un error al generar la respuesta.${reason}`);
       }
       if (assistant?.stopReason === 'length') {
         throw new GearFailure('generation-limit', 'El modelo alcanzó el límite de generación antes de finalizar.');
