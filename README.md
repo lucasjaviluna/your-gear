@@ -399,3 +399,16 @@ Opcional: `YOUR_GEAR_TIMEOUT_MS` (entero de 1 a 86400000, milisegundos) establec
 `YOUR_GEAR_MAX_MODEL_ATTEMPTS` (1–1000) limita las invocaciones de `session.prompt()` por invocación del CLI, compartidas por todos los roles y handoff auto. `YOUR_GEAR_OPERATION_TIMEOUT_MS` (1–86400000) limita cooperativamente cada prompt, incluida su espera de herramientas y aprobaciones. Ambos son opcionales; no hay límite nuevo por defecto. No cuentan HTTP, tokens ni retries internos del SDK; tampoco incluyen preparación de sesión. Para un plazo global usar `YOUR_GEAR_TIMEOUT_MS`. Al agotarse los intentos se aborta la solicitud antes del siguiente prompt (exit 1, `attempt-budget-exceeded`); timeout 124 y Ctrl+C 130. El harness espera settlement y cleanup; no es hard kill ni rollback. Se informa conteo por rol y fases en stderr; stdout no cambia. No hay retries nuevos ni fallback.
 
 PowerShell: `$env:YOUR_GEAR_MAX_MODEL_ATTEMPTS='4'; $env:YOUR_GEAR_OPERATION_TIMEOUT_MS='120000'`. Bash: `YOUR_GEAR_MAX_MODEL_ATTEMPTS=4 YOUR_GEAR_OPERATION_TIMEOUT_MS=120000 your-gear "tu tarea"`. Para quitar las variables en PowerShell: `Remove-Item Env:YOUR_GEAR_MAX_MODEL_ATTEMPTS,Env:YOUR_GEAR_OPERATION_TIMEOUT_MS`.
+
+### Reliability: retry y consumo (6.B.1–6.B.2)
+
+Los retries de agente y provider configurables de Pi quedan deshabilitados en settings en memoria de Your Gear, sin tocar configuración personal. Se deshabilita cache warming. Gear solo reintenta classifier/planner/verifier con sesión nueva ante código de transporte estructurado conocido sin contenido parcial. Direct/executor, auth, cuota, cancelación, errores ambiguos y efectos inciertos no se reintentan. Por defecto no hay retry automático de Gear; los adaptadores pueden tener recuperación interna no controlable. No hay fallback de auth o modelo.
+
+| Variable | Rango | Default |
+|---|---|---|
+| YOUR_GEAR_MAX_RETRIES | 0–5 adicionales por invocación | 0 |
+| YOUR_GEAR_RETRY_BASE_MS | 1–60000 | 500 |
+| YOUR_GEAR_RETRY_CAP_MS | 1–60000, >= base | 5000 |
+| YOUR_GEAR_MAX_REPORTED_TOKENS | 1–99999999 | sin límite |
+
+Ejemplo PowerShell: `$env:YOUR_GEAR_MAX_RETRIES='2'; $env:YOUR_GEAR_MAX_MODEL_ATTEMPTS='6'; $env:YOUR_GEAR_MAX_REPORTED_TOKENS='30000'`. Los retries respetan presupuesto de intentos, usan backoff exponencial con full jitter y se cancelan con la señal raíz. El resumen de stderr incluye retries programados, tokens reportados y uso desconocido. Si se alcanza el límite observado o no se puede verificar uso con límite configurado, se aborta (exit 1); no se revierten efectos. Es un umbral reactivo sobre assistant message_end, no una garantía de cuota, facturación, tokens máximos ni cantidad de HTTP. Con límite desactivado, el uso desconocido solo se reporta. Un error sin diagnóstico estructurado no habilita retry. Ver [Hito 6](docs/milestones/milestone-6.md).

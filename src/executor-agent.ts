@@ -1,3 +1,4 @@
+import { controlledPiRetrySettings } from './reliability/retry.ts';
 import type { OperationBudget } from './reliability/operation-budget.ts';
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { createToolCallHandler } from './gate.ts';
@@ -31,7 +32,7 @@ export async function createExecutorSession(options: Pick<Options, 'cwd' | 'agen
     const absolute = resolve(cwd,path);
     return process.platform === 'win32' ? absolute.toLowerCase() : absolute;
   })) : undefined;
-  const settingsManager = SettingsManager.inMemory({ defaultTools: tools });
+  const settingsManager = SettingsManager.inMemory({ defaultTools: tools, retry: controlledPiRetrySettings(), cacheWarming:'off' });
   let blockedCalls = 0;
   let halted = false;
   const ask = serializeApprovals(approve, signal);
@@ -79,6 +80,7 @@ export async function executeWithSession(executor: Awaited<ReturnType<typeof cre
   const output = createResponseOutput(() => {});
   let toolErrors = 0;
   const unsubscribe = session.subscribe(event => {
+    budget?.observe(event);
     output.onEvent(event);
     if (event.type === 'tool_execution_end' && event.isError) toolErrors++;
   });

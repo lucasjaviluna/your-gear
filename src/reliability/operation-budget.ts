@@ -1,34 +1,51 @@
 import { GearFailure } from './failure.ts';
+import { DEFAULT_RETRY_BASE_MS, DEFAULT_RETRY_CAP_MS, isRetryableReasoningFailure, retryDelay, waitForRetry, type ReasoningOperation } from './retry.ts';
+import { reportedUsage } from './usage.ts';
 
-export type ModelOperation = 'direct' | 'classifier' | 'planner' | 'executor' | 'verifier';
-export type OperationLimits = Readonly<{ timeoutMs?: number; maxAttempts?: number }>;
+export type ModelOperation = 'direct' | ReasoningOperation | 'executor';
+export type OperationLimits = Readonly<{ timeoutMs?: number; maxAttempts?: number; maxRetries?:number; retryBaseMs?:number; retryCapMs?:number; maxReportedTokens?:number }>;
 
-function readLimit(value: string | undefined, name: string, max: number): number | undefined {
+function readLimit(value: string | undefined, name: string, max: number, min=1): number | undefined {
   if (value === undefined) return undefined;
-  if (!/^[1-9][0-9]{0,7}$/.test(value) || Number(value) > max)
-    throw new GearFailure('invalid-configuration', name + ' debe ser un entero entre 1 y ' + max + '.');
+  if (!/^(0|[1-9][0-9]{0,7})$/.test(value) || Number(value) > max || Number(value)<min)
+    throw new GearFailure('invalid-configuration', name + ' debe ser un entero entre '+min+' y ' + max + '.');
   return Number(value);
 }
 
 export function readOperationLimits(env: NodeJS.ProcessEnv): OperationLimits {
-  return Object.freeze({
+  const retries=readLimit(env.YOUR_GEAR_MAX_RETRIES,'YOUR_GEAR_MAX_RETRIES',5,0);
+  const base=readLimit(env.YOUR_GEAR_RETRY_BASE_MS,'YOUR_GEAR_RETRY_BASE_MS',60000);
+  const cap=readLimit(env.YOUR_GEAR_RETRY_CAP_MS,'YOUR_GEAR_RETRY_CAP_MS',60000);
+  const tokens=readLimit(env.YOUR_GEAR_MAX_REPORTED_TOKENS,'YOUR_GEAR_MAX_REPORTED_TOKENS',99999999);
+  const limits=Object.freeze({
     timeoutMs: readLimit(env.YOUR_GEAR_OPERATION_TIMEOUT_MS,'YOUR_GEAR_OPERATION_TIMEOUT_MS',86400000),
     maxAttempts: readLimit(env.YOUR_GEAR_MAX_MODEL_ATTEMPTS,'YOUR_GEAR_MAX_MODEL_ATTEMPTS',1000),
+    ...(retries===undefined?{}:{maxRetries:retries}), ...(base===undefined?{}:{retryBaseMs:base}),
+    ...(cap===undefined?{}:{retryCapMs:cap}), ...(tokens===undefined?{}:{maxReportedTokens:tokens}),
   });
+  validateLimits(limits);
+  return limits;
+}
+function validateLimits(limits:OperationLimits){
+  for (const [value,max,min] of [[limits.timeoutMs,86400000,1],[limits.maxAttempts,1000,1],
+    [limits.maxRetries,5,0],[limits.retryBaseMs,60000,1],[limits.retryCapMs,60000,1],[limits.maxReportedTokens,99999999,1]] as const) {
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < min || value > max))
+      throw new GearFailure('invalid-configuration','Límite de operación inválido.');
+  }
+  if((limits.retryBaseMs??DEFAULT_RETRY_BASE_MS)>(limits.retryCapMs??DEFAULT_RETRY_CAP_MS))
+    throw new GearFailure('invalid-configuration','YOUR_GEAR_RETRY_BASE_MS no puede superar YOUR_GEAR_RETRY_CAP_MS.');
 }
 
-/** One budget per CLI invocation, shared across auto handoffs.
- * Counts SDK prompt invocations, not HTTP calls, tokens or SDK-internal retries.
- * A timeout aborts the root signal so tool gates and interactive approvals stop too.
+/** One budget per CLI invocation, shared across auto handoffs. Counts SDK
+ * prompts, retries scheduled by Gear and reported usage, not wire requests.
  */
 export function createOperationBudget(controller: AbortController, limits: OperationLimits,
   emit: (text: string) => void = () => {}) {
-  for (const [value,max] of [[limits.timeoutMs,86400000],[limits.maxAttempts,1000]] as const) {
-    if (value !== undefined && (!Number.isSafeInteger(value) || value < 1 || value > max))
-      throw new GearFailure('invalid-configuration','Límite de operación inválido.');
-  }
-  const configured=Object.freeze({timeoutMs:limits.timeoutMs,maxAttempts:limits.maxAttempts});
-  let attempts=0, active=false;
+  validateLimits(limits);
+  const configured=Object.freeze({timeoutMs:limits.timeoutMs,maxAttempts:limits.maxAttempts,
+    maxRetries:limits.maxRetries??0,retryBaseMs:limits.retryBaseMs??DEFAULT_RETRY_BASE_MS,
+    retryCapMs:limits.retryCapMs??DEFAULT_RETRY_CAP_MS,maxReportedTokens:limits.maxReportedTokens});
+  let attempts=0, active=false, reasoningActive=false, retries=0, reportedTokens=0, unknownUsage=0, messages=0, observed=false;
   const counts: Record<ModelOperation,number> = {direct:0,classifier:0,planner:0,executor:0,verifier:0};
   const report = (event: object) => {
     try { emit('Your Gear operation: ' + JSON.stringify(event) + '\n'); } catch { /* observation only */ }
@@ -37,17 +54,33 @@ export function createOperationBudget(controller: AbortController, limits: Opera
     if (controller.signal.aborted)
       throw controller.signal.reason instanceof GearFailure ? controller.signal.reason : new GearFailure('cancelled','La ejecución fue cancelada.');
   };
+  const usageUnavailable=()=>{
+    unknownUsage++;
+    if(configured.maxReportedTokens!==undefined)controller.abort(new GearFailure('usage-unavailable','No se pudo verificar el consumo de tokens reportado.'));
+  };
+  const attemptAvailable=()=>configured.maxAttempts===undefined||attempts<configured.maxAttempts;
   return {
+    /** Call from a session subscription; ignore events outside an owned prompt. */
+    observe(event:unknown){
+      if(!active)return;
+      const usage=reportedUsage(event);
+      if(usage===undefined)return;
+      observed=true;messages++;
+      if(usage==='unknown'||!Number.isSafeInteger(reportedTokens+usage)){usageUnavailable();return;}
+      reportedTokens+=usage;
+      if(configured.maxReportedTokens!==undefined&&reportedTokens>=configured.maxReportedTokens)
+        controller.abort(new GearFailure('consumption-budget-exceeded','Se alcanzó el presupuesto de tokens reportados.'));
+    },
     async run<T>(operation: ModelOperation, action: () => Promise<T>): Promise<T> {
       check();
       if (active) throw new GearFailure('unknown','Las operaciones de modelo deben ser secuenciales.');
-      if (configured.maxAttempts !== undefined && attempts >= configured.maxAttempts) {
+      if (!attemptAvailable()) {
         const failure=new GearFailure('attempt-budget-exceeded','Se agotó el presupuesto de intentos de modelo.');
         controller.abort(failure);
         report({operation,status:'budget-exhausted',attempts});
         throw failure;
       }
-      active=true;
+      active=true;observed=false;
       attempts++; counts[operation]++;
       const attempt=attempts;
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -59,10 +92,12 @@ export function createOperationBudget(controller: AbortController, limits: Opera
         }
         check();
         const result=await action();
+        if(!observed){observed=true;usageUnavailable();}
         check();
         report({operation,attempt,status:'completed'});
         return result;
       } catch(error) {
+        if(!observed){observed=true;usageUnavailable();}
         report({operation,attempt,status:controller.signal.aborted?'cancelled':'failed'});
         check();
         throw error;
@@ -71,7 +106,33 @@ export function createOperationBudget(controller: AbortController, limits: Opera
         active=false;
       }
     },
-    summary() { return Object.freeze({attempts,counts:{...counts},...configured}); },
+    /** The caller constructs and disposes a fresh tool-free session on each attempt.
+     * No whole-workflow retry, no executor/direct retry, no replay of approvals.
+     */
+    async retry<T>(operation:ReasoningOperation, action:()=>Promise<T>):Promise<T>{
+      check();
+      if(!['classifier','planner','verifier'].includes(operation)||reasoningActive||active)
+        throw new GearFailure('unknown','Retry solo admite razonamiento secuencial sin herramientas.');
+      reasoningActive=true;
+      let localRetries=0;
+      try{
+        for(;;){
+          check();
+          const before=counts[operation];
+          try{return await action();}
+          catch(error){
+            check();
+            if(!isRetryableReasoningFailure(error)||counts[operation]!==before+1||
+              retries>=configured.maxRetries||!attemptAvailable())throw error;
+            const delayMs=retryDelay(localRetries+1,configured.retryBaseMs,configured.retryCapMs);
+            localRetries++;retries++;
+            report({operation,status:'retry-scheduled',retry:retries,delayMs});
+            await waitForRetry(delayMs,controller.signal);
+          }
+        }
+      }finally{reasoningActive=false;}
+    },
+    summary() { return Object.freeze({attempts,counts:{...counts},retries,reportedTokens,unknownUsage,messages,...configured}); },
   };
 }
 export type OperationBudget = ReturnType<typeof createOperationBudget>;

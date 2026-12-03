@@ -11,11 +11,15 @@ const npmCli = process.env.npm_execpath;
 if (!npmCli) throw new Error('Ejecutá este smoke mediante npm run pack:check.');
 
 function npm(args, cwd, expectedStatus = 0, extraEnv = {}) {
+  // Installation can fetch platform-specific dependencies. Keep all other smoke calls bounded as before.
+  const timeout = args[0] === 'install' ? 360000 : 180000;
   const result = spawnSync(process.execPath, [npmCli, ...args], {
-    cwd, encoding: 'utf8', timeout: 180000, maxBuffer: 4 * 1024 * 1024,
+    cwd, encoding: 'utf8', timeout, maxBuffer: 4 * 1024 * 1024,
     env: { ...process.env, NO_COLOR: '1', ...extraEnv },
   });
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw new Error(`npm ${args[0]}: ${result.error.code ?? 'spawn error'} (timeout ${timeout} ms)`, { cause: result.error });
+  }
   assert.equal(result.status, expectedStatus,
     `npm ${args[0]}: estado inesperado ${result.status}\n${result.stderr}`);
   return result;
@@ -28,7 +32,7 @@ try {
   assert.equal(packed[0].name, manifest.name);
   assert.equal(packed[0].version, manifest.version);
   const files = new Set(packed[0].files.map(file => file.path));
-  for (const required of ['package.json', 'README.md', 'dist/cli.js', 'dist/direct-request.js', 'dist/request.js', 'dist/request-lifecycle.js', 'dist/reliability/failure.js', 'dist/reliability/deadline.js', 'dist/reliability/operation-budget.js', 'dist/connectors/policy.js', 'dist/connectors/mcp-config.js', 'dist/connectors/registry.js', 'dist/connectors/capabilities.js', 'dist/connectors/lifecycle.js', 'dist/connectors/probe.js', 'dist/auto-request.js', 'dist/config.js', 'dist/openspec-inspect.js', 'dist/openspec-review.js', 'dist/openspec-plan.js', 'dist/assessment.js', 'dist/assessment-agent.js', 'dist/planner-agent.js', 'dist/plan.js', 'dist/tool-free-agent.js', 'dist/context-engine.js', 'dist/task-orchestrator.js', 'dist/executor-agent.js', 'dist/verification-evidence.js', 'dist/verification.js', 'dist/verifier-agent.js', 'dist/workflow-journal.js', 'dist/workflow-recovery.js', 'dist/memory/provider.js', 'dist/memory/config.js', 'dist/memory/ytk.js', 'dist/memory/commands.js', 'dist/memory/checkpoint.js', 'dist/memory/workflow-memory.js', 'docs/references.md']) {
+  for (const required of ['package.json', 'README.md', 'dist/cli.js', 'dist/direct-request.js', 'dist/request.js', 'dist/request-lifecycle.js', 'dist/reliability/failure.js', 'dist/reliability/deadline.js', 'dist/reliability/operation-budget.js', 'dist/reliability/retry.js', 'dist/reliability/usage.js', 'dist/connectors/policy.js', 'dist/connectors/mcp-config.js', 'dist/connectors/registry.js', 'dist/connectors/capabilities.js', 'dist/connectors/lifecycle.js', 'dist/connectors/probe.js', 'dist/auto-request.js', 'dist/config.js', 'dist/openspec-inspect.js', 'dist/openspec-review.js', 'dist/openspec-plan.js', 'dist/assessment.js', 'dist/assessment-agent.js', 'dist/planner-agent.js', 'dist/plan.js', 'dist/tool-free-agent.js', 'dist/context-engine.js', 'dist/task-orchestrator.js', 'dist/executor-agent.js', 'dist/verification-evidence.js', 'dist/verification.js', 'dist/verifier-agent.js', 'dist/workflow-journal.js', 'dist/workflow-recovery.js', 'dist/memory/provider.js', 'dist/memory/config.js', 'dist/memory/ytk.js', 'dist/memory/commands.js', 'dist/memory/checkpoint.js', 'dist/memory/workflow-memory.js', 'docs/references.md']) {
     assert.ok(files.has(required), `Falta en el tarball: ${required}`);
   }
   for (const file of files) {
@@ -41,7 +45,10 @@ try {
   writeFileSync(join(workspace, 'package.json'), JSON.stringify({
     name: 'your-gear-smoke', private: true, scripts: { smoke: 'your-gear' },
   }));
-  npm(['install', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund', '--no-package-lock', tarball], workspace);
+  // npm ci has already populated the cache in CI. Prefer cached metadata/tarballs,
+  // but allow a real registry fetch when needed; never substitute a linked checkout.
+  console.log('Instalando paquete en workspace temporal (prefer-offline, timeout 360s)...');
+  npm(['install', '--prefer-offline', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund', '--no-package-lock', tarball], workspace);
 
   const installed = JSON.parse(readFileSync(join(workspace, 'node_modules', 'your-gear', 'package.json'), 'utf8'));
   assert.equal(installed.version, manifest.version);
@@ -62,6 +69,12 @@ try {
   assert.match(invalidBudget.stderr,/"code":"invalid-configuration"/);
   const invalidOperationTimeout = npm(['run','--silent','smoke','--','--analyze-only','hola'],workspace,1,{YOUR_GEAR_OPERATION_TIMEOUT_MS:'invalid'});
   assert.match(invalidOperationTimeout.stderr,/YOUR_GEAR_OPERATION_TIMEOUT_MS/);
+  const invalidRetry = npm(['run','--silent','smoke','--','--analyze-only','hola'],workspace,1,{YOUR_GEAR_MAX_RETRIES:'6'});
+  assert.match(invalidRetry.stderr,/YOUR_GEAR_MAX_RETRIES/);
+  assert.match(invalidRetry.stderr,/"code":"invalid-configuration"/);
+  const invalidConsumption = npm(['run','--silent','smoke','--','--analyze-only','hola'],workspace,1,{YOUR_GEAR_MAX_REPORTED_TOKENS:'0'});
+  assert.match(invalidConsumption.stderr,/YOUR_GEAR_MAX_REPORTED_TOKENS/);
+  assert.equal(npm(['run','--silent','smoke','--','--version'],workspace,0,{YOUR_GEAR_MAX_RETRIES:'6'}).stdout.trim(),manifest.version);
   assert.equal(npm(['run','--silent','smoke','--','--version'],workspace,0,{YOUR_GEAR_MAX_MODEL_ATTEMPTS:'0'}).stdout.trim(),manifest.version);
   assert.match(npm(['run','--silent','smoke','--','--help'],workspace,0,{YOUR_GEAR_TIMEOUT_MS:'invalid'}).stdout,/Uso: your-gear/);
   // Semantic classification requires a model. CI validates early error paths without credentials.

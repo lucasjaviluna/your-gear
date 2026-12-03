@@ -1,3 +1,4 @@
+import { controlledPiRetrySettings } from './reliability/retry.ts';
 import type { OperationBudget } from './reliability/operation-budget.ts';
 import { createRequest, requestOutcome, type Request, type RequestOutcome } from './request.ts';
 import { createAgentSession, DefaultResourceLoader, SettingsManager } from '@earendil-works/pi-coding-agent';
@@ -73,7 +74,7 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
   checkCancelled();
   const mcpTools = mcpServer ? mcpToolNames(mcpServer) : [];
   const tools = ['read', 'write', 'edit', 'bash', ...mcpTools];
-  const settingsManager = SettingsManager.inMemory({ defaultTools: tools });
+  const settingsManager = SettingsManager.inMemory({ defaultTools: tools, retry: controlledPiRetrySettings(), cacheWarming:'off' });
   const authorize = createToolCallHandler(cwd, approve, mcpTools, signal);
   const loader = new DefaultResourceLoader({
     cwd, agentDir, settingsManager,
@@ -100,6 +101,7 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
   const output = createResponseOutput((text) => ports.output(text));
   const traceTool = createToolTrace((text) => ports.diagnostic(text), mcpTools);
   const unsubscribe = session.subscribe((event) => {
+    ports.budget?.observe(event);
     output.onEvent(event);
     if (event.type === 'tool_execution_start' || event.type === 'tool_execution_end') traceTool(event);
   });
