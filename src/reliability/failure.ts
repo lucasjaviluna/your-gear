@@ -1,6 +1,6 @@
 export type FailureCode = 'invalid-configuration' | 'authentication-required' | 'model-unavailable'
   | 'provider-error' | 'generation-limit' | 'deferred-response' | 'empty-response'
-  | 'connector-unavailable' | 'approval-denied' | 'cancelled' | 'deadline-exceeded' | 'unknown';
+  | 'connector-unavailable' | 'approval-denied' | 'cancelled' | 'deadline-exceeded' | 'attempt-budget-exceeded' | 'unknown';
 
 const actions = {
   'invalid-configuration': 'review-configuration',
@@ -14,6 +14,7 @@ const actions = {
   'approval-denied': 'review-permissions',
   'cancelled': 'review-before-resuming',
   'deadline-exceeded': 'review-before-resuming',
+  'attempt-budget-exceeded': 'review-before-resuming',
   'unknown': 'inspect-failure',
 } as const;
 
@@ -31,7 +32,7 @@ export class GearFailure extends Error {
  */
 export function describeFailure(error: unknown, signal?: AbortSignal) {
   const candidate = signal?.aborted
-    ? signal.reason instanceof GearFailure && signal.reason.code === 'deadline-exceeded' ? 'deadline-exceeded' : 'cancelled'
+    ? signal.reason instanceof GearFailure && (signal.reason.code === 'deadline-exceeded' || signal.reason.code === 'attempt-budget-exceeded') ? signal.reason.code : 'cancelled'
     : error instanceof GearFailure ? error.code : 'unknown';
   const code = Object.hasOwn(actions, candidate) ? candidate : 'unknown';
   return Object.freeze({ code, action: actions[code], automaticRetry: false as const });
@@ -42,5 +43,7 @@ export function formatFailure(error: unknown, signal?: AbortSignal): string {
 }
 
 export function failureExitCode(signal: AbortSignal): number {
-  return signal.aborted ? describeFailure(undefined, signal).code === 'deadline-exceeded' ? 124 : 130 : 1;
+  if (!signal.aborted) return 1;
+  const code=describeFailure(undefined,signal).code;
+  return code==='deadline-exceeded'?124:code==='attempt-budget-exceeded'?1:130;
 }
