@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { resolveMemoryCapability } from '../connectors/capabilities.ts';
 import { safePreview } from '../verification-evidence.ts';
-import { connectYtk } from './ytk.ts';
 import type { MemoryConfig } from './config.ts';
 import type { MemoryEntry, MemoryProvider } from './provider.ts';
 import { memoryScope } from './checkpoint.ts';
@@ -91,7 +90,10 @@ export async function recallForPlanning(query:string,options:Options):Promise<Re
   let provider:MemoryProvider|undefined;
   let snapshot:RecallSnapshot|undefined;
   try{
-    provider=await (options.connect??connectYtk)(config,options.signal);
+    const connect=options.connect??(await import('./ytk.ts')).connectYtk;
+    check(options.signal);
+    if(!configMatches())return {status:'unavailable'};
+    provider=await connect(config,options.signal);
     check(options.signal);
     if(!configMatches())return {status:'unavailable'};
     const candidates=await provider.search(query);
@@ -105,6 +107,7 @@ export async function recallForPlanning(query:string,options:Options):Promise<Re
       if(!eligible(candidate)||seen.has(candidate.id))continue;
       seen.add(candidate.id);
       // Search returns possibly truncated excerpts. Read the exact ID again.
+      if(!configMatches())return {status:'unavailable'};
       const full=await provider.get(candidate.id);
       check(options.signal);
       if(full.id!==candidate.id||full.type!==candidate.type||full.subjectKey!==candidate.subjectKey)
