@@ -23,6 +23,11 @@ export function readOperationLimits(env: NodeJS.ProcessEnv): OperationLimits {
  */
 export function createOperationBudget(controller: AbortController, limits: OperationLimits,
   emit: (text: string) => void = () => {}) {
+  for (const [value,max] of [[limits.timeoutMs,86400000],[limits.maxAttempts,1000]] as const) {
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < 1 || value > max))
+      throw new GearFailure('invalid-configuration','Límite de operación inválido.');
+  }
+  const configured=Object.freeze({timeoutMs:limits.timeoutMs,maxAttempts:limits.maxAttempts});
   let attempts=0, active=false;
   const counts: Record<ModelOperation,number> = {direct:0,classifier:0,planner:0,executor:0,verifier:0};
   const report = (event: object) => {
@@ -36,7 +41,7 @@ export function createOperationBudget(controller: AbortController, limits: Opera
     async run<T>(operation: ModelOperation, action: () => Promise<T>): Promise<T> {
       check();
       if (active) throw new GearFailure('unknown','Las operaciones de modelo deben ser secuenciales.');
-      if (limits.maxAttempts !== undefined && attempts >= limits.maxAttempts) {
+      if (configured.maxAttempts !== undefined && attempts >= configured.maxAttempts) {
         const failure=new GearFailure('attempt-budget-exceeded','Se agotó el presupuesto de intentos de modelo.');
         controller.abort(failure);
         report({operation,status:'budget-exhausted',attempts});
@@ -48,8 +53,8 @@ export function createOperationBudget(controller: AbortController, limits: Opera
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         report({operation,attempt,status:'started'});
-        if (limits.timeoutMs !== undefined) {
-          timer=setTimeout(()=>controller.abort(new GearFailure('deadline-exceeded','Se agotó el límite de tiempo de la operación de modelo.')),limits.timeoutMs);
+        if (configured.timeoutMs !== undefined) {
+          timer=setTimeout(()=>controller.abort(new GearFailure('deadline-exceeded','Se agotó el límite de tiempo de la operación de modelo.')),configured.timeoutMs);
           timer.unref();
         }
         check();
@@ -66,7 +71,7 @@ export function createOperationBudget(controller: AbortController, limits: Opera
         active=false;
       }
     },
-    summary() { return Object.freeze({attempts,counts:{...counts},...limits}); },
+    summary() { return Object.freeze({attempts,counts:{...counts},...configured}); },
   };
 }
 export type OperationBudget = ReturnType<typeof createOperationBudget>;
