@@ -64,6 +64,9 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
   if (mcpServer) {
     try { await approveMcpStart(mcpServer, cwd, approve); }
     catch (error) { checkCancelled(); throw error; }
+    checkCancelled();
+    if (JSON.stringify(readMcpServer(agentDir, mcpServer.name)) !== JSON.stringify(mcpServer))
+      throw new Error('La configuración MCP cambió durante la aprobación.');
   }
   checkCancelled();
   const mcpTools = mcpServer ? mcpToolNames(mcpServer) : [];
