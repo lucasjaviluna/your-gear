@@ -44,7 +44,7 @@ export async function probeCapability(location: Location, selection: CapabilityS
   const report = (status: 'available' | 'unavailable' | 'denied' | 'cancelled' | 'not-eligible' | 'interactive-required',
     detail?: { planningComplete: boolean; structurallyValid: boolean; defaultSchema: boolean }) => ({
     resolution, status, outcome: status === 'available' ? 'available' : status === 'cancelled' || selection.requirement === 'required' ? 'blocked' : 'degraded',
-    checked: 'one-shot' as const, phases: [...phases], ...(detail ? { detail } : {}),
+    checked: phases.length ? 'one-shot' as const : 'not-started' as const, phases: [...phases], ...(detail ? { detail } : {}),
   });
   if (ports.signal.aborted) return report('cancelled');
   if (resolution.outcome !== 'eligible') return report('not-eligible');
