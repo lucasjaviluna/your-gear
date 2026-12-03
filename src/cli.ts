@@ -83,6 +83,11 @@ async function main(controller: AbortController, state: CliState, args: readonly
       requireCapability({cwd:process.cwd(),agentDir:join(homedir(),'.your-gear')},
         {kind:'sdd',requirement:'required',script:args[2],change:args[3]});
     };
+    const approveSddProcess = async (description:string) => {
+      const accepted=await requestApproval(description,controller.signal,()=>controller.abort());
+      if (accepted) requireConnectorEnabled(join(homedir(),'.your-gear'),'sdd');
+      return accepted;
+    };
     if (args[1] === 'run') {
       if (!stdin.isTTY || !stdout.isTTY || !stderr.isTTY) throw new Error('La ejecución SDD requiere terminal interactiva.');
       const { parseOpenSpecRunArgs, executeApprovedOpenSpec, refreshSddContext } = await import('./openspec-executor.ts');
@@ -137,7 +142,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       state.lifecycle?.markPossibleEffects();
       const result=await planOpenSpec({cwd,script:run.script,change:run.change,files,contextFiles:run.contextFiles,
         verificationTests:run.verificationTests,writePaths:run.writePaths,request:run.request,interactive:true,signal:controller.signal,
-        approve:approval,ask,complete:async message=>{
+        approve:approveSddProcess,ask,complete:async message=>{
           const {createToolFreeSession,runToolFreeSession}=await import('./tool-free-agent.ts');
           journal.transition('planning'); state.lifecycle?.enter('planning');
           const runtime=await getRuntime(), model=await selectModel(plannerConfig,runtime);
@@ -212,7 +217,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const { safePreview } = await import('./verification-evidence.ts');
       const cwd = resolve(process.cwd()), agentDir = join(homedir(), '.your-gear');
       const result = await planOpenSpec({cwd, script:args[2], change:args[3], files:args.slice(4), interactive:true,
-        signal:controller.signal, approve:description => requestApproval(description, controller.signal, () => controller.abort()),
+        signal:controller.signal, approve:approveSddProcess,
         ask:async description => (await requestApproval(description, controller.signal, () => controller.abort())) ? 's' : 'n',
         complete:async message => {
           const config = readConfiguration(['plan'], process.env, readSettings(cwd,agentDir), 'planner');
@@ -242,7 +247,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const { reviewOpenSpec } = await import('./openspec-review.ts');
       const { safePreview } = await import('./verification-evidence.ts');
       const result = await reviewOpenSpec({cwd:process.cwd(), script:args[2], change:args[3], files:args.slice(4), interactive:true,
-        signal:controller.signal, approve:description => requestApproval(description, controller.signal, () => controller.abort()),
+        signal:controller.signal, approve:approveSddProcess,
         ask:async description => (await requestApproval(description, controller.signal, () => controller.abort())) ? 's' : 'n'});
       stdout.write(safePreview({status:result.status, ...(result.context ? {paths:result.context.entries.map(e=>e.path), digest:result.context.digest} : {})}) + '\n');
       if (result.status !== 'reviewed') process.exitCode = 1;
@@ -253,7 +258,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
     await preflightSdd();
     const { inspectOpenSpec } = await import('./openspec-inspect.ts');
     const { safePreview } = await import('./verification-evidence.ts');
-    const result = await inspectOpenSpec({cwd:process.cwd(), script:args[2], change:args[3], interactive:Boolean(stdin.isTTY && stdout.isTTY), signal:controller.signal, approve:description => requestApproval(description, controller.signal, () => controller.abort())});
+    const result = await inspectOpenSpec({cwd:process.cwd(), script:args[2], change:args[3], interactive:Boolean(stdin.isTTY && stdout.isTTY), signal:controller.signal, approve:approveSddProcess});
     stdout.write(safePreview(result) + '\n');
     return;
   }

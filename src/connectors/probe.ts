@@ -38,7 +38,7 @@ async function probeMcp(server: McpServer, cwd: string, signal: AbortSignal, obs
  * Never treat a probe as a permission or cache its result as current health.
  */
 export async function probeCapability(location: Location, selection: CapabilitySelection, ports: Ports) {
-  const resolution = resolveCapability(location, selection);
+  let resolution = resolveCapability(location, selection);
   const phases: ConnectorPhase[] = [];
   const observe = (phase: ConnectorPhase) => { phases.push(phase); };
   const report = (status: 'available' | 'unavailable' | 'denied' | 'cancelled' | 'not-eligible' | 'interactive-required',
@@ -62,8 +62,9 @@ export async function probeCapability(location: Location, selection: CapabilityS
       const { config } = resolveMemoryCapability(location, selection.requirement);
       if (!config) return report('not-eligible');
       if (!await approve('Diagnosticar YTK local sin modelo ni escrituras solicitadas. El binario puede migrar la base; no es sandbox.\n' + safePreview(config))) return report('denied');
-      const current = resolveMemoryCapability(location, selection.requirement).config;
-      if (!current || JSON.stringify(current) !== JSON.stringify(config)) return report('not-eligible');
+      const current = resolveMemoryCapability(location, selection.requirement);
+      resolution = current.resolution;
+      if (!current.config || JSON.stringify(current.config) !== JSON.stringify(config)) return report('not-eligible');
       const connect = ports.connectMemory ?? (await import('../memory/ytk.ts')).connectYtk;
       let provider: MemoryProvider | undefined;
       await withConnectorLifecycle({
@@ -75,6 +76,8 @@ export async function probeCapability(location: Location, selection: CapabilityS
     } else if (selection.kind === 'mcp') {
       const server = readMcpServer(location.agentDir, selection.name!);
       if (!await approve('Diagnosticar MCP local sin modelo ni llamadas a tools. El proceso no está aislado.\n' + safePreview({ server, cwd: location.cwd }))) return report('denied');
+      resolution = resolveCapability(location, selection);
+      if (resolution.outcome !== 'eligible') return report('not-eligible');
       if (JSON.stringify(readMcpServer(location.agentDir, selection.name!)) !== JSON.stringify(server)) return report('not-eligible');
       await (ports.probeMcp ?? probeMcp)(server, location.cwd, ports.signal, observe);
     } else {

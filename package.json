@@ -23,6 +23,7 @@
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "test:acceptance": "node --experimental-strip-types --test test/task-acceptance.test.ts test/auto-request.test.ts test/request-lifecycle.test.ts test/request.test.ts test/workflow-journal.test.ts test/workflow-recovery.test.ts",
+    "test:connectors": "node --experimental-strip-types --test test/connector-registry.test.ts test/connector-capabilities.test.ts test/connector-lifecycle.test.ts test/connector-integration.test.ts",
     "eval:classifier": "npm run build && node scripts/eval-classifier.mjs"
   },
   "dependencies": {

@@ -61,7 +61,7 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 | Hito | Objetivo                   | Estado    |
 | ---- | -------------------------- | --------- |
 | 4    | Unified Request Management | 4.A–C.2 integrados; aceptación real pendiente |
-| 5    | Connector Management       | 5.A.1–A.2 integrados; 5.B.1–B.2 en revisión |
+| 5    | Connector Management       | 5.A.1–B.2 integrados; 5.C.1 y preparación de 5.C.2 en revisión |
 | 6    | Reliability & Resilience   | Pendiente |
 | 7    | Advanced Context & Memory  | Pendiente |
 | 8    | Telemetry & Observability  | Pendiente |
@@ -86,8 +86,8 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 
 - 5.A.1 (PR #40 integrado, CI exitoso): política de activación de usuario `connectors.json` e inventario sin conexiones; compatibilidad con registros previos, precedencia de denegación y sin arranque automático.
 - 5.A.2 (PR #41 integrado, CI exitoso): resolución estática de capacidades requeridas/opcionales, scopes y procedencia/confianza, `connectors check` y preflight de selecciones explícitas. Ver [Hito 5](milestones/milestone-5.md).
-- 5.B.1–B.2: lifecycle de recursos y diagnóstico activo opt-in `connectors probe`, reusando MemoryProvider, cliente Pi MCP e inspección OpenSpec. Skills conservan su mecanismo propio; no hay pooling ni retry automático. Ver [Hito 5](milestones/milestone-5.md).
-- 5.C: pruebas de compatibilidad, desactivación, fallo parcial y políticas de acceso; extensiones adicionales solo ante casos concretos.
+- 5.B.1–B.2 (PR #42 integrado, CI exitoso): lifecycle de recursos y diagnóstico activo opt-in `connectors probe`, reusando MemoryProvider, cliente Pi MCP e inspección OpenSpec. Skills conservan su mecanismo propio; no hay pooling ni retry automático. Ver [Hito 5](milestones/milestone-5.md).
+- 5.C.1: integración, fallos parciales, consentimientos y cierre de checkpoints; suite `test:connectors`. 5.C.2: [matriz de aceptación real](spikes/milestone-5-acceptance.md) y laboratorio reproducible; ejecución humana pendiente. Extensiones adicionales solo ante casos concretos.
 
 **Criterio:** los conectores deshabilitados no arrancan; el core resuelve una tarea que no depende de ellos. Si se requiere un conector ausente, se bloquea o acuerda alternativa. Los procesos, permisos y scopes se verifican antes de efectos y no se recuperan desde memoria. No crear una API universal de plugins por anticipado.
 
