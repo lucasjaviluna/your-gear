@@ -1,4 +1,5 @@
 import { McpClient, StdioTransport } from '@earendil-works/pi-mcp';
+import { boundedConnector, closeOnce } from '../connectors/lifecycle.ts';
 import type { MemoryConfig } from './config.ts';
 import type { MemoryDraft, MemoryEntry, MemoryProvider, MemorySession } from './provider.ts';
 
@@ -43,6 +44,7 @@ export function createYtkProvider(config: Pick<MemoryConfig,'project'|'area'>, c
   check: () => Promise<void>, close: () => Promise<void>, allowWrites = false): MemoryProvider {
   let active: string | undefined;
   let closed = false;
+  const dispose = closeOnce(close);
   const invoke = (name: Tool, args: Record<string, unknown>) => {
     if (closed) throw new Error('Proveedor de memoria cerrado.');
     return call(name,args);
@@ -50,7 +52,7 @@ export function createYtkProvider(config: Pick<MemoryConfig,'project'|'area'>, c
   const write = () => { if (!allowWrites) throw new Error('Escritura de memoria no habilitada.'); };
   const session = (id: string) => { if (!active || id !== active) throw new Error('Sesión de memoria no pertenece a esta conexión.'); };
   return {
-    check,
+    async check() { if (closed) throw new Error('Proveedor de memoria cerrado.'); await check(); },
     async list() { return entries(await invoke('memory_list',limits),config.project,config.area); },
     async search(query) { return entries(await invoke('memory_search',{...limits,query:string(query,2000)}),config.project,config.area); },
     async get(id) {
@@ -79,23 +81,12 @@ export function createYtkProvider(config: Pick<MemoryConfig,'project'|'area'>, c
       if (response.sessionId !== id || response.summaryStored !== Boolean(summary)) throw new Error('Cierre de memoria no confirmado.');
       active = undefined;
     },
-    async close() { if (!closed) { closed = true; await close(); } },
+    async close() { closed = true; await dispose(); },
   };
 }
 
 export function ytkArgs(config: MemoryConfig): string[] {
   return ['mcp','--project',config.project,'--database',config.database,...(config.area ? ['--area',config.area] : [])];
-}
-
-async function bounded<T>(action: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) throw new Error('Conexión de memoria cancelada o agotada.');
-  let listener = () => {};
-  try {
-    return await Promise.race([action,new Promise<never>((_,reject) => {
-      listener = () => reject(new Error('Conexión de memoria cancelada o agotada.'));
-      signal.addEventListener('abort',listener,{once:true});
-    })]);
-  } finally { signal.removeEventListener('abort',listener); }
 }
 
 /** This process belongs to the harness, not to an LLM tool registry. */
@@ -104,22 +95,23 @@ export async function connectYtk(config: MemoryConfig, signal?: AbortSignal, all
   if (signal?.aborted) throw new Error('Conexión de memoria cancelada.');
   const client = new McpClient({name:'your-gear',version:'0.0.0'});
   const transport = new StdioTransport({command:config.command,args:ytkArgs(config),cwd:config.cwd});
+  const dispose = closeOnce(() => client.close());
   const check = async () => {
-    const tools = await bounded(client.listTools(),deadline());
+    const tools = await boundedConnector(client.listTools(),deadline());
     if (!names.every(name=>tools.some(tool=>tool.name===name))) throw new Error('Servidor de memoria incompatible.');
   };
   try {
-    await bounded(client.connect(transport),deadline());
+    await boundedConnector(client.connect(transport),deadline());
     await check();
     return createYtkProvider(config,async (name,args) => {
       const callSignal = deadline();
-      const result = await bounded(client.callTool(name,args,{signal:callSignal}),callSignal);
+      const result = await boundedConnector(client.callTool(name,args,{signal:callSignal}),callSignal);
       if (result.isError) throw new Error('Operación de memoria rechazada.');
       if (result.structuredContent === undefined || Buffer.byteLength(JSON.stringify(result.structuredContent)) > 256*1024) throw new Error('Respuesta de memoria inválida o demasiado grande.');
       return result.structuredContent;
-    },check,()=>client.close(),allowWrites);
+    },check,dispose,allowWrites);
   } catch {
-    await client.close().catch(()=>{});
+    await dispose().catch(()=>{});
     throw new Error('No se pudo conectar con el proveedor de memoria.');
   }
 }
