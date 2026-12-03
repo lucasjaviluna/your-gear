@@ -1,3 +1,4 @@
+import type { OperationBudget } from './reliability/operation-budget.ts';
 import { createRequest, requestOutcome, type Request, type RequestOutcome } from './request.ts';
 import { createAgentSession, DefaultResourceLoader, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { serializeApprovals } from './approval.ts';
@@ -24,6 +25,7 @@ export type DirectRequestResult =
 type DirectPorts = {
   interactive: boolean;
   signal: AbortSignal;
+  budget?: OperationBudget;
   approve: (description: string) => Promise<boolean>;
   output: (text: string) => void;
   diagnostic: (text: string) => void;
@@ -112,7 +114,8 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
     }
     const prompt = async () => {
       checkCancelled();
-      await session.prompt(request.prompt);
+      if (ports.budget) await ports.budget.run('direct',()=>session.prompt(request.prompt));
+      else await session.prompt(request.prompt);
       checkCancelled();
       output.finish(session.getLastAssistantText());
     };
