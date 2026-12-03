@@ -70,7 +70,7 @@ export async function probeCapability(location: Location, selection: CapabilityS
         signal: ports.signal, observe,
         start: async () => { provider = await connect(config, ports.signal); },
         run: async () => { await provider!.check(); },
-        close: async () => { if (provider) await provider.close(); },
+        close: async () => { if (provider) await provider.close(); else return 'uncertain' as const; },
       });
     } else if (selection.kind === 'mcp') {
       const server = readMcpServer(location.agentDir, selection.name!);
