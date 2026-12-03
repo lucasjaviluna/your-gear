@@ -33,12 +33,14 @@ export async function runToolFreeSession<T>(session: Awaited<ReturnType<typeof c
     return await run(async message => {
       if (signal.aborted) throw new Error('La ejecución fue cancelada.');
       if (session.agent.state.tools.length) throw new Error('El agente no puede usar herramientas.');
-      if (budget) await budget.run(operation,()=>session.prompt(message));
-      else await session.prompt(message);
-      if (signal.aborted) throw new Error('La ejecución fue cancelada.');
-      const text = session.getLastAssistantText();
-      output.finish(text);
-      return text ?? '';
+      const prompt = async () => {
+        await session.prompt(message);
+        if (signal.aborted) throw new Error('La ejecución fue cancelada.');
+        const text = session.getLastAssistantText();
+        output.finish(text);
+        return text ?? '';
+      };
+      return budget ? budget.run(operation,prompt) : prompt();
     });
   } finally {
     signal.removeEventListener('abort', abort);
