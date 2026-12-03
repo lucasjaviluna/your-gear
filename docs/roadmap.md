@@ -62,7 +62,7 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 | ---- | -------------------------- | --------- |
 | 4    | Unified Request Management | 4.A–C.2 integrados; aceptación real pendiente |
 | 5    | Connector Management       | 5.A.1–C.1 y preparación de 5.C.2 integrados; aceptación real pendiente |
-| 6    | Reliability & Resilience   | 6.A.1 en revisión |
+| 6    | Reliability & Resilience   | 6.A.1 integrado; 6.A.2 en revisión |
 | 7    | Advanced Context & Memory  | Pendiente |
 | 8    | Telemetry & Observability  | Pendiente |
 | 9    | Developer Experience & TUI | Pendiente |
@@ -95,7 +95,7 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 
 **Objetivo:** fallos controlados, reintentos seguros y recuperación confiable, sin duplicar efectos.
 
-- 6.A: taxonomía de errores, resultados accionables, límites de tiempo e intentos, cancelación propagada. [6.A.1](milestones/milestone-6.md): errores tipados y deadline cooperativo opt-in; 6.A.2: límites por operación y presupuesto de intentos, pendiente.
+- 6.A: taxonomía de errores, resultados accionables, límites de tiempo e intentos, cancelación propagada. [6.A.1](milestones/milestone-6.md): errores tipados y deadline cooperativo opt-in; 6.A.2: límites cooperativos por prompt SDK y presupuesto compartido de invocaciones, en revisión.
 - 6.B: políticas por operación, backoff/jitter, límites de consumo y coordinación con retries del SDK; rechazos y auth inválida no se reintentan.
 - 6.C: reconciliación de efectos inciertos, checkpoints y recuperación asistida robustecidos, concurrencia/exclusión del workspace evaluada con pruebas de interrupción y fallos.
 

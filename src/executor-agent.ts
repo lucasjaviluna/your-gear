@@ -1,3 +1,4 @@
+import type { OperationBudget } from './reliability/operation-budget.ts';
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { createToolCallHandler } from './gate.ts';
 import { createResponseOutput } from './response-output.ts';
@@ -73,7 +74,7 @@ export async function createExecutorSession(options: Pick<Options, 'cwd' | 'agen
   return { session, blockedCalls: () => blockedCalls };
 }
 
-export async function executeWithSession(executor: Awaited<ReturnType<typeof createExecutorSession>>, message: string, signal: AbortSignal): Promise<ExecutionReport> {
+export async function executeWithSession(executor: Awaited<ReturnType<typeof createExecutorSession>>, message: string, signal: AbortSignal, budget?: OperationBudget): Promise<ExecutionReport> {
   const { session } = executor;
   const output = createResponseOutput(() => {});
   let toolErrors = 0;
@@ -85,11 +86,14 @@ export async function executeWithSession(executor: Awaited<ReturnType<typeof cre
   signal.addEventListener('abort', abort, { once: true });
   try {
     if (signal.aborted) throw new Error('La ejecución fue cancelada.');
-    await session.prompt(message);
-    if (signal.aborted) throw new Error('La ejecución fue cancelada.');
-    const summary = session.getLastAssistantText();
-    output.finish(summary);
-    return { summary: summary ?? '', blockedCalls: executor.blockedCalls(), toolErrors };
+    const prompt = async () => {
+      await session.prompt(message);
+      if (signal.aborted) throw new Error('La ejecución fue cancelada.');
+      const summary = session.getLastAssistantText();
+      output.finish(summary);
+      return { summary: summary ?? '', blockedCalls: executor.blockedCalls(), toolErrors };
+    };
+    return await (budget ? budget.run('executor',prompt) : prompt());
   } finally {
     signal.removeEventListener('abort', abort);
     unsubscribe();
