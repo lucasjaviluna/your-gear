@@ -1,6 +1,6 @@
 export type FailureCode = 'invalid-configuration' | 'authentication-required' | 'model-unavailable'
   | 'provider-error' | 'transient-provider-error' | 'generation-limit' | 'deferred-response' | 'empty-response'
-  | 'connector-unavailable' | 'approval-denied' | 'cancelled' | 'deadline-exceeded' | 'attempt-budget-exceeded' | 'consumption-budget-exceeded' | 'usage-unavailable' | 'unknown';
+  | 'connector-unavailable' | 'approval-denied' | 'cancelled' | 'deadline-exceeded' | 'attempt-budget-exceeded' | 'consumption-budget-exceeded' | 'usage-unavailable' | 'workspace-busy' | 'workspace-lock-uncertain' | 'unknown';
 
 const actions = {
   'invalid-configuration': 'review-configuration',
@@ -18,6 +18,8 @@ const actions = {
   'attempt-budget-exceeded': 'review-before-resuming',
   'consumption-budget-exceeded': 'review-before-resuming',
   'usage-unavailable': 'review-before-resuming',
+  'workspace-busy': 'inspect-workspace-lock',
+  'workspace-lock-uncertain': 'inspect-workspace-lock',
   'unknown': 'inspect-failure',
 } as const;
 
