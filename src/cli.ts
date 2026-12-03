@@ -266,6 +266,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       interactive: Boolean(stdin.isTTY && stdout.isTTY), signal: controller.signal,
       approve: description => requestApproval(description, controller.signal, () => controller.abort()),
       connect: config => connectYtk(config, controller.signal),
+      observe: phase => { stderr.write('Your Gear connector: memory ' + phase + '\n'); },
     });
     stdout.write(safePreview(result) + '\n');
     return;
