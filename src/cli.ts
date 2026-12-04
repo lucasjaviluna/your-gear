@@ -633,7 +633,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         const session=await createPlannerSession({ cwd, agentDir, modelRuntime, model: plannerModel });
         try{
           if(recall)assertRecallScope({cwd,agentDir},recall);
-        if(documents)assertDocumentScope({cwd,agentDir},documents);
+          if(documents)assertDocumentScope({cwd,agentDir},documents);
           if((usesRecall||ragOptions.query||policyOptions.explicit)&&collectContext(cwd,contextFiles,controller.signal,contextPolicy).digest!==context.digest)throw new Error('El contexto local cambió antes del planner; repetí la revisión.');
         }catch(error){session.dispose();throw error;}
         return planWithSession(session,classificationRequest,assessment,controller.signal,context,verificationTests,state.budget,recall,documents);
@@ -674,7 +674,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
           signal: controller.signal, refreshContext, ask,
           execute: async message => {
             if(recall)assertRecallScope({cwd,agentDir},recall);
-        if(documents)assertDocumentScope({cwd,agentDir},documents);
+            if(documents)assertDocumentScope({cwd,agentDir},documents);
             if (recovery) assertRecoverySource(cwd, agentDir, recovery);
             journal?.transition('executing'); state.lifecycle?.enter('executing');
             const executorModel = await selectModel(executorConfig, modelRuntime);
@@ -689,7 +689,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
               controller.signal);
             try {
               if(recall)assertRecallScope({cwd,agentDir},recall);
-        if(documents)assertDocumentScope({cwd,agentDir},documents);
+              if(documents)assertDocumentScope({cwd,agentDir},documents);
               if (recovery) assertRecoverySource(cwd, agentDir, recovery);
               if (refreshContext().digest !== context.digest) throw new Error('El contexto cambió antes de ejecutar.');
               if (controller.signal.aborted) throw new Error('La ejecución fue cancelada.');
