@@ -1,3 +1,4 @@
+import {observe,type WorkflowObserver} from '../telemetry/workflow-observation.ts';
 import { resolveCapability, resolveMemoryCapability, resolveRagCapability, type CapabilitySelection } from './capabilities.ts';
 import { readMcpServer, type McpServer } from './mcp-config.ts';
 import { requireConnectorEnabled } from './policy.ts';
@@ -9,6 +10,7 @@ import { safePreview } from '../verification-evidence.ts';
 type Location = { cwd: string; agentDir: string };
 type Ports = {
   interactive: boolean;
+  observeWorkflow?:WorkflowObserver;
   signal: AbortSignal;
   approve: (description: string) => Promise<boolean>;
   connectMemory?: (config: MemoryConfig, signal: AbortSignal) => Promise<MemoryProvider>;
@@ -40,7 +42,7 @@ async function probeMcp(server: McpServer, cwd: string, signal: AbortSignal, obs
 export async function probeCapability(location: Location, selection: CapabilitySelection, ports: Ports) {
   let resolution = resolveCapability(location, selection);
   const phases: ConnectorPhase[] = [];
-  const observe = (phase: ConnectorPhase) => { phases.push(phase); };
+  const observePhase = (phase: ConnectorPhase) => { phases.push(phase); observe(ports.observeWorkflow,{kind:'connector-phase',connector:selection.kind,phase}); };
   const report = (status: 'available' | 'unavailable' | 'denied' | 'cancelled' | 'not-eligible' | 'interactive-required',
     detail?: { planningComplete: boolean; structurallyValid: boolean; defaultSchema: boolean }) => ({
     resolution, status, outcome: status === 'available' ? 'available' : status === 'cancelled' || selection.requirement === 'required' ? 'blocked' : 'degraded',
@@ -68,7 +70,7 @@ export async function probeCapability(location: Location, selection: CapabilityS
       const connect = ports.connectMemory ?? (await import('../memory/ytk.ts')).connectYtk;
       let provider: MemoryProvider | undefined;
       await withConnectorLifecycle({
-        signal: ports.signal, observe,
+        signal: ports.signal, observe:observePhase,
         start: async () => { provider = await connect(config, ports.signal); },
         run: async () => { await provider!.check(); },
         close: async () => { if (provider) await provider.close(); else return 'uncertain' as const; },
@@ -81,7 +83,7 @@ export async function probeCapability(location: Location, selection: CapabilityS
       if(!current.config||JSON.stringify(current.config)!==JSON.stringify(config))return report('not-eligible');
       const {createRagDevProvider}=await import('../rag/dev-http.ts');
       await withConnectorLifecycle({
-        signal:ports.signal,observe,start:async()=>{},
+        signal:ports.signal,observe:observePhase,start:async()=>{},
         run:async()=>{await createRagDevProvider(config).list(ports.signal);},
         close:async()=>{},
       });
@@ -91,7 +93,7 @@ export async function probeCapability(location: Location, selection: CapabilityS
       resolution = resolveCapability(location, selection);
       if (resolution.outcome !== 'eligible') return report('not-eligible');
       if (JSON.stringify(readMcpServer(location.agentDir, selection.name!)) !== JSON.stringify(server)) return report('not-eligible');
-      await (ports.probeMcp ?? probeMcp)(server, location.cwd, ports.signal, observe);
+      await (ports.probeMcp ?? probeMcp)(server, location.cwd, ports.signal, observePhase);
     } else {
       // Reuse inspection's script/tree digest validation and exact approval; no new command runner.
       const inspect = ports.inspectSdd ?? (await import('../openspec-inspect.ts')).inspectOpenSpec;
@@ -100,14 +102,14 @@ export async function probeCapability(location: Location, selection: CapabilityS
         approve: async description => {
           if (!await approve(description)) return false;
           requireConnectorEnabled(location.agentDir, 'sdd');
-          observe('starting');
+          observePhase('starting');
           return true;
         },
       });
       checkConnectorCancellation(ports.signal);
       // SDD uses short-lived processes, not a reusable connection. Availability requires
       // the supported schema; validity/planning are separate facts about the change.
-      observe(detail.defaultSchema ? 'ready' : 'failed');
+      observePhase(detail.defaultSchema ? 'ready' : 'failed');
       return report(detail.defaultSchema ? 'available' : 'unavailable', {
         planningComplete: detail.planningComplete, structurallyValid: detail.structurallyValid, defaultSchema: detail.defaultSchema,
       });
@@ -115,7 +117,7 @@ export async function probeCapability(location: Location, selection: CapabilityS
     checkConnectorCancellation(ports.signal);
     return report('available');
   } catch {
-    if (selection.kind === 'sdd' && phases.includes('starting')) observe(ports.signal.aborted ? 'cancelled' : 'failed');
+    if (selection.kind === 'sdd' && phases.includes('starting')) observePhase(ports.signal.aborted ? 'cancelled' : 'failed');
     return report(ports.signal.aborted ? 'cancelled' : denied ? 'denied' : 'unavailable');
   }
 }
