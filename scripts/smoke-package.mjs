@@ -32,7 +32,7 @@ try {
   assert.equal(packed[0].name, manifest.name);
   assert.equal(packed[0].version, manifest.version);
   const files = new Set(packed[0].files.map(file => file.path));
-  for (const required of ['package.json', 'README.md', 'dist/cli.js', 'dist/direct-request.js', 'dist/request.js', 'dist/request-lifecycle.js', 'dist/reliability/failure.js', 'dist/reliability/deadline.js', 'dist/reliability/operation-budget.js', 'dist/reliability/retry.js', 'dist/reliability/usage.js', 'dist/reliability/workspace-lock.js', 'dist/reliability/reconciliation.js', 'dist/connectors/policy.js', 'dist/connectors/mcp-config.js', 'dist/connectors/registry.js', 'dist/connectors/capabilities.js', 'dist/connectors/lifecycle.js', 'dist/connectors/probe.js', 'dist/auto-request.js', 'dist/config.js', 'dist/openspec-inspect.js', 'dist/openspec-review.js', 'dist/openspec-plan.js', 'dist/assessment.js', 'dist/assessment-agent.js', 'dist/planner-agent.js', 'dist/plan.js', 'dist/tool-free-agent.js', 'dist/context-engine.js', 'dist/context-budget.js', 'dist/rag/config.js', 'dist/rag/provider.js', 'dist/rag/dev-http.js', 'dist/rag/context.js', 'dist/task-orchestrator.js', 'dist/executor-agent.js', 'dist/verification-evidence.js', 'dist/verification.js', 'dist/verifier-agent.js', 'dist/workflow-journal.js', 'dist/workflow-recovery.js', 'dist/memory/provider.js', 'dist/memory/config.js', 'dist/memory/ytk.js', 'dist/memory/commands.js', 'dist/memory/checkpoint.js', 'dist/memory/recall.js', 'dist/memory/capture.js', 'dist/memory/recall-quality.js', 'dist/context-evaluation.js', 'dist/memory/workflow-memory.js', 'docs/references.md']) {
+  for (const required of ['package.json', 'README.md', 'dist/cli.js', 'dist/direct-request.js', 'dist/request.js', 'dist/request-lifecycle.js', 'dist/telemetry/events.js', 'dist/reliability/failure.js', 'dist/reliability/deadline.js', 'dist/reliability/operation-budget.js', 'dist/reliability/retry.js', 'dist/reliability/usage.js', 'dist/reliability/workspace-lock.js', 'dist/reliability/reconciliation.js', 'dist/connectors/policy.js', 'dist/connectors/mcp-config.js', 'dist/connectors/registry.js', 'dist/connectors/capabilities.js', 'dist/connectors/lifecycle.js', 'dist/connectors/probe.js', 'dist/auto-request.js', 'dist/config.js', 'dist/openspec-inspect.js', 'dist/openspec-review.js', 'dist/openspec-plan.js', 'dist/assessment.js', 'dist/assessment-agent.js', 'dist/planner-agent.js', 'dist/plan.js', 'dist/tool-free-agent.js', 'dist/context-engine.js', 'dist/context-budget.js', 'dist/rag/config.js', 'dist/rag/provider.js', 'dist/rag/dev-http.js', 'dist/rag/context.js', 'dist/task-orchestrator.js', 'dist/executor-agent.js', 'dist/verification-evidence.js', 'dist/verification.js', 'dist/verifier-agent.js', 'dist/workflow-journal.js', 'dist/workflow-recovery.js', 'dist/memory/provider.js', 'dist/memory/config.js', 'dist/memory/ytk.js', 'dist/memory/commands.js', 'dist/memory/checkpoint.js', 'dist/memory/recall.js', 'dist/memory/capture.js', 'dist/memory/recall-quality.js', 'dist/context-evaluation.js', 'dist/memory/workflow-memory.js', 'docs/references.md']) {
     assert.ok(files.has(required), `Falta en el tarball: ${required}`);
   }
   for (const file of files) {
@@ -63,6 +63,16 @@ try {
   assert.equal(invoke(['--version']).stdout.trim(), manifest.version);
   const invalidDeadline = npm(['run','--silent','smoke','--','--analyze-only','hola'],workspace,1,{YOUR_GEAR_TIMEOUT_MS:'invalid'});
   assert.match(invalidDeadline.stderr, /YOUR_GEAR_TIMEOUT_MS/);
+  const observed = npm(['run','--silent','smoke','--','--analyze-only','PRIVATE_TELEMETRY_PROMPT'],workspace,1,{YOUR_GEAR_TIMEOUT_MS:'invalid',YOUR_GEAR_TELEMETRY:'1'});
+  const prefix='Your Gear telemetry: ';
+  const events=observed.stderr.split(/\r?\n/).filter(line=>line.startsWith(prefix)).map(line=>JSON.parse(line.slice(prefix.length)));
+  assert.deepEqual(events.map(e=>e.kind),['invocation-start','invocation-end']);
+  assert.equal(events[0].runId,events[1].runId);
+  assert.equal(events[1].failureCode,'invalid-configuration');
+  assert.equal(events[1].exitCode,1);
+  assert.doesNotMatch(JSON.stringify(events),/PRIVATE_TELEMETRY_PROMPT/);
+  const off=npm(['run','--silent','smoke','--','--analyze-only','hola'],workspace,1,{YOUR_GEAR_TIMEOUT_MS:'invalid',YOUR_GEAR_TELEMETRY:'0'});
+  assert.doesNotMatch(off.stderr,/Your Gear telemetry:/);
   assert.match(invalidDeadline.stderr, /"code":"invalid-configuration"/);
   const invalidBudget = npm(['run','--silent','smoke','--','--analyze-only','hola'],workspace,1,{YOUR_GEAR_MAX_MODEL_ATTEMPTS:'0'});
   assert.match(invalidBudget.stderr,/YOUR_GEAR_MAX_MODEL_ATTEMPTS/);
