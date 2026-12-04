@@ -32,7 +32,7 @@ try {
   assert.equal(packed[0].name, manifest.name);
   assert.equal(packed[0].version, manifest.version);
   const files = new Set(packed[0].files.map(file => file.path));
-  for (const required of ['package.json', 'README.md', 'dist/cli.js', 'dist/direct-request.js', 'dist/request.js', 'dist/request-lifecycle.js', 'dist/telemetry/events.js', 'dist/telemetry/model-identity.js', 'dist/telemetry/model-metrics.js', 'dist/telemetry/workflow-observation.js', 'dist/telemetry/workflow-metrics.js', 'dist/telemetry/trace.js', 'dist/telemetry/inspect-file.js', 'dist/telemetry/storage.js', 'dist/telemetry/export.js', 'dist/telemetry/commands.js', 'dist/reliability/failure.js', 'dist/reliability/deadline.js', 'dist/reliability/operation-budget.js', 'dist/reliability/retry.js', 'dist/reliability/usage.js', 'dist/reliability/workspace-lock.js', 'dist/reliability/reconciliation.js', 'dist/connectors/policy.js', 'dist/connectors/mcp-config.js', 'dist/connectors/registry.js', 'dist/connectors/capabilities.js', 'dist/connectors/lifecycle.js', 'dist/connectors/probe.js', 'dist/auto-request.js', 'dist/config.js', 'dist/openspec-inspect.js', 'dist/openspec-review.js', 'dist/openspec-plan.js', 'dist/assessment.js', 'dist/assessment-agent.js', 'dist/planner-agent.js', 'dist/plan.js', 'dist/tool-free-agent.js', 'dist/context-engine.js', 'dist/context-budget.js', 'dist/rag/config.js', 'dist/rag/provider.js', 'dist/rag/dev-http.js', 'dist/rag/context.js', 'dist/task-orchestrator.js', 'dist/executor-agent.js', 'dist/verification-evidence.js', 'dist/verification.js', 'dist/verifier-agent.js', 'dist/workflow-journal.js', 'dist/workflow-recovery.js', 'dist/memory/provider.js', 'dist/memory/config.js', 'dist/memory/ytk.js', 'dist/memory/commands.js', 'dist/memory/checkpoint.js', 'dist/memory/recall.js', 'dist/memory/capture.js', 'dist/memory/recall-quality.js', 'dist/context-evaluation.js', 'dist/memory/workflow-memory.js', 'docs/references.md']) {
+  for (const required of ['package.json', 'README.md', 'dist/cli.js', 'dist/direct-request.js', 'dist/request.js', 'dist/request-lifecycle.js', 'dist/telemetry/events.js', 'dist/telemetry/model-identity.js', 'dist/telemetry/model-metrics.js', 'dist/telemetry/workflow-observation.js', 'dist/telemetry/workflow-metrics.js', 'dist/telemetry/trace.js', 'dist/telemetry/inspect-file.js', 'dist/telemetry/storage.js', 'dist/telemetry/export.js', 'dist/telemetry/commands.js', 'dist/reliability/failure.js', 'dist/reliability/deadline.js', 'dist/reliability/operation-budget.js', 'dist/reliability/retry.js', 'dist/reliability/usage.js', 'dist/reliability/workspace-lock.js', 'dist/reliability/reconciliation.js', 'dist/connectors/policy.js', 'dist/connectors/mcp-config.js', 'dist/connectors/registry.js', 'dist/connectors/capabilities.js', 'dist/connectors/lifecycle.js', 'dist/connectors/probe.js', 'dist/auto-request.js', 'dist/config.js', 'dist/developer/preferences.js', 'dist/developer/doctor.js', 'dist/developer/commands.js', 'docs/milestones/milestone-9.md', 'dist/openspec-inspect.js', 'dist/openspec-review.js', 'dist/openspec-plan.js', 'dist/assessment.js', 'dist/assessment-agent.js', 'dist/planner-agent.js', 'dist/plan.js', 'dist/tool-free-agent.js', 'dist/context-engine.js', 'dist/context-budget.js', 'dist/rag/config.js', 'dist/rag/provider.js', 'dist/rag/dev-http.js', 'dist/rag/context.js', 'dist/task-orchestrator.js', 'dist/executor-agent.js', 'dist/verification-evidence.js', 'dist/verification.js', 'dist/verifier-agent.js', 'dist/workflow-journal.js', 'dist/workflow-recovery.js', 'dist/memory/provider.js', 'dist/memory/config.js', 'dist/memory/ytk.js', 'dist/memory/commands.js', 'dist/memory/checkpoint.js', 'dist/memory/recall.js', 'dist/memory/capture.js', 'dist/memory/recall-quality.js', 'dist/context-evaluation.js', 'dist/memory/workflow-memory.js', 'docs/references.md']) {
     assert.ok(files.has(required), `Falta en el tarball: ${required}`);
   }
   for (const file of files) {
@@ -133,6 +133,30 @@ try {
   const memoryStatus = npm(['run','--silent','smoke','--','memory','status'], workspace, 0, { HOME: home, USERPROFILE: home });
   assert.deepEqual(JSON.parse(memoryStatus.stdout), { status: 'disabled' });
   const isolated = { HOME: home, USERPROFILE: home };
+  // DX commands must remain available even with bad project settings and budgets.
+  const dx=(args,status=0,extra={})=>npm(['run','--silent','smoke','--',...args],workspace,status,{...isolated,YOUR_GEAR_AUTH_MODE:'pi-subscription',YOUR_GEAR_PROVIDER:'openai',YOUR_GEAR_TELEMETRY:'0',...extra});
+  assert.equal(JSON.parse(dx(['setup','--preview']).stdout).status,'preview');
+  assert.equal(existsSync(join(agent,'config.json')),false);
+  const brokenDoctor=JSON.parse(dx(['doctor','--json'],1,{YOUR_GEAR_TIMEOUT_MS:'invalid',YOUR_GEAR_TELEMETRY:'1',YOUR_GEAR_TELEMETRY_STORAGE:'1'}).stdout);
+  assert.equal(brokenDoctor.checks.find(c=>c.id==='settings').status,'error');
+  assert.equal(brokenDoctor.checks.find(c=>c.id==='limits').status,'error');
+  assert.equal(existsSync(join(agent,'telemetry')),false);
+  assert.match(dx(['setup'],1).stderr,/terminal interactiva/);
+  assert.match(dx(['config','model','default','fixture'],1).stderr,/terminal interactiva/);
+  assert.match(dx(['config','connector','rag','on'],1).stderr,/terminal interactiva/);
+  assert.equal(existsSync(join(agent,'config.json')),false);
+  assert.equal(existsSync(join(agent,'connectors.json')),false);
+  const projectConfig=join(workspace,'.your-gear','config.json');
+  const originalProjectConfig=readFileSync(projectConfig,'utf8');
+  try {
+    writeFileSync(projectConfig,JSON.stringify({model:'project-fixture'}));
+    const doctor=JSON.parse(dx(['doctor','--json']).stdout);
+    assert.equal(doctor.summary.errors,0);
+    const config=JSON.parse(dx(['config','show']).stdout);
+    assert.equal(config.settings.roles[0].model,'project-fixture');
+    assert.equal(config.settings.roles[0].modelSource,'project');
+    assert.match(dx(['doctor']).stdout,/Resumen:/);
+  } finally {writeFileSync(projectConfig,originalProjectConfig);}
   const telemetryHome=join(agent,'telemetry');
   const localTelemetry=(args,status=0,extra={})=>npm(['run','--silent','smoke','--',...args],workspace,status,{...isolated,...extra});
   assert.equal(JSON.parse(localTelemetry(['telemetry','list']).stdout).files.length,0);
