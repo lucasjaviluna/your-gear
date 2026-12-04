@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
+import type { DocumentSnapshot } from '../src/rag/context.ts';
 import type { RecallSnapshot } from '../src/memory/recall.ts';
 import { collectContext } from '../src/context-engine.ts';
 import { generatePlan, reviewPlan } from '../src/plan.ts';
@@ -108,4 +109,25 @@ test('recall-bound approved plan executes with matching digest but historical me
     return report;
   }})).status,'awaiting-verification');
   assert.equal((await executeApprovedTask({...full,recall:{...recall,digest:'0'.repeat(64)}},{refreshContext,ask:fail,execute:fail})).status,'blocked');
+});
+
+test('documentary plan binds exact approved chunks without forwarding the block to executor',async t=>{
+  const {input,refreshContext}=await fixture(t);
+  const guid=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+  const entries=[{chunkId:guid(1),documentId:guid(2),versionId:guid(3),sectionId:guid(4),title:'Synthetic note',content:'PRIVATE_DOCUMENT_BLOCK',sourceUri:'synthetic://note',sourceLocator:null}];
+  const encoded=JSON.stringify(entries);
+  const documents:DocumentSnapshot={entries,bytes:Buffer.byteLength(encoded),digest:createHash('sha256').update(encoded).digest('hex'),registrationDigest:'b'.repeat(64)};
+  const plan=await generatePlan(input.request,input.assessment,async message=>{
+    assert.deepEqual(JSON.parse(message).documentContext,entries);
+    assert.equal(Object.hasOwn(JSON.parse(message),'memoryRecall'),false);
+    return JSON.stringify({objective:'Cambio',scope:'README',steps:['Editar'],acceptanceCriteria:['Texto actualizado'],evidenceRequirements:[{files:['README.md'],tests:['a.test.cjs']}],risks:[],assumptions:[],unknowns:[]});
+  },undefined,input.context,['a.test.cjs'],undefined,documents);
+  const planDecision=await reviewPlan(plan,async()=> 's');
+  const fail=async()=>assert.fail('must not execute or ask');
+  assert.equal((await executeApprovedTask({...input,plan,planDecision},{refreshContext,ask:fail,execute:fail})).status,'blocked');
+  const full={...input,plan,planDecision,documents};
+  assert.equal((await executeApprovedTask(full,{refreshContext,ask:async()=> 's',execute:async message=>{
+    assert.doesNotMatch(message,/PRIVATE_DOCUMENT_BLOCK|documentContext/);return report;
+  }})).status,'awaiting-verification');
+  assert.equal((await executeApprovedTask({...full,documents:{...documents,digest:'0'.repeat(64)}},{refreshContext,ask:fail,execute:fail})).status,'blocked');
 });
