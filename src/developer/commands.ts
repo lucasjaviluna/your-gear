@@ -57,10 +57,9 @@ function editModel(settings:FileSettings,role:ModelRole,model:string):FileSettin
 }
 async function config(args:readonly string[],ports:Ports):Promise<Result>{
   if(args.length===1&&args[0]==='show'){
-    const settings=readDeveloperSettings(ports);
-    // Show connector diagnostics even without credential access.
+    // One snapshot for effective settings and diagnostics; malformed config remains diagnosable.
     const report=await diagnose(ports,ports.signal);
-    return {output:{...settings,connectors:report.connectors,checks:report.checks},exitCode:report.summary.errors?1:0};
+    return {output:{settings:report.settings??null,connectors:report.connectors??null,checks:report.checks},exitCode:report.summary.errors?1:0};
   }
   if(args[0]==='model'||args[0]==='provider'){
     const before=readConfigSnapshot(ports.agentDir,'config.json'),settings=settingsFrom(before);
