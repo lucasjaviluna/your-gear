@@ -6,11 +6,11 @@ import type { MemoryEntry, MemoryProvider } from './provider.ts';
 import { memoryScope } from './checkpoint.ts';
 import { currentMemoryDates, rankRecall, RECALL_QUALITY_VERSION, type RecallQuality } from './recall-quality.ts';
 import { GearFailure } from '../reliability/failure.ts';
+import { MAX_RECALL_CONTEXT_BYTES } from '../context-budget.ts';
 
 const MAX_QUERY=500;
 const MAX_ENTRIES=3;
 const MAX_CANDIDATES=8;
-import { MAX_RECALL_CONTEXT_BYTES } from '../context-budget.ts';
 const MAX_BYTES=MAX_RECALL_CONTEXT_BYTES;
 const MAX_ENTRY_BYTES=2400;
 const TYPES=['decision','discovery','pattern','preference'] as const;
@@ -127,15 +127,15 @@ export async function recallForPlanning(query:string,options:Options):Promise<Re
     }
     const {ranked,conflicts,duplicates}=rankRecall(query,rows);
     const entries:RecallEntry[]=[];
-    let budgetOmitted=0,zeroOverlap=0,dated=0;
+    let budgetOmitted=0,zeroOverlap=0,dated=0,irrelevantOmitted=0;
     for(const {row,overlap} of ranked){
-      if(options.bootstrap&&overlap===0){zeroOverlap++;continue;}
+      if(options.bootstrap&&overlap===0){irrelevantOmitted++;continue;}
       if(entries.length>=MAX_ENTRIES||Buffer.byteLength(JSON.stringify([...entries,row]))>maxBytes){budgetOmitted++;continue;}
       entries.push(row);
       if(overlap===0)zeroOverlap++;
       if(row.reviewAt!==undefined||row.expiresAt!==undefined)dated++;
     }
-    const quality={version:RECALL_QUALITY_VERSION,candidates:candidates.length,eligible:rows.length,rejected,duplicates:duplicates+duplicateIds,conflicts,selected:entries.length,budgetOmitted,zeroOverlap,dated};
+    const quality={version:RECALL_QUALITY_VERSION,candidates:candidates.length,eligible:rows.length,rejected,duplicates:duplicates+duplicateIds,conflicts,selected:entries.length,budgetOmitted,zeroOverlap,dated,...(options.bootstrap?{mode:'bootstrap' as const,irrelevantOmitted}:{})};
     try{options.onQuality?.(Object.freeze(quality));}catch{/* diagnostic only */}
     if(!entries.length)return {status:'empty'};
     const encoded=JSON.stringify(entries);
