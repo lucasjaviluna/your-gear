@@ -2,10 +2,10 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpat
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { decideTool } from './policy.ts';
+import { DEFAULT_CONTEXT_POLICY, localBudget, type ContextPolicy } from './context-budget.ts';
 
 const MAX_FILES = 8;
 const MAX_FILE_BYTES = 8000;
-const MAX_CONTEXT_BYTES = 24000;
 const DEFAULT_FILES = ['AGENTS.md', 'README.md', 'package.json', 'tsconfig.json', 'pyproject.toml', 'go.mod', 'Cargo.toml'];
 const TEXT_EXTENSIONS = new Set(['.md', '.txt', '.json', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.css', '.scss', '.html', '.cs', '.csproj', '.sln', '.py', '.go', '.rs', '.java', '.kt', '.toml', '.yaml', '.yml', '.sql', '.mod']);
 const SKIP = new Set(['node_modules', 'dist', 'build', 'coverage', 'vendor', 'bin', 'obj', 'secrets', 'credentials']);
@@ -60,28 +60,40 @@ function snapshot(entries: ContextEntry[]): ContextSnapshot {
 }
 
 /** Explicit selections take priority; optional root metadata only, no recursive discovery. */
-export function collectContext(cwd: string, selected: readonly string[] = [], signal?: AbortSignal): ContextSnapshot {
+export function collectContext(cwd: string, selected: readonly string[] = [], signal?: AbortSignal, policy:ContextPolicy=DEFAULT_CONTEXT_POLICY): ContextSnapshot {
+  return collectContextSelection(cwd,selected,signal,policy).snapshot;
+}
+
+export function collectContextSelection(cwd:string,selected:readonly string[]=[],signal?:AbortSignal,policy:ContextPolicy=DEFAULT_CONTEXT_POLICY){
+  const maxBytes=localBudget(policy);
+  const sources:{path:string;source:'explicit'|'root-default'}[]=[];
+  let omittedDefaults=0;
   if (selected.length > MAX_FILES) throw new Error('Se admiten hasta 8 archivos de contexto.');
   const root = realpathSync(cwd);
   const entries: ContextEntry[] = [];
   const seen = new Set<string>();
-  const paths = [...selected.map(path => ({ path, required: true })), ...DEFAULT_FILES.map(path => ({ path, required: false }))];
+  const paths = [...selected.map(path => ({ path, required: true })), ...(policy.includeDefaults?DEFAULT_FILES.map(path => ({ path, required: false })):[])];
   for (const { path, required } of paths) {
     if (signal?.aborted) throw new Error('La ejecución fue cancelada.');
-    if (entries.length >= MAX_FILES) break;
+    if (entries.length >= MAX_FILES) {
+      if(required)throw new Error('Se admiten hasta 8 archivos de contexto.');
+      omittedDefaults++;continue;
+    }
     try {
       const entry = readEntry(root, path);
       const key = process.platform === 'win32' ? entry.path.toLowerCase() : entry.path;
       if (seen.has(key)) continue;
-      if (snapshot([...entries, entry]).bytes > MAX_CONTEXT_BYTES) throw new Error('Presupuesto de contexto excedido.');
+      if (snapshot([...entries, entry]).bytes > maxBytes) throw new Error('Presupuesto de contexto excedido.');
       entries.push(entry);
+      sources.push({path:entry.path,source:required?'explicit':'root-default'});
       seen.add(key);
     } catch {
       if (required) throw new Error('No se pudo incluir un archivo de contexto explícito: ' + JSON.stringify(path));
       // Optional default file may be missing, blocked, oversized or exceed the budget.
+      omittedDefaults++;
     }
   }
-  return snapshot(entries);
+  return {snapshot:snapshot(entries),sources,omittedDefaults};
 }
 
 /** Preview the exact payload before sending it to the model; escape terminal controls. */
