@@ -17,7 +17,8 @@ import { prepareRecovery, assertRecoverySource, recoveryRequest } from './workfl
 import type { WorkflowMemory } from './memory/workflow-memory.ts';
 import { parseRecallArgs, recallForPlanning, assertRecallScope, type RecallSnapshot } from './memory/recall.ts';
 import { parseRagArgs,documentsForPlanning,assertDocumentScope,type DocumentSnapshot } from './rag/context.ts';
-import { selectModel } from './model-selection.ts';
+import { selectModel,availableSubscriptionModels } from './model-selection.ts';
+import {developerCommand,runDeveloperCommand} from './developer/commands.ts';
 import { describeFailure, failureExitCode, formatFailure, GearFailure } from './reliability/failure.ts';
 import type { ReasoningOperation } from './reliability/retry.ts';
 import { createOperationBudget, readOperationLimits, type OperationBudget } from './reliability/operation-budget.ts';
@@ -72,6 +73,26 @@ async function main(controller: AbortController, state: CliState, args: readonly
   if (args.length === 1 && args[0] === '--version') {
     const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
     stdout.write(manifest.version + '\n');
+    return;
+  }
+  if(developerCommand(args)){
+    const result=await runDeveloperCommand(args,{
+      cwd:process.cwd(),agentDir:join(homedir(),'.your-gear'),env:process.env,
+      signal:controller.signal,interactive:Boolean(stdin.isTTY&&stdout.isTTY&&stderr.isTTY),
+      approve:description=>requestApproval(description,controller.signal,()=>controller.abort()),
+      ask:async description=>{
+        const rl=createInterface({input:stdin,output:stderr});
+        const interrupt=()=>{controller.abort();rl.close();};
+        rl.on('SIGINT',interrupt);
+        let close=()=>{};
+        const ended=new Promise<never>((_,reject)=>{close=()=>reject(new Error('Setup interrumpido.'));rl.once('close',close);});
+        try{return await Promise.race([rl.question(description,{signal:controller.signal}),ended]);}
+        finally{rl.off('SIGINT',interrupt);rl.off('close',close);rl.close();}
+      },
+      catalog:async()=>{const {ModelRuntime}=await import('@earendil-works/pi-coding-agent');return ModelRuntime.create();},
+    });
+    stdout.write((result.text?String(result.output):JSON.stringify(result.output,null,2))+'\n');
+    process.exitCode=result.exitCode;
     return;
   }
   if(args[0]==='telemetry'){
@@ -510,8 +531,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
     if (!modelRuntime.isUsingSubscription('openai')) {
       throw new Error('Primero iniciá sesión en Pi con /login → OpenAI → Sign in with ChatGPT.');
     }
-    const codexIds = new Set(modelRuntime.getModels('openai-codex').map(({ id }) => id));
-    const models = (await modelRuntime.getAvailable('openai')).filter(({ id }) => codexIds.has(id));
+    const models=await availableSubscriptionModels(modelRuntime);
     if (!models.length) throw new Error('No hay modelos compatibles con Codex disponibles en Pi; actualizá Pi o revisá la sesión de ChatGPT.');
     stdout.write(models.map(({ id }) => id).join('\n') + '\n');
     return;
@@ -811,7 +831,7 @@ let failureReported = false;
 let telemetryFailure:FailureCode|undefined;
 async function runCli() {
   const args=process.argv.slice(2);
-  if(args[0]!=='telemetry'){
+  if(args[0]!=='telemetry'&&!developerCommand(args)){
     if(process.env.YOUR_GEAR_TELEMETRY==='1'&&process.env.YOUR_GEAR_TELEMETRY_STORAGE==='1'&&!(args.length===1&&['--help','-h','--version'].includes(args[0]))){
       const warn=()=>{try{stderr.write('Your Gear: almacenamiento de telemetría no disponible; continúa sin guardar más eventos.\n');}catch{/* observation only */}};
       try{
@@ -822,7 +842,7 @@ async function runCli() {
     workflowState.telemetry=optInTelemetry(process.env,args,text=>{stderr.write(text);},event=>workflowState.telemetryStorage?.append(event));
   }
   // Preserve standalone informational flags, independent of execution configuration.
-  if (args[0]!=='telemetry' && !(args.length === 1 && ['--help','-h','--version'].includes(args[0]))) {
+  if (args[0]!=='telemetry' && !developerCommand(args) && !(args.length === 1 && ['--help','-h','--version'].includes(args[0]))) {
     const timeout=readDeadlineMs(process.env.YOUR_GEAR_TIMEOUT_MS);
     workflowState.budget=createOperationBudget(controller,readOperationLimits(process.env),text=>{stderr.write(text);},event=>workflowState.telemetry?.operation(event));
     stopDeadline=startDeadline(controller,timeout);
