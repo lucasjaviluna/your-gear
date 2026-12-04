@@ -112,13 +112,18 @@ export function hasVerificationContract(plan: Plan, context: ContextSnapshot): b
   } catch { return false; }
 }
 
+/** Exact planner payload shared with execution binding; historical memory is not execution authority. */
+export function planningInput(request:string,assessment:Assessment,context?:ContextSnapshot,verificationTests?:readonly string[],recall?:RecallSnapshot):string{
+  if(recall)assertRecallSnapshot(recall);
+  return JSON.stringify({ request, assessment, selectedRoute: 'task', ...(recall ? {memoryRecall:recall.entries} : {}), ...(context ? { context: context.entries } : {}), ...(verificationTests !== undefined ? {verificationTests} : {}) });
+}
+
 export async function generatePlan(request: string, assessment: Assessment,
   complete: (message: string) => Promise<string>, signal?: AbortSignal, context?: ContextSnapshot, verificationTests?: readonly string[], recall?: RecallSnapshot): Promise<Plan> {
   if (assessment.recommendedRoute === 'clarify') throw new Error('La solicitud necesita aclaración.');
   if (!request.trim() || request.length > 20000) throw new Error('Solicitud de planificación inválida.');
   if (signal?.aborted) throw new Error('La ejecución fue cancelada.');
-  if(recall)assertRecallSnapshot(recall);
-  const message = JSON.stringify({ request, assessment, selectedRoute: 'task', ...(recall ? {memoryRecall:recall.entries} : {}), ...(context ? { context: context.entries } : {}), ...(verificationTests !== undefined ? {verificationTests} : {}) });
+  const message=planningInput(request,assessment,context,verificationTests,recall);
   const inputDigest = createHash('sha256').update(message).digest('hex');
   const output = await complete(message);
   if (signal?.aborted) throw new Error('La ejecución fue cancelada.');

@@ -164,3 +164,38 @@ test('date metadata on exact read remains in approved payload and expiry is rech
   const encoded=JSON.stringify(entries);
   assert.throws(()=>assertRecallSnapshot({...r.snapshot,entries,bytes:Buffer.byteLength(encoded),digest:createHash('sha256').update(encoded).digest('hex')}),/Entrada de recall inválida/);
 });
+
+test('bootstrap lists scoped candidates and ranks locally without sending task text to memory',async t=>{
+  const f=fixture(t),p=fake([row('a','HTTP retry policy'),row('b','unrelated cache'),row('c','HTTP historical','summary','your-gear:workflow:id:plan')]);
+  p.provider.list=async()=>{p.calls.push('list');return [row('a','HTTP retry policy'),row('b','unrelated cache'),row('c','HTTP historical','summary','your-gear:workflow:id:plan')];};
+  p.provider.search=async()=>assert.fail('bootstrap must not send task to provider');
+  assert.deepEqual(parseRecallArgs(['--bootstrap','--context','a.ts']),{bootstrap:true,rest:['--context','a.ts']});
+  let gates=0;
+  const r=await recallForPlanning('HTTP retry PRIVATE_TASK',{...f,...p,bootstrap:true,maxBytes:200,ask:async preview=>{
+    gates++;assert.doesNotMatch(preview,/PRIVATE_TASK/);
+    if(gates===1)assert.match(preview,/bootstrap-list/);
+    else assert.doesNotMatch(preview,/unrelated cache|historical/);
+    return 's';
+  }});
+  assert.equal(gates,2);
+  if(r.status!=='approved')assert.fail('not approved');
+  assert.deepEqual(r.snapshot.entries.map(e=>e.id),['a']);
+  assert.ok(r.snapshot.bytes<=200);
+  assert.deepEqual(p.calls,['connect','list','get:a','get:b','close']);
+});
+test('bootstrap with no matching evidence degrades without disclosure; exhausted budget never starts',async t=>{
+  const f=fixture(t),p=fake([row('a','unrelated')]);
+  p.provider.list=async()=>[row('a','unrelated')];
+  let gates=0;
+  assert.deepEqual(await recallForPlanning('HTTP retry',{...f,...p,bootstrap:true,ask:async()=>{gates++;return 's';}}),{status:'empty'});
+  assert.equal(gates,1);
+  const q=fake([]);
+  assert.deepEqual(await recallForPlanning('HTTP retry',{...f,...q,bootstrap:true,maxBytes:0,ask:async()=>assert.fail('no gate')}),{status:'empty'});
+  assert.deepEqual(q.calls,[]);
+});
+test('small remaining budget never truncates memory or sends unapproved data',async t=>{
+  const f=fixture(t),p=fake([row('a','x'.repeat(1000))]);let gates=0;
+  assert.deepEqual(await recallForPlanning('query',{...f,...p,maxBytes:100,ask:async()=>{gates++;return 's';}}),{status:'empty'});
+  assert.equal(gates,1);
+  assert.equal(p.calls.at(-1),'close');
+});

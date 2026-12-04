@@ -8,7 +8,8 @@ import { requestApproval } from './approval.ts';
 import { readConfiguration, readSettings, USAGE } from './config.ts';
 import { analysisPrompt } from './assessment.ts';
 import type { AutoHandoff } from './auto-request.ts';
-import { approveContext, collectContext, parsePlanningArgs } from './context-engine.ts';
+import { approveContext, collectContext, collectContextSelection, parsePlanningArgs } from './context-engine.ts';
+import { DEFAULT_CONTEXT_POLICY, parseContextPolicyArgs, recallBudget } from './context-budget.ts';
 import { parseTaskArgs, runSelectedTest, type TestEvidence } from './verification-evidence.ts';
 import { type VerificationResult } from './verification.ts';
 import { createWorkflowJournal, inspectWorkflow, listWorkflows, type WorkflowJournal } from './workflow-journal.ts';
@@ -286,6 +287,19 @@ async function main(controller: AbortController, state: CliState, args: readonly
     stdout.write(safePreview(result) + '\n');
     return;
   }
+  if(args[0]==='memory'&&args[1]==='capture'){
+    const {parseCapture,captureMemory}=await import('./memory/capture.ts');
+    const input=parseCapture(args.slice(2));
+    if(!stdin.isTTY||!stdout.isTTY||!stderr.isTTY)throw new Error('La captura requiere terminal interactiva.');
+    ensureWorkspace(state,controller.signal);
+    const result=await captureMemory(input,{cwd:process.cwd(),agentDir:join(homedir(),'.your-gear'),signal:controller.signal,interactive:true,
+      approve:description=>requestApproval(description,controller.signal,()=>controller.abort()),
+      onUncertain:()=>{state.journalUncertain=true;},
+    });
+    stdout.write(JSON.stringify(result)+'\n');
+    if(result.status!=='stored')process.exitCode=1;
+    return;
+  }
   if (args[0] === 'memory') {
     const { parseMemoryCommand, runMemoryCommand } = await import('./memory/commands.ts');
     const { connectYtk } = await import('./memory/ytk.ts');
@@ -344,7 +358,10 @@ async function main(controller: AbortController, state: CliState, args: readonly
     throw new Error('La revisión de ruta requiere una terminal interactiva.');
   }
   if (recovering && args.length > 1 && (!args[1] || args[1].startsWith('-'))) throw new Error('Uso: your-gear --recover ID --context archivo --verify-test archivo "trabajo pendiente"');
-  const recallOptions = !recovering && (args[0]==='--plan'||args[0]==='--run-task') ? parseRecallArgs(args.slice(taskStart)) : {rest:args.slice(taskStart),query:undefined};
+  const supportsContextOptions=!recovering&&(args[0]==='--plan'||args[0]==='--run-task');
+  const policyOptions=supportsContextOptions?parseContextPolicyArgs(args.slice(taskStart)):{policy:DEFAULT_CONTEXT_POLICY,rest:args.slice(taskStart),explicit:false};
+  const contextPolicy=policyOptions.policy;
+  const recallOptions:ReturnType<typeof parseRecallArgs>=supportsContextOptions?parseRecallArgs(policyOptions.rest):{rest:policyOptions.rest};
   const taskArgs = executing ? parseTaskArgs(recallOptions.rest) : undefined;
   const planningArgs = taskArgs ?? (planning ? parsePlanningArgs(recallOptions.rest) : undefined);
   const assisted = recovering && taskArgs?.promptArgs.length === 0;
@@ -547,8 +564,12 @@ async function main(controller: AbortController, state: CliState, args: readonly
         throw new Error('Para ejecutar task, seleccioná de una a tres pruebas Node existentes y distintas mediante --verify-test.');
       }
       const contextFiles = [...new Set([...(planningArgs?.files ?? []),...(verificationTests ?? [])])];
-      const context = collectContext(cwd, contextFiles, controller.signal);
-      const contextSummary = { paths: context.entries.map(entry => entry.path), bytes: context.bytes, digest: context.digest };
+      const selection=collectContextSelection(cwd,contextFiles,controller.signal,contextPolicy);
+      const context=selection.snapshot;
+      const remainingRecallBytes=recallBudget(contextPolicy,context.bytes);
+      const contextSummary = { paths: context.entries.map(entry => entry.path), bytes: context.bytes, digest: context.digest, sources:selection.sources,
+        budget:{totalBytes:contextPolicy.totalBytes,remainingRecallBytes,includeDefaults:contextPolicy.includeDefaults},omittedDefaults:selection.omittedDefaults };
+      stderr.write('Your Gear context selection: '+JSON.stringify({files:context.entries.length,explicit:selection.sources.filter(s=>s.source==='explicit').length,omittedDefaults:selection.omittedDefaults,localBytes:context.bytes,totalBytes:contextPolicy.totalBytes,remainingRecallBytes})+'\n');
       const contextApproved = await approveContext(context, ask, controller.signal);
       journal?.record({ kind: 'context', digest: context.digest, files: context.entries.length, approved: contextApproved });
       if (!contextApproved) {
@@ -560,8 +581,10 @@ async function main(controller: AbortController, state: CliState, args: readonly
       }
       let recall:RecallSnapshot|undefined;
       let recallStatus:import('./context-evaluation.ts').PlanningEvaluation['recallStatus']='baseline';
-      if(recallOptions.query){
-        const recalled=await recallForPlanning(recallOptions.query,{
+      const usesRecall=!!(recallOptions.query||recallOptions.bootstrap);
+      if(usesRecall){
+        const recalled=await recallForPlanning(recallOptions.query??classificationRequest,{
+          bootstrap:recallOptions.bootstrap,maxBytes:remainingRecallBytes,
           ...memoryOptions,
           onQuality:quality=>{stderr.write('Your Gear memory quality: '+JSON.stringify(quality)+'\n');},
           onCleanupUncertain:()=>{state.journalUncertain=true;state.lifecycle?.markCleanupFailure();},
@@ -576,7 +599,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
           journal?.record({kind:'memory-recall',status:recalled.status});
           stderr.write('Your Gear memory recall: '+JSON.stringify({status:recalled.status})+'; continúa sin memoria histórica.\n');
         }
-        if(collectContext(cwd,contextFiles,controller.signal).digest!==context.digest)throw new Error('El contexto local cambió durante recall; repetí la revisión.');
+        if(collectContext(cwd,contextFiles,controller.signal,contextPolicy).digest!==context.digest)throw new Error('El contexto local cambió durante recall; repetí la revisión.');
       }
       journal?.transition('planning'); state.lifecycle?.enter('planning');
       const plannerModel = await selectModel(plannerConfig, modelRuntime);
@@ -589,7 +612,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         const session=await createPlannerSession({ cwd, agentDir, modelRuntime, model: plannerModel });
         try{
           if(recall)assertRecallScope({cwd,agentDir},recall);
-          if(recallOptions.query&&collectContext(cwd,contextFiles,controller.signal).digest!==context.digest)throw new Error('El contexto local cambió antes del planner; repetí la revisión.');
+          if((usesRecall||policyOptions.explicit)&&collectContext(cwd,contextFiles,controller.signal,contextPolicy).digest!==context.digest)throw new Error('El contexto local cambió antes del planner; repetí la revisión.');
         }catch(error){session.dispose();throw error;}
         return planWithSession(session,classificationRequest,assessment,controller.signal,context,verificationTests,state.budget,recall);
       });
@@ -599,7 +622,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         const afterPlanning=state.budget.summary();
         const evaluation=planningEvaluation({
           request:classificationRequest,contextDigest:context.digest,assessment,
-          environment:{classifier:[model.provider,model.id,config.authMode],planner:[plannerModel.provider,plannerModel.id,plannerConfig.authMode],system:PLANNER_SYSTEM_PROMPT,
+          environment:{classifier:[model.provider,model.id,config.authMode],planner:[plannerModel.provider,plannerModel.id,plannerConfig.authMode],system:PLANNER_SYSTEM_PROMPT,contextPolicy,
             limits:[process.env.YOUR_GEAR_TIMEOUT_MS??null,afterPlanning.timeoutMs,afterPlanning.maxAttempts,afterPlanning.maxRetries,afterPlanning.retryBaseMs,afterPlanning.retryCapMs,afterPlanning.maxReportedTokens]},
           verificationTests,inputDigest:plan.inputDigest,planDigest:plan.digest,recallStatus,localBytes:context.bytes,
           recallBytes:recall?.bytes??0,criteria:plan.acceptanceCriteria.length,unknowns:plan.unknowns.length,
@@ -619,13 +642,15 @@ async function main(controller: AbortController, state: CliState, args: readonly
       if (executing && executorConfig) {
         const { executeApprovedTask } = await import('./task-orchestrator.ts');
         const { createExecutorSession, executeWithSession } = await import('./executor-agent.ts');
-        const refreshContext = () => collectContext(cwd, contextFiles, controller.signal);
+        const refreshContext = () => collectContext(cwd, contextFiles, controller.signal,contextPolicy);
         if (recovery) assertRecoverySource(cwd, agentDir, recovery);
         journal?.transition('execution-review'); state.lifecycle?.enter('execution-review');
         journal?.record({kind:'effect-baseline',files:effectBaseline(context)});
-        const execution = await executeApprovedTask({ request: classificationRequest, assessment, decision, context, plan, planDecision }, {
+        if(recall)assertRecallScope({cwd,agentDir},recall);
+        const execution = await executeApprovedTask({ request: classificationRequest, assessment, decision, context, recall, plan, planDecision }, {
           signal: controller.signal, refreshContext, ask,
           execute: async message => {
+            if(recall)assertRecallScope({cwd,agentDir},recall);
             if (recovery) assertRecoverySource(cwd, agentDir, recovery);
             journal?.transition('executing'); state.lifecycle?.enter('executing');
             const executorModel = await selectModel(executorConfig, modelRuntime);
@@ -639,6 +664,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
               },
               controller.signal);
             try {
+              if(recall)assertRecallScope({cwd,agentDir},recall);
               if (recovery) assertRecoverySource(cwd, agentDir, recovery);
               if (refreshContext().digest !== context.digest) throw new Error('El contexto cambió antes de ejecutar.');
               if (controller.signal.aborted) throw new Error('La ejecución fue cancelada.');

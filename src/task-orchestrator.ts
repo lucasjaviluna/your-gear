@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Assessment } from './assessment.ts';
 import type { ContextSnapshot } from './context-engine.ts';
-import { hasVerificationContract, isPlanApproved, type Plan, type PlanDecision } from './plan.ts';
+import type { RecallSnapshot } from './memory/recall.ts';
+import { planningInput, hasVerificationContract, isPlanApproved, type Plan, type PlanDecision } from './plan.ts';
 import type { RouteDecision } from './route-review.ts';
 
 export type ExecutionInput = {
@@ -9,6 +10,7 @@ export type ExecutionInput = {
   assessment: Assessment;
   decision: RouteDecision;
   context: ContextSnapshot;
+  recall?: RecallSnapshot;
   plan: Plan;
   planDecision: PlanDecision;
 };
@@ -18,9 +20,7 @@ export type ExecutionOutcome =
   | { status: 'awaiting-verification'; report: ExecutionReport };
 
 export function executionInputDigest(input: ExecutionInput): string {
-  return createHash('sha256').update(JSON.stringify({
-    request: input.request, assessment: input.assessment, selectedRoute: 'task', context: input.context.entries, ...(input.plan.verificationTests !== undefined ? {verificationTests:input.plan.verificationTests} : {}),
-  })).digest('hex');
+  return createHash('sha256').update(planningInput(input.request,input.assessment,input.context,input.plan.verificationTests,input.recall)).digest('hex');
 }
 
 /** Only in-process decisions from this run are supplied by the CLI. Never import approvals. */
@@ -34,9 +34,9 @@ export async function executeApprovedTask(input: ExecutionInput, options: {
     if (options.signal?.aborted) throw new Error('La ejecución fue cancelada.');
   };
   checkCancelled();
-  const valid = () => input.assessment.recommendedRoute === 'task' &&
+  const valid = () => {try{return input.assessment.recommendedRoute === 'task' &&
     input.decision.status === 'selected' && input.decision.route === 'task' &&
-    hasVerificationContract(input.plan,input.context) && isPlanApproved(input.plan, input.planDecision) && input.plan.inputDigest === executionInputDigest(input);
+    hasVerificationContract(input.plan,input.context) && isPlanApproved(input.plan, input.planDecision) && input.plan.inputDigest === executionInputDigest(input);}catch{return false;}};
   if (!valid()) return { status: 'blocked', reason: 'La ruta task, el plan vigente y su contrato de verificación deben estar aprobados.' };
   const approvedDigest = input.plan.digest;
   const contextDigest = input.context.digest;

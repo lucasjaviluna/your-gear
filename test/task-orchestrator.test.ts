@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
+import type { RecallSnapshot } from '../src/memory/recall.ts';
 import { collectContext } from '../src/context-engine.ts';
 import { generatePlan, reviewPlan } from '../src/plan.ts';
 import { executeApprovedTask, type ExecutionInput } from '../src/task-orchestrator.ts';
@@ -86,4 +88,24 @@ test('selección de pruebas y contrato son obligatorios y no admiten mutación',
     input.plan.evidenceRequirements![0].files=[];
     return 's';
   },execute:fail})).status,'blocked');
+});
+
+test('recall-bound approved plan executes with matching digest but historical memory never reaches executor payload',async t=>{
+  const {input,refreshContext}=await fixture(t);
+  const entries=[{id:'entry',type:'decision' as const,title:'Technical note',content:'PRIVATE_HISTORICAL_MEMORY'}];
+  const encoded=JSON.stringify(entries);
+  const recall:RecallSnapshot={entries,bytes:Buffer.byteLength(encoded),digest:createHash('sha256').update(encoded).digest('hex'),scopeDigest:'a'.repeat(64),registrationDigest:'b'.repeat(64)};
+  const plan=await generatePlan(input.request,input.assessment,async message=>{
+    assert.deepEqual(JSON.parse(message).memoryRecall,entries);
+    return JSON.stringify({objective:'Cambio',scope:'README',steps:['Editar'],acceptanceCriteria:['Texto actualizado'],evidenceRequirements:[{files:['README.md'],tests:['a.test.cjs']}],risks:[],assumptions:[],unknowns:[]});
+  },undefined,input.context,['a.test.cjs'],recall);
+  const planDecision=await reviewPlan(plan,async()=> 's');
+  const fail=async()=>assert.fail('must not execute or ask');
+  assert.equal((await executeApprovedTask({...input,plan,planDecision},{refreshContext,ask:fail,execute:fail})).status,'blocked');
+  const full={...input,plan,planDecision,recall};
+  assert.equal((await executeApprovedTask(full,{refreshContext,ask:async()=> 's',execute:async message=>{
+    assert.doesNotMatch(message,/PRIVATE_HISTORICAL_MEMORY|memoryRecall/);
+    return report;
+  }})).status,'awaiting-verification');
+  assert.equal((await executeApprovedTask({...full,recall:{...recall,digest:'0'.repeat(64)}},{refreshContext,ask:fail,execute:fail})).status,'blocked');
 });
