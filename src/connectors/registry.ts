@@ -1,3 +1,4 @@
+import { readRagDevConfig } from '../rag/config.ts';
 import { readMemoryConfig } from '../memory/config.ts';
 import { parseMcpServer, readMcpRegistry } from './mcp-config.ts';
 import { connectorEnabled, connectorIdentifier, readConnectorPolicy } from './policy.ts';
@@ -31,11 +32,17 @@ export function listConnectors(cwd: string, agentDir: string) {
       }
     } catch { mcp = 'invalid'; }
   }
+  let rag:Status='disabled';
+  if(connectorEnabled(policy,'rag')){
+    try{rag=readRagDevConfig(cwd,agentDir)?'configured':'not-configured';}
+    catch{rag='invalid';}
+  }
   const sdd: Status = connectorEnabled(policy,'sdd') ? 'selection-required' : 'disabled';
   return {
     source: 'user' as const, checked: 'configuration-only' as const,
     memory: { provider: 'ytk' as const, status: memory, scope: 'workspace' as const },
     mcp: { status: mcp, servers },
+    rag:{provider:'rag-platform-dev' as const,status:rag,scope:'synthetic-document-lab' as const},
     sdd: { provider: 'openspec' as const, status: sdd },
   };
 }

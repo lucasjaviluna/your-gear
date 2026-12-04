@@ -1,5 +1,6 @@
 import { lstatSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import { readRagDevConfig, type RagDevConfig } from '../rag/config.ts';
 import { readMemoryConfig, type MemoryConfig } from '../memory/config.ts';
 import { parseMcpServer, readMcpRegistry } from './mcp-config.ts';
 import { connectorEnabled, connectorIdentifier, readConnectorPolicy, type ConnectorPolicy } from './policy.ts';
@@ -7,10 +8,11 @@ import { connectorEnabled, connectorIdentifier, readConnectorPolicy, type Connec
 export type Requirement = 'required' | 'optional';
 export type CapabilitySelection =
   | { kind: 'memory'; requirement: Requirement }
+  | { kind: 'rag'; requirement: Requirement }
   | { kind: 'mcp'; requirement: Requirement; name?: string }
   | { kind: 'sdd'; requirement: Requirement; script?: string; change?: string };
 type Status = 'configured' | 'disabled' | 'not-configured' | 'invalid-policy' | 'invalid-selection' | 'invalid-registration' | 'selection-required';
-type Scope = 'workspace-memory' | 'explicit-server-tool-allowlist' | 'workspace-change';
+type Scope = 'workspace-memory' | 'explicit-server-tool-allowlist' | 'workspace-change' | 'synthetic-document-lab';
 export type CapabilityResolution = Readonly<{
   kind: CapabilitySelection['kind'];
   requirement: Requirement;
@@ -29,7 +31,7 @@ function result(selection: CapabilitySelection, status: Status, toolCount?: numb
   return {
     kind: selection.kind, requirement: selection.requirement, status,
     outcome: status === 'configured' ? 'eligible' : selection.requirement === 'required' ? 'blocked' : 'degraded',
-    scope: selection.kind === 'memory' ? 'workspace-memory' : selection.kind === 'mcp' ? 'explicit-server-tool-allowlist' : 'workspace-change',
+    scope: selection.kind==='rag'?'synthetic-document-lab':selection.kind === 'memory' ? 'workspace-memory' : selection.kind === 'mcp' ? 'explicit-server-tool-allowlist' : 'workspace-change',
     provenance: selection.kind === 'sdd' ? 'explicit-selection' : 'user-registry',
     trust: 'unverified', checked: 'configuration-only', approvalRequired: true,
     ...(toolCount === undefined ? {} : { toolCount }),
@@ -55,10 +57,22 @@ export function resolveMemoryCapability(location: Location, requirement: Require
   } catch { return { resolution: result(selection, 'invalid-registration') }; }
 }
 
+export function resolveRagCapability(location:Location,requirement:Requirement):{resolution:CapabilityResolution;config?:RagDevConfig}{
+  const selection={kind:'rag',requirement} as const;
+  const policy=policyFor(location);
+  if(!policy)return {resolution:result(selection,'invalid-policy')};
+  if(!connectorEnabled(policy,'rag'))return {resolution:result(selection,'disabled')};
+  try{
+    const config=readRagDevConfig(location.cwd,location.agentDir);
+    return config?{resolution:result(selection,'configured'),config}:{resolution:result(selection,'not-configured')};
+  }catch{return {resolution:result(selection,'invalid-registration')};}
+}
+
 /** Only explicit selections are inspected. No connector starts, no model, no approval.
  * This is a preflight snapshot: adapters must still validate and gate actual operations.
  */
 export function resolveCapability(location: Location, selection: CapabilitySelection): CapabilityResolution {
+  if (selection.kind === 'rag') return resolveRagCapability(location,selection.requirement).resolution;
   if (selection.kind === 'memory') return resolveMemoryCapability(location, selection.requirement).resolution;
   const policy = policyFor(location);
   if (!policy) return result(selection, 'invalid-policy');
@@ -98,8 +112,9 @@ export function parseCapabilityCheck(args: readonly string[]): CapabilitySelecti
   const optional = args[0] === '--optional';
   const selection = optional ? args.slice(1) : args;
   const requirement = optional ? 'optional' : 'required';
+  if(selection[0]==='rag'&&selection.length===1)return {kind:'rag',requirement};
   if (selection[0] === 'memory' && selection.length === 1) return { kind: 'memory', requirement };
   if (selection[0] === 'mcp' && selection.length === 2) return { kind: 'mcp', requirement, name: selection[1] };
   if (selection[0] === 'sdd' && selection.length === 3) return { kind: 'sdd', requirement, script: selection[1], change: selection[2] };
-  throw new Error('Uso: your-gear connectors check [--optional] memory|mcp NOMBRE|sdd RUTA_JS CHANGE');
+  throw new Error('Uso: your-gear connectors check [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE');
 }

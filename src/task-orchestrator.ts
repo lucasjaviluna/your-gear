@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Assessment } from './assessment.ts';
 import type { ContextSnapshot } from './context-engine.ts';
+import type { DocumentSnapshot } from './rag/context.ts';
 import type { RecallSnapshot } from './memory/recall.ts';
 import { planningInput, hasVerificationContract, isPlanApproved, type Plan, type PlanDecision } from './plan.ts';
 import type { RouteDecision } from './route-review.ts';
@@ -11,6 +12,7 @@ export type ExecutionInput = {
   decision: RouteDecision;
   context: ContextSnapshot;
   recall?: RecallSnapshot;
+  documents?: DocumentSnapshot;
   plan: Plan;
   planDecision: PlanDecision;
 };
@@ -20,7 +22,7 @@ export type ExecutionOutcome =
   | { status: 'awaiting-verification'; report: ExecutionReport };
 
 export function executionInputDigest(input: ExecutionInput): string {
-  return createHash('sha256').update(planningInput(input.request,input.assessment,input.context,input.plan.verificationTests,input.recall)).digest('hex');
+  return createHash('sha256').update(planningInput(input.request,input.assessment,input.context,input.plan.verificationTests,input.recall,input.documents)).digest('hex');
 }
 
 /** Only in-process decisions from this run are supplied by the CLI. Never import approvals. */

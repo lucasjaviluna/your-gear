@@ -445,3 +445,15 @@ your-gear --run-task --record --context-budget 12000 --context-only --bootstrap 
 ```
 
 Captura manual: dos aprobaciones, guardado exacto y readback, sin LLM ni extracción automática. No usar secretos en argumentos (historial del shell). Una escritura incierta exige revisar la base antes de repetir; no se reintenta. Bootstrap lista memorias del proyecto y ordena localmente según la tarea; nunca transmite la solicitud a YTK ni omite aprobación de disclosure. Con --context-budget (2–30000 bytes JSON) se priorizan archivos y pruebas explícitos, luego metadatos raíz opcionales y finalmente memoria hasta 6000 bytes del restante. --context-only excluye defaults. Flags de presupuesto antes de --bootstrap/--recall. No es límite de tokens. Ver [Hito 7](docs/milestones/milestone-7.md) para criterios y piloto real pendiente.
+
+### Conector documental RAG de laboratorio (7.C)
+
+Solo datos sintéticos: Your RAG Platform aún no ofrece retrieval híbrido ni autenticación de consumidores. El adaptador utiliza GET /dev/chunks de Development, identidad fija del servidor y conexión literal a 127.0.0.1 con puerto. No usar documentos reales ni exponer el endpoint en redes compartidas. Activar rag:true en connectors.json del usuario y registrar el workspace en rag.json con provider rag-platform-dev, origin y syntheticOnly:true (ver [Hito 7](docs/milestones/milestone-7.md)). Deshabilitado por defecto.
+
+```powershell
+your-gear connectors check --optional rag
+your-gear connectors probe rag
+your-gear --plan --context-budget 12000 --context-only --rag-dev "HTTP retry" --context src/client.ts "Revisar reintentos"
+```
+
+La consulta se utiliza localmente, no se transmite al servidor. Dos aprobaciones, hasta tres fragmentos con procedencia, presupuesto restante de hasta 6000 bytes, sin follow de URI ni escritura. Alternativa excluyente de --recall/--bootstrap. Solo planner recibe el bloque documental; nunca autoridad ni evidencia de ejecución. Integración productiva y piloto real pendientes.

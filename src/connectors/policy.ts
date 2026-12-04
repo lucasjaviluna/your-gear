@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export type ConnectorKind = 'memory' | 'mcp' | 'sdd';
+export type ConnectorKind = 'memory' | 'mcp' | 'sdd' | 'rag';
 export type ConnectorPolicy = Readonly<{
   schema: 1;
   memory?: boolean;
   mcp?: boolean;
   sdd?: boolean;
+  rag?: boolean;
   mcpServers?: Readonly<Record<string, boolean>>;
 }>;
 
@@ -31,8 +32,8 @@ export function readConnectorPolicy(agentDir: string): ConnectorPolicy {
   let value: unknown;
   try { value = JSON.parse(raw); } catch { throw invalid(); }
   if (!isRecord(value) || value.schema !== 1 ||
-      Object.keys(value).some(key => !['schema','memory','mcp','sdd','mcpServers'].includes(key))) throw invalid();
-  for (const key of ['memory','mcp','sdd'] as const) {
+      Object.keys(value).some(key => !['schema','memory','mcp','sdd','rag','mcpServers'].includes(key))) throw invalid();
+  for (const key of ['memory','mcp','sdd','rag'] as const) {
     if (Object.hasOwn(value,key) && typeof value[key] !== 'boolean') throw invalid();
   }
   if (Object.hasOwn(value,'mcpServers') && (!isRecord(value.mcpServers) ||
@@ -41,6 +42,7 @@ export function readConnectorPolicy(agentDir: string): ConnectorPolicy {
 }
 
 export function connectorEnabled(policy: ConnectorPolicy, kind: ConnectorKind, name?: string): boolean {
+  if (kind==='rag') return policy.rag===true; // development connector is deny-by-default
   if (policy[kind] === false) return false;
   if (kind === 'mcp' && name && policy.mcpServers && Object.hasOwn(policy.mcpServers,name))
     return policy.mcpServers[name] !== false;
