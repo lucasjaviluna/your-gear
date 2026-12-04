@@ -7,7 +7,7 @@ export type RagDevConfig=Readonly<{origin:string;cwd:string;syntheticOnly:true}>
 export function validDevOrigin(value:unknown):value is string{
   if(typeof value!=='string')return false;
   const match=/^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(value);
-  return !!match&&Number(match[1])<=65535;
+  return !!match&&match[0]===value&&Number(match[1])<=65535;
 }
 export function readRagDevConfig(cwd:string,agentDir:string):RagDevConfig|undefined{
   let raw:string;
