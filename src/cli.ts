@@ -30,10 +30,11 @@ import { createRequest, requestOutcome, formatRequestOutcome, taskRouteStatus, w
 
 import {measureGate,measureConnector,observe,type WorkflowObserver} from './telemetry/workflow-observation.ts';
 import {selectedModelIdentity} from './telemetry/model-identity.ts';
+import type { createTelemetryStorage } from './telemetry/storage.ts';
 import { optInTelemetry,type Telemetry } from './telemetry/events.ts';
 import type { FailureCode } from './reliability/failure.ts';
 
-type CliState = { telemetry?:Telemetry; lock?: WorkspaceLock; journalUncertain?: boolean; budget?: OperationBudget; journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
+type CliState = { telemetry?:Telemetry; telemetryStorage?:ReturnType<typeof createTelemetryStorage>; lock?: WorkspaceLock; journalUncertain?: boolean; budget?: OperationBudget; journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
 
 function ensureWorkspace(state:CliState,signal:AbortSignal){
   if(signal.aborted)throw new GearFailure('cancelled','La ejecución fue cancelada.');
@@ -74,11 +75,11 @@ async function main(controller: AbortController, state: CliState, args: readonly
     return;
   }
   if(args[0]==='telemetry'){
-    if(args.length!==3||args[1]!=='inspect'||!args[2]||args[2].startsWith('-'))throw new GearFailure('invalid-configuration','Uso: your-gear telemetry inspect ARCHIVO');
-    const {inspectTraceFile}=await import('./telemetry/inspect-file.ts');
-    const report=inspectTraceFile(args[2],controller.signal);
-    stdout.write(JSON.stringify(report,null,2)+'\n');
-    if(report.totals.invalid||report.totals.incomplete)process.exitCode=2;
+    const {runTelemetryCommand}=await import('./telemetry/commands.ts');
+    const result=await runTelemetryCommand(args.slice(1),{agentDir:join(homedir(),'.your-gear'),signal:controller.signal,
+      interactive:Boolean(stdin.isTTY&&stdout.isTTY&&stderr.isTTY),approve:description=>requestApproval(description,controller.signal,()=>controller.abort())});
+    stdout.write(JSON.stringify(result.output,null,2)+'\n');
+    process.exitCode=result.exitCode;
     return;
   }
   if (args[0] === 'connectors') {
@@ -810,7 +811,16 @@ let failureReported = false;
 let telemetryFailure:FailureCode|undefined;
 async function runCli() {
   const args=process.argv.slice(2);
-  if(args[0]!=='telemetry')workflowState.telemetry=optInTelemetry(process.env,args,text=>{stderr.write(text);});
+  if(args[0]!=='telemetry'){
+    if(process.env.YOUR_GEAR_TELEMETRY==='1'&&process.env.YOUR_GEAR_TELEMETRY_STORAGE==='1'&&!(args.length===1&&['--help','-h','--version'].includes(args[0]))){
+      const warn=()=>{try{stderr.write('Your Gear: almacenamiento de telemetría no disponible; continúa sin guardar más eventos.\n');}catch{/* observation only */}};
+      try{
+        const {createTelemetryStorage,readStorageLimits}=await import('./telemetry/storage.ts');
+        workflowState.telemetryStorage=createTelemetryStorage(join(homedir(),'.your-gear'),readStorageLimits(process.env),warn);
+      }catch{warn();}
+    }
+    workflowState.telemetry=optInTelemetry(process.env,args,text=>{stderr.write(text);},event=>workflowState.telemetryStorage?.append(event));
+  }
   // Preserve standalone informational flags, independent of execution configuration.
   if (args[0]!=='telemetry' && !(args.length === 1 && ['--help','-h','--version'].includes(args[0]))) {
     const timeout=readDeadlineMs(process.env.YOUR_GEAR_TIMEOUT_MS);
@@ -862,4 +872,5 @@ runCli().catch((error: unknown) => {
   }
   workflowState.telemetry?.finish({exitCode:Number(process.exitCode??0),requestStatus:workflowState.request?status:undefined,
     failureCode:telemetryFailure,cleanupUncertain,cleanupFailed:cleanupFailed||workflowState.lifecycle?.summary(status).cleanupFailed===true,abortedDuringWork});
+  workflowState.telemetryStorage?.close();
 });
