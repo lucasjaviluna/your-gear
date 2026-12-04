@@ -5,7 +5,7 @@ import { parseChunks,type DocumentaryProvider } from './provider.ts';
 const MAX_BODY=1024*1024;
 export function createRagDevProvider(config:RagDevConfig):DocumentaryProvider{
   if(config.syntheticOnly!==true||!validDevOrigin(config.origin))throw new Error('Origen RAG de laboratorio inválido.');
-  const port=Number(new URL(config.origin).port);
+  const port=Number(config.origin.split(':').at(-1));
   return {
     async list(signal){
       const deadline=AbortSignal.any([signal,AbortSignal.timeout(10000)]);
