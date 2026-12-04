@@ -1,8 +1,13 @@
-import { GearFailure } from './failure.ts';
+import { GearFailure,describeFailure,type FailureCode } from './failure.ts';
 import { DEFAULT_RETRY_BASE_MS, DEFAULT_RETRY_CAP_MS, isRetryableReasoningFailure, retryDelay, waitForRetry, type ReasoningOperation } from './retry.ts';
 import { reportedUsage } from './usage.ts';
 
 export type ModelOperation = 'direct' | ReasoningOperation | 'executor';
+export type OperationObservation =
+  | {operation:ModelOperation;status:'started';attempt:number}
+  | {operation:ModelOperation;status:'completed'|'failed'|'cancelled';attempt:number;durationMs:number;failureCode?:FailureCode}
+  | {operation:ModelOperation;status:'budget-exhausted';attempts:number}
+  | {operation:ModelOperation;status:'retry-scheduled';retry:number;delayMs:number};
 export type OperationLimits = Readonly<{ timeoutMs?: number; maxAttempts?: number; maxRetries?:number; retryBaseMs?:number; retryCapMs?:number; maxReportedTokens?:number }>;
 
 function readLimit(value: string | undefined, name: string, max: number, min=1): number | undefined {
@@ -40,15 +45,16 @@ function validateLimits(limits:OperationLimits){
  * prompts, retries scheduled by Gear and reported usage, not wire requests.
  */
 export function createOperationBudget(controller: AbortController, limits: OperationLimits,
-  emit: (text: string) => void = () => {}) {
+  emit: (text: string) => void = () => {}, observe?: (event:OperationObservation)=>void) {
   validateLimits(limits);
   const configured=Object.freeze({timeoutMs:limits.timeoutMs,maxAttempts:limits.maxAttempts,
     maxRetries:limits.maxRetries??0,retryBaseMs:limits.retryBaseMs??DEFAULT_RETRY_BASE_MS,
     retryCapMs:limits.retryCapMs??DEFAULT_RETRY_CAP_MS,maxReportedTokens:limits.maxReportedTokens});
   let attempts=0, active=false, reasoningActive=false, retries=0, reportedTokens=0, unknownUsage=0, messages=0, observed=false;
   const counts: Record<ModelOperation,number> = {direct:0,classifier:0,planner:0,executor:0,verifier:0};
-  const report = (event: object) => {
+  const report = (event: OperationObservation) => {
     try { emit('Your Gear operation: ' + JSON.stringify(event) + '\n'); } catch { /* observation only */ }
+    try{observe?.(Object.freeze({...event}));}catch{/* observation only */}
   };
   const check = () => {
     if (controller.signal.aborted)
@@ -82,7 +88,8 @@ export function createOperationBudget(controller: AbortController, limits: Opera
       }
       active=true;observed=false;
       attempts++; counts[operation]++;
-      const attempt=attempts;
+      const attempt=attempts,startedAt=performance.now();
+      const durationMs=()=>Math.max(0,Math.round(performance.now()-startedAt));
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         report({operation,attempt,status:'started'});
@@ -94,11 +101,11 @@ export function createOperationBudget(controller: AbortController, limits: Opera
         const result=await action();
         if(!observed){observed=true;usageUnavailable();}
         check();
-        report({operation,attempt,status:'completed'});
+        report({operation,attempt,status:'completed',durationMs:durationMs()});
         return result;
       } catch(error) {
         if(!observed){observed=true;usageUnavailable();}
-        report({operation,attempt,status:controller.signal.aborted?'cancelled':'failed'});
+        report({operation,attempt,status:controller.signal.aborted?'cancelled':'failed',durationMs:durationMs(),failureCode:describeFailure(error,controller.signal).code});
         check();
         throw error;
       } finally {
