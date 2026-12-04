@@ -53,5 +53,6 @@ export function summarizeModelMetrics(runs:readonly (readonly TelemetryEvent[])[
       accumulate(group,model,e);accumulate(total,model,e);
     }
   }
+  if(!runs.length)total.totalTokens=null;
   return {total,byRoleAndModel:[...groups.values()]};
 }
