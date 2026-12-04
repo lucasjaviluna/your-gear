@@ -6,7 +6,7 @@ export type DocumentChunk=Readonly<{
 export interface DocumentaryProvider{
   list(signal:AbortSignal):Promise<readonly DocumentChunk[]>;
 }
-const guid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value)&&!/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(value);
+const guid=(value:unknown):value is string=>typeof value==='string'&&value.length===36&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value)&&!/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(value);
 const text=(v:unknown,max:number):v is string=>typeof v==='string'&&!!v.trim()&&Buffer.byteLength(v)<=max;
 export function parseChunks(value:unknown):readonly DocumentChunk[]{
   if(!Array.isArray(value)||value.length>100)throw new Error('Respuesta documental inválida.');
