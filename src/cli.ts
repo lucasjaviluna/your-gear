@@ -664,6 +664,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
               },
               controller.signal);
             try {
+              if(recall)assertRecallScope({cwd,agentDir},recall);
               if (recovery) assertRecoverySource(cwd, agentDir, recovery);
               if (refreshContext().digest !== context.digest) throw new Error('El contexto cambió antes de ejecutar.');
               if (controller.signal.aborted) throw new Error('La ejecución fue cancelada.');
