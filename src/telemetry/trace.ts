@@ -1,3 +1,5 @@
+import {parseSelectedModel,parseAttemptUsage} from './model-identity.ts';
+import {summarizeModelMetrics,type ModelMetrics} from './model-metrics.ts';
 import {TELEMETRY_PREFIX,routes,phases,operations,statuses,failures,modes,uuid,integer,known,type TelemetryEvent} from './events.ts';
 
 export const MAX_TRACE_BYTES=8*1024*1024;
@@ -14,7 +16,7 @@ export function parseTelemetryEvent(value:unknown):TelemetryEvent{
   const invalid=()=>new Error('Evento de telemetría inválido.');
   if(!record(value))throw invalid();
   const v=value;
-  if(v.schema!==1||!uuid(v.runId)||!positive(v.seq)||!utc(v.at)||!integer(v.elapsedMs)||
+  if((v.schema!==1&&v.schema!==2)||!uuid(v.runId)||!positive(v.seq)||!utc(v.at)||!integer(v.elapsedMs)||
     (Object.hasOwn(v,'requestId')&&!uuid(v.requestId))||(Object.hasOwn(v,'workflowId')&&!uuid(v.workflowId)))throw invalid();
   const base=['schema','runId','seq','at','elapsedMs','kind','requestId','workflowId'];
   const shape=(required:string[],optional:string[]=[])=>required.every(k=>Object.hasOwn(v,k))&&Object.keys(v).every(k=>base.includes(k)||required.includes(k)||optional.includes(k));
@@ -24,12 +26,16 @@ export function parseTelemetryEvent(value:unknown):TelemetryEvent{
     case 'request-linked':valid=shape(['route'])&&known(routes,v.route)&&uuid(v.requestId);break;
     case 'workflow-linked':valid=shape([],['parentWorkflowId'])&&uuid(v.workflowId)&&(!Object.hasOwn(v,'parentWorkflowId')||uuid(v.parentWorkflowId));break;
     case 'phase-entered':valid=shape(['phase'])&&known(phases,v.phase)&&uuid(v.requestId);break;
-    case 'model-attempt':
+    case 'model-attempt':{
+      const startFields=v.schema===2?['model']:[],endFields=v.schema===2?['usage']:[];
+      const modelValid=v.schema===1||v.model===null||!!parseSelectedModel(v.model);
+      const usageValid=v.schema===1||v.usage===null||!!parseAttemptUsage(v.usage);
       valid=known(operations,v.operation)&&positive(v.attempt)&&(
-        v.status==='started'?shape(['operation','attempt','status']):
-        v.status==='completed'?shape(['operation','attempt','status','durationMs'])&&integer(v.durationMs):
-        (v.status==='failed'||v.status==='cancelled')&&shape(['operation','attempt','status','durationMs','failureCode'])&&integer(v.durationMs)&&known(failures,v.failureCode));
+        v.status==='started'?shape(['operation','attempt','status',...startFields])&&modelValid:
+        v.status==='completed'?shape(['operation','attempt','status','durationMs',...endFields])&&integer(v.durationMs)&&usageValid:
+        (v.status==='failed'||v.status==='cancelled')&&shape(['operation','attempt','status','durationMs','failureCode',...endFields])&&integer(v.durationMs)&&known(failures,v.failureCode)&&usageValid);
       break;
+    }
     case 'retry-scheduled':valid=shape(['operation','retry','delayMs'])&&known(['classifier','planner','verifier'] as const,v.operation)&&positive(v.retry)&&integer(v.delayMs);break;
     case 'model-budget-exhausted':valid=shape(['operation','attempts'])&&known(operations,v.operation)&&integer(v.attempts);break;
     case 'invocation-end':
@@ -45,7 +51,7 @@ export function parseTelemetryEvent(value:unknown):TelemetryEvent{
 export type TraceIssue='missing-start'|'missing-end'|'sequence-gap'|'sequence-order'|'duplicate-start'|'after-end'|
   'elapsed-regression'|'request-link'|'workflow-link'|'phase-order'|'attempt-order'|'attempt-missing-start'|'attempt-unclosed'|
   'attempt-operation'|'attempt-overlap'|'retry-order'|'retry-without-failure'|'budget-count'|'end-request-status'|
-  'reused-workflow'|'reused-request'|'recovery-cycle'|'self-parent';
+  'reused-workflow'|'reused-request'|'recovery-cycle'|'self-parent'|'schema-change';
 type TraceReport={
   runId:string;integrity:'complete'|'incomplete'|'invalid';events:number;issues:TraceIssue[];
   mode?:Extract<TelemetryEvent,{kind:'invocation-start'}>['mode'];
@@ -57,6 +63,7 @@ type TraceReport={
   cleanupFailed?:boolean;cleanupUncertain?:boolean;abortedDuringWork?:boolean;
   attempts:{started:number;completed:number;failed:number;cancelled:number;unclosed:number};retries:number;
   recoveryParent:'none'|'observed'|'not-in-input';
+  modelMetrics?:ModelMetrics;
 };
 const incompleteIssues=new Set<TraceIssue>(['missing-start','missing-end','sequence-gap','attempt-missing-start','attempt-unclosed']);
 function inspectRun(events:readonly TelemetryEvent[]):TraceReport{
@@ -67,6 +74,7 @@ function inspectRun(events:readonly TelemetryEvent[]):TraceReport{
   let activeGap=false;
   let lastFailure:Extract<TelemetryEvent,{kind:'model-attempt'}>|undefined;
   for(const e of events){
+    if(e.schema!==events[0].schema)issues.add('schema-change');
     if(e.seq<=previous)issues.add('sequence-order');
     else if(e.seq!==previous+1){issues.add('sequence-gap');uncertain=true;if(active)activeGap=true;}
     previous=Math.max(previous,e.seq);
@@ -197,5 +205,11 @@ export function inspectTelemetry(text:string,signal?:AbortSignal){
   }
   const totals={complete:0,incomplete:0,invalid:0};
   for(const trace of traces)totals[trace.integrity]++;
-  return {schema:1 as const,events:count,runs:traces.length,totals,traces};
+  const eligible:TelemetryEvent[][]=[];
+  for(const trace of traces){
+    if(trace.integrity!=='complete')continue;
+    const events=runs.get(trace.runId)!;
+    trace.modelMetrics=summarizeModelMetrics([events]);eligible.push(events);
+  }
+  return {schema:2 as const,events:count,runs:traces.length,totals,traces,modelMetrics:{includedRuns:eligible.length,excludedRuns:traces.length-eligible.length,...summarizeModelMetrics(eligible)}};
 }
