@@ -9,7 +9,7 @@ const generic=()=>new Error('Exportación OTLP no confirmada; no se reintenta au
  * timestamps from individual runs, or arbitrary values from a file. */
 export function aggregateExport(history:TelemetryHistory){
   const r=history.report;
-  return {schema:1 as const,files:history.files.length,unreadable:history.unreadable,pending:history.pending,
+  return {schema:1 as const,windowDays:history.windowDays,files:history.files.length,unreadable:history.unreadable,pending:history.pending,
     runs:r?.runs??0,integrity:r?.totals??{complete:0,incomplete:0,invalid:0},
     models:r&&r.modelMetrics.includedRuns?{includedRuns:r.modelMetrics.includedRuns,excludedRuns:r.modelMetrics.excludedRuns,total:r.modelMetrics.total}:null,
     workflow:r&&r.workflowMetrics.coveredRuns?{coveredRuns:r.workflowMetrics.coveredRuns,legacyRuns:r.workflowMetrics.legacyRuns,
@@ -29,7 +29,7 @@ export function buildOtlp(history:TelemetryHistory,now=Date.now()){
     if(value!==null&&Number.isSafeInteger(value)&&value>=0)
       metrics.push({name:'your_gear.sample.'+name,unit,gauge:{dataPoints:[{timeUnixNano,asInt:String(value)}]}});
   };
-  add('files',summary.files);add('unreadable_files',summary.unreadable);add('pending_files',summary.pending);add('runs',summary.runs);
+  add('window_days',summary.windowDays,'d');add('files',summary.files);add('unreadable_files',summary.unreadable);add('pending_files',summary.pending);add('runs',summary.runs);
   for(const [k,v] of Object.entries(summary.integrity))add('integrity.'+k,v);
   const model=summary.models;
   if(model){
