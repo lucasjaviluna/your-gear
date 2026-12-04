@@ -435,3 +435,13 @@ La opción va antes de --context/--verify-test y después de --record/--memory s
 El recall explícito ordena hasta ocho candidatos por coincidencia léxica, deduplica contenido normalizado y excluye conflictos potenciales de subjectKey. Conserva fechas del proveedor cuando existen y revalida vigencia y registro aprobado. No garantiza relevancia semántica ni vigencia absoluta. Los límites de recall se mantienen; puede haber más lecturas exactas por búsqueda. El diagnóstico `Your Gear memory quality:` muestra solo contadores.
 
 Para evaluar el efecto de memoria, ejecutar dos `--plan` con la misma tarea, contexto, checkout y modelos; uno sin recall y otro con recall aprobado. Copiar los JSON de `Your Gear planning evaluation:` a baseline.json y recall.json. Puntuar ambos planes (0–2 por coverage, grounding, actionability, safety) en rubric.json y ejecutar `npm run eval:context -- baseline.json recall.json rubric.json` desde el repo. El comparador es local, no llama a modelos ni ejecuta código del plan. Reporta calidad humana y deltas de bytes, tokens reportados, intentos y tiempo del planner; uso desconocido invalida delta de tokens. Consultar el [piloto del Hito 7](docs/milestones/milestone-7.md). La aceptación real está pendiente.
+
+### Captura, bootstrap y presupuesto (7.A.2–7.A.3 / 7.B.1)
+
+```powershell
+your-gear memory capture decision "Retry policy" "Use bounded retries for transient errors only."
+your-gear --plan --bootstrap --context src/client.ts "Revisar HTTP retry policy"
+your-gear --run-task --record --context-budget 12000 --context-only --bootstrap --context src/client.ts --verify-test test/client.test.cjs "Actualizar HTTP retry policy"
+```
+
+Captura manual: dos aprobaciones, guardado exacto y readback, sin LLM ni extracción automática. No usar secretos en argumentos (historial del shell). Una escritura incierta exige revisar la base antes de repetir; no se reintenta. Bootstrap lista memorias del proyecto y ordena localmente según la tarea; nunca transmite la solicitud a YTK ni omite aprobación de disclosure. Con --context-budget (2–30000 bytes JSON) se priorizan archivos y pruebas explícitos, luego metadatos raíz opcionales y finalmente memoria hasta 6000 bytes del restante. --context-only excluye defaults. Flags de presupuesto antes de --bootstrap/--recall. No es límite de tokens. Ver [Hito 7](docs/milestones/milestone-7.md) para criterios y piloto real pendiente.
