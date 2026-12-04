@@ -15,7 +15,7 @@ function npm(args, cwd, expectedStatus = 0, extraEnv = {}) {
   const timeout = args[0] === 'install' ? 360000 : 180000;
   const result = spawnSync(process.execPath, [npmCli, ...args], {
     cwd, encoding: 'utf8', timeout, maxBuffer: 4 * 1024 * 1024,
-    env: { ...process.env, NO_COLOR: '1', ...extraEnv },
+    env: { ...process.env, NO_COLOR: '1', YOUR_GEAR_TELEMETRY_STORAGE:'0', ...extraEnv },
   });
   if (result.error) {
     throw new Error(`npm ${args[0]}: ${result.error.code ?? 'spawn error'} (timeout ${timeout} ms)`, { cause: result.error });
@@ -32,7 +32,7 @@ try {
   assert.equal(packed[0].name, manifest.name);
   assert.equal(packed[0].version, manifest.version);
   const files = new Set(packed[0].files.map(file => file.path));
-  for (const required of ['package.json', 'README.md', 'dist/cli.js', 'dist/direct-request.js', 'dist/request.js', 'dist/request-lifecycle.js', 'dist/telemetry/events.js', 'dist/telemetry/model-identity.js', 'dist/telemetry/model-metrics.js', 'dist/telemetry/workflow-observation.js', 'dist/telemetry/workflow-metrics.js', 'dist/telemetry/trace.js', 'dist/telemetry/inspect-file.js', 'dist/reliability/failure.js', 'dist/reliability/deadline.js', 'dist/reliability/operation-budget.js', 'dist/reliability/retry.js', 'dist/reliability/usage.js', 'dist/reliability/workspace-lock.js', 'dist/reliability/reconciliation.js', 'dist/connectors/policy.js', 'dist/connectors/mcp-config.js', 'dist/connectors/registry.js', 'dist/connectors/capabilities.js', 'dist/connectors/lifecycle.js', 'dist/connectors/probe.js', 'dist/auto-request.js', 'dist/config.js', 'dist/openspec-inspect.js', 'dist/openspec-review.js', 'dist/openspec-plan.js', 'dist/assessment.js', 'dist/assessment-agent.js', 'dist/planner-agent.js', 'dist/plan.js', 'dist/tool-free-agent.js', 'dist/context-engine.js', 'dist/context-budget.js', 'dist/rag/config.js', 'dist/rag/provider.js', 'dist/rag/dev-http.js', 'dist/rag/context.js', 'dist/task-orchestrator.js', 'dist/executor-agent.js', 'dist/verification-evidence.js', 'dist/verification.js', 'dist/verifier-agent.js', 'dist/workflow-journal.js', 'dist/workflow-recovery.js', 'dist/memory/provider.js', 'dist/memory/config.js', 'dist/memory/ytk.js', 'dist/memory/commands.js', 'dist/memory/checkpoint.js', 'dist/memory/recall.js', 'dist/memory/capture.js', 'dist/memory/recall-quality.js', 'dist/context-evaluation.js', 'dist/memory/workflow-memory.js', 'docs/references.md']) {
+  for (const required of ['package.json', 'README.md', 'dist/cli.js', 'dist/direct-request.js', 'dist/request.js', 'dist/request-lifecycle.js', 'dist/telemetry/events.js', 'dist/telemetry/model-identity.js', 'dist/telemetry/model-metrics.js', 'dist/telemetry/workflow-observation.js', 'dist/telemetry/workflow-metrics.js', 'dist/telemetry/trace.js', 'dist/telemetry/inspect-file.js', 'dist/telemetry/storage.js', 'dist/telemetry/export.js', 'dist/telemetry/commands.js', 'dist/reliability/failure.js', 'dist/reliability/deadline.js', 'dist/reliability/operation-budget.js', 'dist/reliability/retry.js', 'dist/reliability/usage.js', 'dist/reliability/workspace-lock.js', 'dist/reliability/reconciliation.js', 'dist/connectors/policy.js', 'dist/connectors/mcp-config.js', 'dist/connectors/registry.js', 'dist/connectors/capabilities.js', 'dist/connectors/lifecycle.js', 'dist/connectors/probe.js', 'dist/auto-request.js', 'dist/config.js', 'dist/openspec-inspect.js', 'dist/openspec-review.js', 'dist/openspec-plan.js', 'dist/assessment.js', 'dist/assessment-agent.js', 'dist/planner-agent.js', 'dist/plan.js', 'dist/tool-free-agent.js', 'dist/context-engine.js', 'dist/context-budget.js', 'dist/rag/config.js', 'dist/rag/provider.js', 'dist/rag/dev-http.js', 'dist/rag/context.js', 'dist/task-orchestrator.js', 'dist/executor-agent.js', 'dist/verification-evidence.js', 'dist/verification.js', 'dist/verifier-agent.js', 'dist/workflow-journal.js', 'dist/workflow-recovery.js', 'dist/memory/provider.js', 'dist/memory/config.js', 'dist/memory/ytk.js', 'dist/memory/commands.js', 'dist/memory/checkpoint.js', 'dist/memory/recall.js', 'dist/memory/capture.js', 'dist/memory/recall-quality.js', 'dist/context-evaluation.js', 'dist/memory/workflow-memory.js', 'docs/references.md']) {
     assert.ok(files.has(required), `Falta en el tarball: ${required}`);
   }
   for (const file of files) {
@@ -133,6 +133,25 @@ try {
   const memoryStatus = npm(['run','--silent','smoke','--','memory','status'], workspace, 0, { HOME: home, USERPROFILE: home });
   assert.deepEqual(JSON.parse(memoryStatus.stdout), { status: 'disabled' });
   const isolated = { HOME: home, USERPROFILE: home };
+  const telemetryHome=join(agent,'telemetry');
+  const localTelemetry=(args,status=0,extra={})=>npm(['run','--silent','smoke','--',...args],workspace,status,{...isolated,...extra});
+  assert.equal(JSON.parse(localTelemetry(['telemetry','list']).stdout).files.length,0);
+  assert.equal(existsSync(telemetryHome),false);
+  localTelemetry(['--analyze-only','PRIVATE_STORAGE_PROMPT'],1,{YOUR_GEAR_TIMEOUT_MS:'invalid',YOUR_GEAR_TELEMETRY:'0',YOUR_GEAR_TELEMETRY_STORAGE:'1'});
+  assert.equal(existsSync(telemetryHome),false);
+  localTelemetry(['--analyze-only','PRIVATE_STORAGE_PROMPT'],1,{YOUR_GEAR_TIMEOUT_MS:'invalid',YOUR_GEAR_TELEMETRY:'1',YOUR_GEAR_TELEMETRY_STORAGE:'1',YOUR_GEAR_TELEMETRY_MAX_RUNS:'64',YOUR_GEAR_TELEMETRY_RETENTION_DAYS:'30'});
+  const stored=JSON.parse(localTelemetry(['telemetry','report'],0,{YOUR_GEAR_TELEMETRY:'1',YOUR_GEAR_TELEMETRY_STORAGE:'1',YOUR_GEAR_TIMEOUT_MS:'invalid'}).stdout);
+  assert.equal(stored.files.length,1);
+  assert.equal(stored.files[0].state,'finalized');
+  assert.equal(stored.report.totals.complete,1);
+  assert.equal(stored.report.traces[0].failureCode,'invalid-configuration');
+  assert.doesNotMatch(JSON.stringify(stored),/PRIVATE_STORAGE_PROMPT/);
+  assert.equal(JSON.parse(localTelemetry(['telemetry','show',stored.files[0].runId]).stdout).report.runs,1);
+  assert.equal(JSON.parse(localTelemetry(['telemetry','export','json']).stdout).runs,1);
+  assert.equal(JSON.parse(localTelemetry(['telemetry','export','otlp']).stdout).resourceMetrics.length,1);
+  assert.match(localTelemetry(['telemetry','export','otlp','--endpoint','http://127.0.0.1:4318/v1/metrics'],1).stderr,/terminal interactiva/);
+  assert.equal(JSON.parse(localTelemetry(['telemetry','prune','--days','1']).stdout).removed,0);
+  assert.equal(JSON.parse(localTelemetry(['telemetry','list']).stdout).files.length,1);
   const lockStatus = JSON.parse(npm(['run','--silent','smoke','--','workspace','status'],workspace,0,isolated).stdout);
   assert.equal(lockStatus.status,'free');
   assert.equal(existsSync(join(agent,'workspace-locks')),false,'El diagnóstico no debe crear locks');
