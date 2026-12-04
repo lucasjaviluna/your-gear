@@ -13,7 +13,7 @@ export const operations=['direct','classifier','planner','executor','verifier'] 
 export const statuses=['completed','accepted','needs-review','inconclusive','cancelled','blocked','failed','needs-clarification'] as const;
 export const failures=['invalid-configuration','authentication-required','model-unavailable','provider-error','transient-provider-error','generation-limit','deferred-response','empty-response','connector-unavailable','approval-denied','cancelled','deadline-exceeded','attempt-budget-exceeded','consumption-budget-exceeded','usage-unavailable','workspace-busy','workspace-lock-uncertain','unknown'] as const;
 export const modes=['direct','auto','task','recovery','classification','route-review','planning','sdd','connector','memory','inspection','auth','models'] as const;
-export const uuid=(id:unknown):id is string=>typeof id==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id);
+export const uuid=(id:unknown):id is string=>typeof id==='string'&&id.length===36&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id);
 export const integer=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0;
 export const known=<T extends string>(values:readonly T[],value:unknown):value is T=>typeof value==='string'&&values.includes(value as T);
 export function invocationKind(args:readonly string[]):InvocationKind{
