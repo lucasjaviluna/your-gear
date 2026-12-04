@@ -1,4 +1,4 @@
-import { resolveCapability, resolveMemoryCapability, type CapabilitySelection } from './capabilities.ts';
+import { resolveCapability, resolveMemoryCapability, resolveRagCapability, type CapabilitySelection } from './capabilities.ts';
 import { readMcpServer, type McpServer } from './mcp-config.ts';
 import { requireConnectorEnabled } from './policy.ts';
 import { boundedConnector, checkConnectorCancellation, closeOnce, withConnectorLifecycle, type ConnectorPhase } from './lifecycle.ts';
@@ -72,6 +72,18 @@ export async function probeCapability(location: Location, selection: CapabilityS
         start: async () => { provider = await connect(config, ports.signal); },
         run: async () => { await provider!.check(); },
         close: async () => { if (provider) await provider.close(); else return 'uncertain' as const; },
+      });
+    } else if(selection.kind==='rag'){
+      const {config}=resolveRagCapability(location,selection.requirement);
+      if(!config)return report('not-eligible');
+      if(!await approve('Leer /dev/chunks de laboratorio, solo datos sintéticos, sin modelo ni guardados. Identidad fija del servidor, no autenticada.\n'+safePreview(config)))return report('denied');
+      const current=resolveRagCapability(location,selection.requirement);resolution=current.resolution;
+      if(!current.config||JSON.stringify(current.config)!==JSON.stringify(config))return report('not-eligible');
+      const {createRagDevProvider}=await import('../rag/dev-http.ts');
+      await withConnectorLifecycle({
+        signal:ports.signal,observe,start:async()=>{},
+        run:async()=>{await createRagDevProvider(config).list(ports.signal);},
+        close:async()=>{},
       });
     } else if (selection.kind === 'mcp') {
       const server = readMcpServer(location.agentDir, selection.name!);
