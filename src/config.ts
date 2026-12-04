@@ -2,7 +2,7 @@ import { GearFailure } from './reliability/failure.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const USAGE = 'Uso: your-gear [--persist|--continue] [--skill ruta/SKILL.md] [--mcp servidor] "tu instrucción" | your-gear --auto [--context archivo] [--verify-test archivo] [--openspec-script RUTA_JS --change CHANGE --write-file archivo] -- "tu tarea" | your-gear --analyze-only "tu tarea" | your-gear --review-route "tu tarea" | your-gear --plan [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] "tu tarea" | your-gear --run-task [--record] [--memory] [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] --verify-test archivo [--verify-test otro] "tu tarea" | your-gear --recover | your-gear --recover ID [--memory] [--context archivo] --verify-test archivo [--verify-test otro] ["trabajo pendiente"] | your-gear openspec inspect RUTA_JS CHANGE | your-gear openspec review RUTA_JS CHANGE ARCHIVOS... | your-gear openspec plan RUTA_JS CHANGE ARCHIVOS... | your-gear openspec run RUTA_JS CHANGE --context archivo --write-file archivo --verify-test test.cjs --request "objetivo" | your-gear connectors list | your-gear connectors check [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear connectors probe [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear memory status|list|search CONSULTA|get ID | your-gear memory capture decision|discovery|pattern|preference TITULO CONTENIDO | your-gear workflows | your-gear workflow ID | your-gear workflow reconcile ID [--context archivo] | your-gear telemetry inspect ARCHIVO | your-gear telemetry list [--days N] | your-gear telemetry show RUN_ID | your-gear telemetry report [--days N] | your-gear telemetry prune --days N | your-gear telemetry export json|otlp [--days N] [--endpoint URL] | your-gear workspace status | your-gear auth status | your-gear models | your-gear --help | your-gear --version';
+export const USAGE = 'Uso: your-gear [--persist|--continue] [--skill ruta/SKILL.md] [--mcp servidor] "tu instrucción" | your-gear --auto [--context archivo] [--verify-test archivo] [--openspec-script RUTA_JS --change CHANGE --write-file archivo] -- "tu tarea" | your-gear --analyze-only "tu tarea" | your-gear --review-route "tu tarea" | your-gear --plan [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] "tu tarea" | your-gear --run-task [--record] [--memory] [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] --verify-test archivo [--verify-test otro] "tu tarea" | your-gear --recover | your-gear --recover ID [--memory] [--context archivo] --verify-test archivo [--verify-test otro] ["trabajo pendiente"] | your-gear openspec inspect RUTA_JS CHANGE | your-gear openspec review RUTA_JS CHANGE ARCHIVOS... | your-gear openspec plan RUTA_JS CHANGE ARCHIVOS... | your-gear openspec run RUTA_JS CHANGE --context archivo --write-file archivo --verify-test test.cjs --request "objetivo" | your-gear connectors list | your-gear connectors check [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear connectors probe [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear memory status|list|search CONSULTA|get ID | your-gear memory capture decision|discovery|pattern|preference TITULO CONTENIDO | your-gear workflows | your-gear workflow ID | your-gear workflow reconcile ID [--context archivo] | your-gear telemetry inspect ARCHIVO | your-gear telemetry list [--days N] | your-gear telemetry show RUN_ID | your-gear telemetry report [--days N] | your-gear telemetry prune --days N | your-gear telemetry export json|otlp [--days N] [--endpoint URL] | your-gear setup [--preview] | your-gear doctor [--models] [--json] | your-gear config show | your-gear config model ROLE MODEL_ID|--inherit | your-gear config provider PROVIDER | your-gear config connector KIND on|off [MCP_NAME] | your-gear workspace status | your-gear auth status | your-gear models | your-gear --help | your-gear --version';
 
 export type AuthMode = 'pi-subscription' | 'api-key';
 export type Configuration = {
@@ -17,8 +17,12 @@ export type Configuration = {
  * Subscription is the default. API-key usage must be deliberately enabled;
  * don't silently fall back to a paid API when subscription auth is missing.
  */
-type AgentSettings = { provider?: string; model?: string };
-type FileSettings = { provider?: string; model?: string; agents?: { classifier?: AgentSettings; planner?: AgentSettings; executor?: AgentSettings; verifier?: AgentSettings } };
+export type AgentSettings = { provider?: string; model?: string };
+export type FileSettings = { provider?: string; model?: string; agents?: { classifier?: AgentSettings; planner?: AgentSettings; executor?: AgentSettings; verifier?: AgentSettings } };
+
+export const modelRoles=['default','classifier','planner','executor','verifier'] as const;
+export type ModelRole=typeof modelRoles[number];
+export const roleModelEnv=(role:ModelRole)=>role==='default'?undefined:('YOUR_GEAR_'+role.toUpperCase()+'_MODEL');
 
 function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -37,41 +41,42 @@ function readAgentSettings(value: unknown, path: string): NonNullable<FileSettin
   return agents;
 }
 
-export function readSettings(cwd: string, agentDir: string): FileSettings {
-  let result: FileSettings = {};
-  for (const path of [join(agentDir, 'config.json'), join(cwd, '.your-gear', 'config.json')]) {
-    let raw: string;
-    try { raw = readFileSync(path, 'utf8'); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
-      throw new GearFailure('invalid-configuration', `No se pudo leer la configuración: ${path}`);
-    }
-    let value: unknown;
-    try { value = JSON.parse(raw); } catch { throw new GearFailure('invalid-configuration', `Configuración JSON inválida: ${path}`); }
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new GearFailure('invalid-configuration', `Configuración inválida: ${path}`);
-    const settings = value as Record<string, unknown>;
-    for (const [key, entry] of Object.entries(settings)) {
-      if (key === 'agents') {
-        const agents = readAgentSettings(entry, path);
-        result = { ...result, agents: {
-          ...(result.agents?.classifier || agents.classifier ? { classifier: { ...result.agents?.classifier, ...agents.classifier } } : {}),
-          ...(result.agents?.planner || agents.planner ? { planner: { ...result.agents?.planner, ...agents.planner } } : {}),
-          ...(result.agents?.executor || agents.executor ? { executor: { ...result.agents?.executor, ...agents.executor } } : {}),
-          ...(result.agents?.verifier || agents.verifier ? { verifier: { ...result.agents?.verifier, ...agents.verifier } } : {}),
-        } };
-        continue;
-      }
-      if (!['provider', 'model'].includes(key) || typeof entry !== 'string' || !entry.trim()) {
-        throw new GearFailure('invalid-configuration', `Opción de configuración inválida: ${key} (${path})`);
-      }
-    }
-    const { agents: _agents, ...base } = settings;
-    result = { ...result, ...base };
+export function parseFileSettings(raw:string,path:string):FileSettings {
+  let value:unknown;
+  try{value=JSON.parse(raw);}catch{throw new GearFailure('invalid-configuration', 'Configuración JSON inválida: '+path);}
+  if(!object(value))throw new GearFailure('invalid-configuration','Configuración inválida: '+path);
+  const result:FileSettings={};
+  for(const [key,entry] of Object.entries(value)){
+    if(key==='agents'){result.agents=readAgentSettings(entry,path);continue;}
+    if((key!=='provider'&&key!=='model')||typeof entry!=='string'||!entry.trim())
+      throw new GearFailure('invalid-configuration','Opción de configuración inválida: '+key+' ('+path+')');
+    result[key]=entry;
   }
   return result;
 }
+export function mergeSettings(user:FileSettings,project:FileSettings):FileSettings {
+  const result={...user,...project};
+  const agents:NonNullable<FileSettings['agents']>={};
+  for(const role of modelRoles.slice(1) as Exclude<ModelRole,'default'>[]){
+    if(user.agents?.[role]||project.agents?.[role])agents[role]={...user.agents?.[role],...project.agents?.[role]};
+  }
+  if(Object.keys(agents).length)result.agents=agents;
+  return result;
+}
+export function readSettings(cwd:string,agentDir:string):FileSettings {
+  const read=(path:string)=>{
+    let raw:string;
+    try{raw=readFileSync(path,'utf8');}
+    catch(error){
+      if((error as NodeJS.ErrnoException).code==='ENOENT')return {};
+      throw new GearFailure('invalid-configuration','No se pudo leer la configuración: '+path);
+    }
+    return parseFileSettings(raw,path);
+  };
+  return mergeSettings(read(join(agentDir,'config.json')),read(join(cwd,'.your-gear','config.json')));
+}
 
-export function readConfiguration(args: readonly string[], env: NodeJS.ProcessEnv, settings: FileSettings = {}, role: 'default' | 'classifier' | 'planner' | 'executor' | 'verifier' = 'default'): Configuration {
+export function readConfiguration(args: readonly string[], env: NodeJS.ProcessEnv, settings: FileSettings = {}, role: ModelRole = 'default'): Configuration {
   const prompt = args.join(' ').trim();
   if (!prompt || prompt === '--help' || prompt === '-h') {
     throw new GearFailure('invalid-configuration', USAGE);
@@ -86,7 +91,8 @@ export function readConfiguration(args: readonly string[], env: NodeJS.ProcessEn
   if (agent?.provider && agent.provider.trim() !== provider) {
     throw new GearFailure('invalid-configuration', 'El agente debe usar el proveedor de autenticación configurado; no se reutilizan claves entre proveedores.');
   }
-  const modelId = (role === 'classifier' ? env.YOUR_GEAR_CLASSIFIER_MODEL?.trim() : role === 'planner' ? env.YOUR_GEAR_PLANNER_MODEL?.trim() : role === 'executor' ? env.YOUR_GEAR_EXECUTOR_MODEL?.trim() : role === 'verifier' ? env.YOUR_GEAR_VERIFIER_MODEL?.trim() : undefined) ||
+  const roleEnv=roleModelEnv(role);
+  const modelId = (roleEnv?env[roleEnv]?.trim():undefined) ||
     env.YOUR_GEAR_MODEL?.trim() || agent?.model?.trim() || settings.model?.trim() || undefined;
   if (authMode === 'pi-subscription') {
     if (provider !== 'openai') {
