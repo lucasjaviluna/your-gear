@@ -64,8 +64,8 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 | 5    | Connector Management       | 5.A.1–C.1 y preparación de 5.C.2 integrados; aceptación real pendiente |
 | 6    | Reliability & Resilience   | 6.A–C integrados; CI verde; aceptación real pendiente |
 | 7    | Advanced Context & Memory  | 7.A–B y 7.C laboratorio integrados; RAG productivo y aceptación pendientes |
-| 8    | Telemetry & Observability  | 8.A–B integrados; 8.C.1–2 en revisión; piloto pendiente |
-| 9    | Developer Experience & TUI | Pendiente |
+| 8    | Telemetry & Observability  | 8.A–C integrados; piloto pendiente |
+| 9    | Developer Experience & TUI | 9.A.1–3 en revisión; 9.B/C pendientes |
 | 10   | Production Readiness       | Pendiente |
 
 Los siguientes cortes son una descomposición inicial de la visión acordada. El alcance exacto y las pruebas se detallarán antes de implementar cada uno; no implican una API, dependencia o biblioteca elegida.
@@ -117,7 +117,7 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 
 - 8.A: [8.A.1 contrato de eventos correlacionados, schema, tiempos, resultados y categorías de error](milestones/milestone-8.md) integrado (PR #52, CI 47244031759). 8.A.2 validación estricta de streams y diagnóstico de trazas incompletas, integrado (PR #53, CI 47245510544).
 - 8.B: 8.B.1 métricas por rol/modelo seleccionado, intentos, latencia y uso reportado/desconocido, agregación sin doble conteo (integrado, PR #54 CI 47247117152); 8.B.2 métricas de workflows, tools, conectores y gates (integrado, PR #55 CI 47248645914). Sin coste API ficticio para suscripciones.
-- 8.C: 8.C.1 almacenamiento JSONL opt-in por run, retención y consultas históricas; 8.C.2 exportadores agregados JSON y OTLP/HTTP-JSON con envío explícito y aprobación (ambos en revisión). Piloto con Collector/Grafana, autenticación corporativa y aceptación real pendientes; no introducir SDK de observabilidad sin validar necesidad.
+- 8.C: 8.C.1 almacenamiento JSONL opt-in por run, retención y consultas históricas; 8.C.2 exportadores agregados JSON y OTLP/HTTP-JSON con envío explícito y aprobación (integrados, PR #56 CI 47320463143). Piloto con Collector/Grafana, autenticación corporativa y aceptación real pendientes; no introducir SDK de observabilidad sin validar necesidad.
 
 **Criterio:** correlacionar ejecución completa y recuperación; contrastar tokens con metadata real del SDK cuando exista; comprobar que no se registran deliberadamente prompts, código o secretos por defecto, y que fallo/desactivación de telemetría no altera autoridad ni aceptación. Exportación externa explícita y verificable.
 
@@ -125,9 +125,10 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 
 **Objetivo:** experiencia amigable y usable para instalación, configuración, trabajo interactivo y recuperación.
 
-- 9.A: setup/doctor, diagnósticos, selección de modelos y conectores; revisión de experiencia de CLI.
-- 9.B: prototipo TUI y elección de librería con evidencia de terminales objetivo. Consumir el límite de aplicación y eventos; no duplicar políticas.
-- 9.C: vistas de progreso, planes, aprobaciones, errores, consumo y tareas recuperables; pruebas de teclado, redimensionado, terminales y cancelación.
+Ver [Hito 9 — detalle y diagramas TUI](milestones/milestone-9.md). Se avanza por decisión de continuar tras PR #56; pilotos reales de Hitos anteriores no se dan por cerrados.
+- 9.A.1 setup inicial e instalación local; 9.A.2 doctor/diagnóstico y catálogo Pi explícito; 9.A.3 selección de modelos por rol/proveedor y flags de conectores (los tres en revisión).
+- 9.B.1 evaluación de librerías y spike; 9.B.2 shell visual, componentes y navegación; 9.B.3 límite de aplicación, streaming, eventos e interacción compartida CLI/TUI.
+- 9.C.1 timeline, progreso, agentes/tools/planes; 9.C.2 revisiones, gates, errores y cancelación; 9.C.3 historial, recovery, métricas, accesibilidad y terminales reales.
 
 **Criterio:** desarrollador configura y realiza/recupera una tarea mediante una sesión amigable, sin aprender comandos internos; las mismas políticas rigen CLI/TUI y no hay bypass headless. Validar usabilidad y compatibilidad con personas y terminales reales.
 
