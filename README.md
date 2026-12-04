@@ -461,3 +461,11 @@ La consulta se utiliza localmente, no se transmite al servidor. Dos aprobaciones
 ### Telemetría opt-in (8.A.1)
 
 En PowerShell, `$env:YOUR_GEAR_TELEMETRY = "1"`; en bash, `export YOUR_GEAR_TELEMETRY=1`. Con valor exacto 1, Your Gear añade a stderr líneas `Your Gear telemetry: <JSON>` con schema 1, runId, secuencia, timestamp UTC, tiempo transcurrido, vínculos de request/workflow/recuperación, fases, intentos de modelo y resultado final. No guarda archivos ni exporta datos externamente. Otros valores desactivan; --help/--version quedan intactos. No incluye deliberadamente prompts, contenido, rutas, errores libres ni eventos crudos del SDK. Las otras líneas de stderr conservan su comportamiento anterior: no compartir logs completos como si fueran telemetría sanitizada. Ver [Hito 8](docs/milestones/milestone-8.md) para alcance, límites y siguientes incrementos.
+
+### Inspección local de trazas (8.A.2)
+
+```powershell
+your-gear telemetry inspect trace.jsonl
+```
+
+Lee un archivo UTF-8 regular de hasta 8 MiB con eventos JSONL o líneas con prefijo `Your Gear telemetry:` de stderr mixto. Si hay líneas prefijadas, solo se procesan esas líneas. Conserva orden por runId, verifica esquema y correlación, distingue complete/incomplete/invalid y vincula workflows recuperados cuando el padre está en la entrada. No inicia modelos, no toma lock, no escribe archivos ni activa telemetría para el lector. Exit 0: todas las trazas completas (no significa éxito del workflow); 2: al menos una incompleta o inconsistente; 1: error de lectura/esquema. No redirigir stderr de flujos interactivos porque afecta los gates de terminal; copiar eventos desde la terminal a un archivo UTF-8. No compartir logs mixtos con contenido sensible. Consultar [Hito 8](docs/milestones/milestone-8.md).
