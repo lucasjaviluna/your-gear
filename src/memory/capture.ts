@@ -65,8 +65,9 @@ export async function captureMemory(input:CaptureInput,options:Options){
     attemptedSave=true;
     const id=await provider.save(session.id,draft);
     matches();
+    if(!/^[a-zA-Z0-9_-]{1,200}$/.test(id))throw new Error('ID de memoria no válido.');
     const saved=await provider.get(id);
-    if(!/^[a-zA-Z0-9_-]{1,200}$/.test(id)||saved.id!==id||saved.type!==draft.type||
+    if(saved.id!==id||saved.type!==draft.type||
       saved.subjectKey!==draft.subjectKey||saved.title!==draft.title||saved.content!==draft.content)
       throw new Error('La nota no pudo confirmarse por lectura exacta.');
     verified=true;
