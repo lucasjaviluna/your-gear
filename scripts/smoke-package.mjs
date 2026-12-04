@@ -118,12 +118,12 @@ try {
   assert.equal(inventory().memory.status,'not-configured');
   assert.equal(inventory().sdd.status,'selection-required');
   assert.equal(inventory().rag.status,'disabled');
-  assert.equal(check(['--optional','rag'],0).status,'disabled');
-  assert.equal(probe(['--optional','rag'],0).status,'not-eligible');
   const check = (args, status) => JSON.parse(npm(['run','--silent','smoke','--','connectors','check',...args],workspace,status,isolated).stdout);
   assert.equal(check(['memory'],1).outcome,'blocked');
   assert.equal(check(['--optional','memory'],0).outcome,'degraded');
   const probe = (args,status) => JSON.parse(npm(['run','--silent','smoke','--','connectors','probe',...args],workspace,status,isolated).stdout);
+  assert.equal(check(['--optional','rag'],0).status,'disabled');
+  assert.equal(probe(['--optional','rag'],0).status,'not-eligible');
   assert.equal(probe(['memory'],1).status,'not-eligible');
   assert.equal(probe(['--optional','memory'],0).outcome,'degraded');
   assert.equal(check(['sdd','missing.js','demo'],1).status,'invalid-selection');
