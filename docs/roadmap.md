@@ -63,7 +63,7 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 | 4    | Unified Request Management | 4.A–C.2 integrados; aceptación real pendiente |
 | 5    | Connector Management       | 5.A.1–C.1 y preparación de 5.C.2 integrados; aceptación real pendiente |
 | 6    | Reliability & Resilience   | 6.A–C integrados; CI verde; aceptación real pendiente |
-| 7    | Advanced Context & Memory  | 7.A.1 y 7.B.2–B.3 integrados; 7.A.2–A.3 y 7.B.1 en revisión; 7.C pendiente |
+| 7    | Advanced Context & Memory  | 7.A–B integrados; 7.C laboratorio en revisión; integración productiva y aceptación pendientes |
 | 8    | Telemetry & Observability  | Pendiente |
 | 9    | Developer Experience & TUI | Pendiente |
 | 10   | Production Readiness       | Pendiente |
@@ -105,9 +105,9 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 
 **Objetivo:** conocimiento técnico reutilizable entre tareas, presupuestos de contexto y RAG documental desacoplado.
 
-- 7.A: [7.A.1 recall de memoria técnica para planner](milestones/milestone-7.md) integrado (PR #48, CI 47030407086); 7.A.2 captura curada con aprobación y 7.A.3 bootstrap optativo por proyecto/minimización, ambos en revisión. No confundir con checkpoints de recuperación.
-- 7.B: 7.B.1 selección y presupuesto compartido de contexto (en revisión); 7.B.2 calidad del recall (ranking léxico, procedencia, vigencia, deduplicación y conflictos) y 7.B.3 evaluación comparativa contra baseline (integrados en PR #49, CI 47236329305). Recall como evidencia no confiable, no autoridad.
-- 7.C: conector RAG externo opcional, basado en caso real; no crear índice vectorial propio en el core.
+- 7.A: [7.A.1 recall de memoria técnica para planner](milestones/milestone-7.md) integrado (PR #48, CI 47030407086); 7.A.2 captura curada con aprobación y 7.A.3 bootstrap optativo por proyecto/minimización, ambos integrados (PR #50, CI 47238071544). No confundir con checkpoints de recuperación.
+- 7.B: 7.B.1 selección y presupuesto compartido de contexto (integrado en PR #50); 7.B.2 calidad del recall (ranking léxico, procedencia, vigencia, deduplicación y conflictos) y 7.B.3 evaluación comparativa contra baseline (integrados en PR #49, CI 47236329305). Recall como evidencia no confiable, no autoridad.
+- 7.C: conector documental opcional de laboratorio contra contrato real /dev/chunks de Your RAG Platform, en revisión. Integración productiva bloqueada por autenticación y retrieval híbrido aún pendientes en ese proyecto; no crear índice vectorial propio en core.
 
 **Criterio:** tarea real usa contexto autorizado y trazable, con comparativa de calidad y consumo frente a baseline sin memoria. Desactivación o fallo no rompe flujos independientes; no se filtran scopes ni se restauran permisos. Validar memoria real, no solo fixture.
 
