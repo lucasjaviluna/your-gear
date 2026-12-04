@@ -86,7 +86,7 @@ function removeExpired(dir:string,days:number,now:number){
 /** No implicit eviction of active/crashed files. Short allocation lock serializes
  * creation and retention, never the model or the whole invocation. */
 export function pruneTelemetry(agentDir:string,days:number,now=Date.now()){
-  if(!Number.isInteger(days)||days<1||days>365)throw fail();
+  if(!Number.isInteger(days)||days<1||days>365||!Number.isFinite(now))throw fail();
   const dir=root(agentDir,false);
   if(!dir)return {removed:0,pending:0};
   return withLock(dir,()=>({removed:removeExpired(dir,days,now),pending:scan(dir).filter(e=>e.state==='pending').length}));
@@ -150,10 +150,12 @@ function readEntry(dir:string,e:Entry,signal?:AbortSignal):string{
   const fd=openSync(path,constants.O_RDONLY|(constants.O_NONBLOCK??0)|(constants.O_NOFOLLOW??0));
   try{
     const s=fstatSync(fd);
-    if(!s.isFile()||s.nlink!==1||s.dev!==e.dev||s.ino!==e.ino||s.size>MAX_RUN_BYTES||!owner(s))throw fail();
+    if(!s.isFile()||s.nlink!==1||s.dev!==e.dev||s.ino!==e.ino||s.size>MAX_RUN_BYTES||!owner(s)||(process.platform!=='win32'&&(s.mode&0o077)!==0))throw fail();
     // Snapshot at the observed length; an active append is not chased.
     const buffer=Buffer.alloc(s.size);let used=0;
     while(used<buffer.length){check(signal);const n=readSync(fd,buffer,used,buffer.length-used,null);if(!n)throw fail();used+=n;}
+    const after=fstatSync(fd);
+    if(after.dev!==s.dev||after.ino!==s.ino||after.size<s.size||after.nlink!==1)throw fail();
     const text=new TextDecoder('utf-8',{fatal:true}).decode(buffer);
     if(!text.endsWith('\n'))throw fail();
     const lines=text.trimEnd().split('\n');
@@ -170,6 +172,7 @@ function readEntry(dir:string,e:Entry,signal?:AbortSignal):string{
 export type HistoryOptions={days?:number;runId?:string;signal?:AbortSignal;now?:number};
 export function readTelemetryHistory(agentDir:string,options:HistoryOptions={}){
   const {days,runId,signal,now=Date.now()}=options;
+  if(!Number.isFinite(now))throw fail();
   if(days!==undefined&&(!Number.isInteger(days)||days<1||days>365))throw fail();
   if(runId!==undefined&&!uuid(runId))throw new Error('ID de telemetría inválido.');
   check(signal);
