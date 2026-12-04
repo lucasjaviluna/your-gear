@@ -15,11 +15,14 @@ export type LifecycleSummary = Readonly<{
 }>;
 
 /** In-process observation only: neither phases nor flags grant authority or prove an effect. */
-export function createRequestLifecycle(request: RequestIdentity, emit: (text: string) => void) {
+export function createRequestLifecycle(request: RequestIdentity, emit: (text: string) => void, observe?: (phase:RequestPhase)=>void) {
   let phase: RequestPhase = 'preparing';
   let responseStarted = false, effectsMayHaveOccurred = false, cleanupFailed = false, journalUncertain = false;
   let parentWorkflowId: string | undefined;
-  const report = () => emit('Your Gear request phase: ' + JSON.stringify({ requestId: request.id, phase }) + '\n');
+  const report = () => {
+    emit('Your Gear request phase: ' + JSON.stringify({ requestId: request.id, phase }) + '\n');
+    try{observe?.(phase);}catch{/* observation only */}
+  };
   report();
   return {
     enter(next: RequestPhase) {

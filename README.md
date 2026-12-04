@@ -457,3 +457,7 @@ your-gear --plan --context-budget 12000 --context-only --rag-dev "HTTP retry" --
 ```
 
 La consulta se utiliza localmente, no se transmite al servidor. Dos aprobaciones, hasta tres fragmentos con procedencia, presupuesto restante de hasta 6000 bytes, sin follow de URI ni escritura. Alternativa excluyente de --recall/--bootstrap. Solo planner recibe el bloque documental; nunca autoridad ni evidencia de ejecución. Integración productiva y piloto real pendientes.
+
+### Telemetría opt-in (8.A.1)
+
+En PowerShell, `$env:YOUR_GEAR_TELEMETRY = "1"`; en bash, `export YOUR_GEAR_TELEMETRY=1`. Con valor exacto 1, Your Gear añade a stderr líneas `Your Gear telemetry: <JSON>` con schema 1, runId, secuencia, timestamp UTC, tiempo transcurrido, vínculos de request/workflow/recuperación, fases, intentos de modelo y resultado final. No guarda archivos ni exporta datos externamente. Otros valores desactivan; --help/--version quedan intactos. No incluye deliberadamente prompts, contenido, rutas, errores libres ni eventos crudos del SDK. Las otras líneas de stderr conservan su comportamiento anterior: no compartir logs completos como si fueran telemetría sanitizada. Ver [Hito 8](docs/milestones/milestone-8.md) para alcance, límites y siguientes incrementos.

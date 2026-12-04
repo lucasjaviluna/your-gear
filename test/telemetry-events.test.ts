@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { createTelemetry,optInTelemetry,invocationKind,TELEMETRY_PREFIX,type TelemetryEvent } from '../src/telemetry/events.ts';
+import { createRequest } from '../src/request.ts';
+import { createRequestLifecycle } from '../src/request-lifecycle.ts';
+import { createOperationBudget,type OperationObservation } from '../src/reliability/operation-budget.ts';
+import { GearFailure } from '../src/reliability/failure.ts';
+
+const finish={exitCode:0,cleanupUncertain:false,cleanupFailed:false,abortedDuringWork:false};
+test('disabled by default and informational commands are unchanged',()=>{
+  for(const env of [{},{YOUR_GEAR_TELEMETRY:'0'},{YOUR_GEAR_TELEMETRY:'true'}]){
+    assert.equal(optInTelemetry(env,['PRIVATE_PROMPT'],()=>assert.fail('must not emit')),undefined);
+  }
+  for(const arg of ['--help','-h','--version'])assert.equal(optInTelemetry({YOUR_GEAR_TELEMETRY:'1'},[arg],()=>assert.fail()),undefined);
+  assert.equal(invocationKind(['--recover','PRIVATE_ID']),'recovery');
+  assert.equal(invocationKind(['--plan','PRIVATE_PROMPT']),'planning');
+  assert.equal(invocationKind(['PRIVATE_PROMPT']),'direct');
+});
+test('one run correlates auto handoff, workflow and phases in monotonic sequence',()=>{
+  const events:TelemetryEvent[]=[];let ms=0;
+  const telemetry=createTelemetry('auto',event=>events.push(event),{now:()=>new Date('2026-01-01T00:00:00Z'),monotonic:()=>ms++});
+  const request=createRequest('auto','PRIVATE_PROMPT');
+  telemetry.linkRequest(request);
+  const lifecycle=createRequestLifecycle(request,()=>{},phase=>telemetry.phase(phase));
+  lifecycle.enter('classifying');lifecycle.enter('route-review');
+  const workflow=randomUUID();telemetry.linkWorkflow(workflow);
+  lifecycle.enter('context-review');lifecycle.enter('planning');lifecycle.enter('planning');
+  telemetry.linkRequest(createRequest('task','PRIVATE_SECOND'));
+  telemetry.finish({...finish,requestStatus:'accepted'});telemetry.finish(finish);
+  telemetry.phase('verifying');
+  assert.equal(new Set(events.map(e=>e.runId)).size,1);
+  assert.deepEqual(events.map(e=>e.seq),events.map((_,i)=>i+1));
+  assert.ok(events.every((e,i)=>e.schema===1&&e.elapsedMs>=(events[i-1]?.elapsedMs??0)));
+  assert.equal(events.filter(e=>e.kind==='invocation-start').length,1);
+  assert.equal(events.filter(e=>e.kind==='request-linked').length,1);
+  assert.equal(events.filter(e=>e.kind==='workflow-linked').length,1);
+  assert.equal(events.filter(e=>e.kind==='phase-entered').length,5);
+  assert.ok(events.slice(1).every(e=>e.requestId===request.id));
+  assert.equal(events.at(-1)?.workflowId,workflow);
+  assert.equal(events.at(-1)?.kind,'invocation-end');
+  assert.doesNotMatch(JSON.stringify(events),/PRIVATE_/);
+});
+test('recovery links parent separately and cleanup does not rewrite accepted outcome',()=>{
+  const events:TelemetryEvent[]=[];
+  const telemetry=createTelemetry('recovery',event=>events.push(event));
+  const parent=randomUUID(),workflow=randomUUID();
+  telemetry.linkRequest(createRequest('task','secret'));
+  telemetry.linkWorkflow(workflow,parent);
+  telemetry.finish({...finish,exitCode:1,requestStatus:'accepted',cleanupUncertain:true,cleanupFailed:true,abortedDuringWork:true});
+  const linked=events.find(e=>e.kind==='workflow-linked');
+  assert.equal(linked?.parentWorkflowId,parent);
+  assert.equal(linked?.workflowId,workflow);
+  const end=events.find(e=>e.kind==='invocation-end');
+  assert.equal(end?.requestStatus,'accepted');
+  assert.equal(end?.exitCode,1);
+  assert.equal(end?.cleanupFailed,true);
+});
+test('typed operation boundaries carry durations and failure category without error text',async()=>{
+  const events:TelemetryEvent[]=[];
+  const telemetry=createTelemetry('planning',event=>events.push(event));
+  const controller=new AbortController();
+  const budget=createOperationBudget(controller,{maxAttempts:2},()=>{},event=>telemetry.operation(event));
+  assert.equal(await budget.run('classifier',async()=>123),123);
+  await assert.rejects(budget.run('planner',async()=>{throw new GearFailure('provider-error','PRIVATE_ERROR');}),/PRIVATE_ERROR/);
+  await assert.rejects(budget.run('planner',async()=>assert.fail('no run')),/presupuesto/);
+  telemetry.finish({...finish,exitCode:1,failureCode:'attempt-budget-exceeded',abortedDuringWork:true});
+  const attempts=events.filter(e=>e.kind==='model-attempt');
+  assert.deepEqual(attempts.map(e=>[e.attempt,e.status]),[[1,'started'],[1,'completed'],[2,'started'],[2,'failed']]);
+  assert.ok(attempts.filter(e=>e.status!=='started').every(e=>typeof e.durationMs==='number'&&e.durationMs>=0));
+  assert.equal(attempts.at(-1)?.failureCode,'provider-error');
+  assert.equal(events.filter(e=>e.kind==='model-budget-exhausted').length,1);
+  assert.doesNotMatch(JSON.stringify(events),/PRIVATE_ERROR/);
+});
+test('cancellation and retries retain distinct events; arbitrary fields are never copied',async()=>{
+  const events:TelemetryEvent[]=[];
+  const telemetry=createTelemetry('classification',event=>events.push(event));
+  telemetry.operation({operation:'classifier',status:'retry-scheduled',retry:1,delayMs:5,...{privateText:'PRIVATE_RETRY'}});
+  telemetry.operation({operation:'PRIVATE_MODEL',status:'started',attempt:1} as unknown as OperationObservation);
+  const controller=new AbortController();
+  const budget=createOperationBudget(controller,{},()=>{},event=>telemetry.operation(event));
+  await assert.rejects(budget.run('classifier',async()=>{controller.abort();}),/cancelada/);
+  const attempt=events.find(e=>e.kind==='model-attempt'&&e.status==='cancelled');
+  assert.equal(attempt?.kind==='model-attempt'?attempt.failureCode:undefined,'cancelled');
+  assert.equal(events.filter(e=>e.kind==='retry-scheduled').length,1);
+  assert.doesNotMatch(JSON.stringify(events),/PRIVATE_/);
+});
+test('throwing observer cannot change prompt results or approvals, stream is framed',async()=>{
+  const telemetry=createTelemetry('direct',()=>{throw new Error('sink failure');});
+  const request=createRequest('direct','fixture');telemetry.linkRequest(request);
+  const lifecycle=createRequestLifecycle(request,()=>{},phase=>telemetry.phase(phase));
+  lifecycle.enter('executing');
+  const budget=createOperationBudget(new AbortController(),{},()=>{},event=>telemetry.operation(event));
+  assert.equal(await budget.run('direct',async()=>42),42);
+  telemetry.finish({...finish,requestStatus:'completed'});
+  const lines:string[]=[];
+  const enabled=optInTelemetry({YOUR_GEAR_TELEMETRY:'1'},['workspace','status'],line=>lines.push(line));
+  enabled?.finish(finish);
+  assert.equal(lines.length,2);
+  assert.ok(lines.every(line=>line.startsWith(TELEMETRY_PREFIX)&&line.endsWith('\n')));
+  assert.equal(JSON.parse(lines[0].slice(TELEMETRY_PREFIX.length)).mode,'inspection');
+});
