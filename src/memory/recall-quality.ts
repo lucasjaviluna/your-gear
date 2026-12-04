@@ -4,6 +4,7 @@ export const RECALL_QUALITY_VERSION=1;
 export type RecallQuality = Readonly<{
   candidates:number; eligible:number; rejected:number; duplicates:number; conflicts:number;
   selected:number; budgetOmitted:number; zeroOverlap:number; dated:number;
+  mode?:'bootstrap'; irrelevantOmitted?:number;
 }>;
 
 export function normalizeContent(value:string):string{
