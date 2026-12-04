@@ -4,6 +4,7 @@ import { safePreview } from '../verification-evidence.ts';
 import type { MemoryConfig } from './config.ts';
 import type { MemoryEntry, MemoryProvider } from './provider.ts';
 import { memoryScope } from './checkpoint.ts';
+import { currentMemoryDates, rankRecall, RECALL_QUALITY_VERSION, type RecallQuality } from './recall-quality.ts';
 import { GearFailure } from '../reliability/failure.ts';
 
 const MAX_QUERY=500;
@@ -13,8 +14,8 @@ const MAX_BYTES=6000;
 const MAX_ENTRY_BYTES=2400;
 const TYPES=['decision','discovery','pattern','preference'] as const;
 type Kind=typeof TYPES[number];
-export type RecallEntry=Readonly<{id:string;type:Kind;title:string;content:string}>;
-export type RecallSnapshot=Readonly<{entries:readonly RecallEntry[];bytes:number;digest:string;scopeDigest:string}>;
+export type RecallEntry=Readonly<{id:string;type:Kind;title:string;content:string;reviewAt?:string;expiresAt?:string}>;
+export type RecallSnapshot=Readonly<{entries:readonly RecallEntry[];bytes:number;digest:string;scopeDigest:string;registrationDigest:string}>;
 export type RecallResult=
   | {status:'approved';snapshot:RecallSnapshot}
   | {status:'disabled'|'not-configured'|'unavailable'|'rejected'|'empty'};
@@ -24,6 +25,7 @@ type Options=Location&{
   ask:(description:string)=>Promise<string>;
   connect?: (config:MemoryConfig,signal:AbortSignal)=>Promise<MemoryProvider>;
   onCleanupUncertain?:()=>void;
+  onQuality?:(quality:RecallQuality & {version:number})=>void;
 };
 const hash=(text:string)=>createHash('sha256').update(text).digest('hex');
 const check=(signal:AbortSignal)=>{if(signal.aborted)throw new GearFailure('cancelled','La ejecución fue cancelada.');};
@@ -44,8 +46,8 @@ function eligible(entry:MemoryEntry):boolean{
 }
 function projectEntry(entry:MemoryEntry):RecallEntry|undefined{
   if(!eligible(entry)||typeof entry.title!=='string'||!entry.title.trim()||
-    typeof entry.content!=='string'||!entry.content.trim())return undefined;
-  const row={id:entry.id,type:entry.type as Kind,title:entry.title,content:entry.content};
+    typeof entry.content!=='string'||!entry.content.trim()||!currentMemoryDates(entry))return undefined;
+  const row={id:entry.id,type:entry.type as Kind,title:entry.title,content:entry.content,...(entry.reviewAt===undefined?{}:{reviewAt:entry.reviewAt}),...(entry.expiresAt===undefined?{}:{expiresAt:entry.expiresAt})};
   // Never silently truncate an exact get response in Gear.
   if(Buffer.byteLength(JSON.stringify(row))>MAX_ENTRY_BYTES)return undefined;
   return Object.freeze(row);
@@ -54,17 +56,17 @@ export function assertRecallSnapshot(snapshot:RecallSnapshot):void{
   const encoded=JSON.stringify(snapshot.entries);
   if(!snapshot.entries.length||snapshot.entries.length>MAX_ENTRIES||
     Buffer.byteLength(encoded)!==snapshot.bytes||snapshot.bytes>MAX_BYTES||hash(encoded)!==snapshot.digest||
-    !/^[a-f0-9]{64}$/.test(snapshot.scopeDigest))throw new Error('Snapshot de memoria inválido.');
+    !/^[a-f0-9]{64}$/.test(snapshot.scopeDigest)||! /^[a-f0-9]{64}$/.test(snapshot.registrationDigest))throw new Error('Snapshot de memoria inválido.');
   const ids=new Set<string>();
   for(const row of snapshot.entries){
-    if(Object.keys(row).length!==4||!projectEntry(row)||ids.has(row.id))throw new Error('Entrada de recall inválida.');
+    if(Object.keys(row).some(key=>!['id','type','title','content','reviewAt','expiresAt'].includes(key))||!projectEntry(row)||ids.has(row.id))throw new Error('Entrada de recall inválida.');
     ids.add(row.id);
   }
 }
 export function assertRecallScope(location:Location,snapshot:RecallSnapshot):void{
   assertRecallSnapshot(snapshot);
   const {config}=resolveMemoryCapability(location,'optional');
-  if(!config||memoryScope(config)!==snapshot.scopeDigest)throw new Error('El alcance de memoria cambió; repetí la revisión antes de planificar.');
+  if(!config||memoryScope(config)!==snapshot.scopeDigest||hash(JSON.stringify(config))!==snapshot.registrationDigest)throw new Error('El alcance de memoria cambió; repetí la revisión antes de planificar.');
 }
 
 /** Only the adapter may read the configured project/area. Search results are
@@ -99,27 +101,37 @@ export async function recallForPlanning(query:string,options:Options):Promise<Re
     const candidates=await provider.search(query);
     check(options.signal);
     if(!Array.isArray(candidates)||candidates.length>MAX_CANDIDATES)throw new Error('Lista de candidatos inválida.');
-    const entries:RecallEntry[]=[];
-    const seen=new Set<string>(),contents=new Set<string>();
-    for(const candidate of candidates){
+    const rows:{entry:MemoryEntry;row:RecallEntry;index:number}[]=[];
+    const seen=new Set<string>();
+    let rejected=0,duplicateIds=0;
+    for(const [index,candidate] of candidates.entries()){
       check(options.signal);
-      if(entries.length>=MAX_ENTRIES)break;
-      if(!eligible(candidate)||seen.has(candidate.id))continue;
+      if(!eligible(candidate)){rejected++;continue;}
+      if(seen.has(candidate.id)){duplicateIds++;continue;}
       seen.add(candidate.id);
-      // Search returns possibly truncated excerpts. Read the exact ID again.
       if(!configMatches())return {status:'unavailable'};
       const full=await provider.get(candidate.id);
       check(options.signal);
       if(full.id!==candidate.id||full.type!==candidate.type||full.subjectKey!==candidate.subjectKey)
         throw new Error('El candidato de memoria cambió durante la lectura.');
       const row=projectEntry(full);
-      if(!row||contents.has(row.content))continue;
-      if(Buffer.byteLength(JSON.stringify([...entries,row]))>MAX_BYTES)continue;
-      contents.add(row.content);entries.push(row);
+      if(!row){rejected++;continue;}
+      rows.push({entry:full,row,index});
     }
+    const {ranked,conflicts,duplicates}=rankRecall(query,rows);
+    const entries:RecallEntry[]=[];
+    let budgetOmitted=0,zeroOverlap=0,dated=0;
+    for(const {row,overlap} of ranked){
+      if(entries.length>=MAX_ENTRIES||Buffer.byteLength(JSON.stringify([...entries,row]))>MAX_BYTES){budgetOmitted++;continue;}
+      entries.push(row);
+      if(overlap===0)zeroOverlap++;
+      if(row.reviewAt!==undefined||row.expiresAt!==undefined)dated++;
+    }
+    const quality={version:RECALL_QUALITY_VERSION,candidates:candidates.length,eligible:rows.length,rejected,duplicates:duplicates+duplicateIds,conflicts,selected:entries.length,budgetOmitted,zeroOverlap,dated};
+    try{options.onQuality?.(Object.freeze(quality));}catch{/* diagnostic only */}
     if(!entries.length)return {status:'empty'};
     const encoded=JSON.stringify(entries);
-    snapshot=Object.freeze({entries:Object.freeze(entries),bytes:Buffer.byteLength(encoded),digest:hash(encoded),scopeDigest:memoryScope(config)});
+    snapshot=Object.freeze({entries:Object.freeze(entries),bytes:Buffer.byteLength(encoded),digest:hash(encoded),scopeDigest:memoryScope(config),registrationDigest:hash(JSON.stringify(config))});
     assertRecallSnapshot(snapshot);
   }catch{
     check(options.signal);
