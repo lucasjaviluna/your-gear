@@ -460,7 +460,7 @@ La consulta se utiliza localmente, no se transmite al servidor. Dos aprobaciones
 
 ### Telemetría opt-in (8.A.1)
 
-En PowerShell, `$env:YOUR_GEAR_TELEMETRY = "1"`; en bash, `export YOUR_GEAR_TELEMETRY=1`. Con valor exacto 1, Your Gear añade a stderr líneas `Your Gear telemetry: <JSON>` con schema 3 (lector compatible con schema 1 y 2), runId, secuencia, timestamp UTC, tiempo transcurrido, vínculos de request/workflow/recuperación, fases, intentos de modelo y resultado final. No guarda archivos ni exporta datos externamente. Otros valores desactivan; --help/--version quedan intactos. No incluye deliberadamente prompts, contenido, rutas, errores libres ni eventos crudos del SDK. Las otras líneas de stderr conservan su comportamiento anterior: no compartir logs completos como si fueran telemetría sanitizada. Ver [Hito 8](docs/milestones/milestone-8.md) para alcance, límites y siguientes incrementos.
+En PowerShell, `$env:YOUR_GEAR_TELEMETRY = "1"`; en bash, `export YOUR_GEAR_TELEMETRY=1`. Con valor exacto 1, Your Gear añade a stderr líneas `Your Gear telemetry: <JSON>` con schema 3 (lector compatible con schema 1 y 2), runId, secuencia, timestamp UTC, tiempo transcurrido, vínculos de request/workflow/recuperación, fases, intentos de modelo y resultado final. No guarda archivos por defecto; el almacenamiento requiere un segundo opt-in (8.C.1). Nunca envía datos automáticamente. Otros valores desactivan; --help/--version quedan intactos. No incluye deliberadamente prompts, contenido, rutas, errores libres ni eventos crudos del SDK. Las otras líneas de stderr conservan su comportamiento anterior: no compartir logs completos como si fueran telemetría sanitizada. Ver [Hito 8](docs/milestones/milestone-8.md) para alcance, límites y siguientes incrementos.
 
 ### Inspección local de trazas (8.A.2)
 
@@ -472,8 +472,33 @@ Lee un archivo UTF-8 regular de hasta 8 MiB con eventos JSONL o líneas con pref
 
 ### Métricas de modelos y tokens (8.B.1)
 
-Con `YOUR_GEAR_TELEMETRY=1`, el evento model-attempt de inicio incluye el modelo seleccionado (provider, modelId, authMode) o null; al finalizar incluye usage (reportedTokens, unknownUsage, messages) como diferencia del presupuesto existente, no otra suma de eventos SDK. La inspección offline acepta schema 1 y 2 y devuelve modelMetrics por traza completa y agregado de runs completos: total y grupos byRoleAndModel, intentos, fallos/cancelaciones, duración y consumo. reportedTokens es subtotal conocido; totalTokens es null si falta uso, hay observaciones desconocidas o desbordamiento. No se calculan costes ni se estiman tokens faltantes. Modelos personalizados pueden contener identificadores sensibles: revisar antes de compartir telemetría. El modelo seleccionado no certifica el backend realmente utilizado. Excluye runs incompletos/invalid del agregado; revisar includedRuns/excludedRuns. Ver [Hito 8](docs/milestones/milestone-8.md).
+Con `YOUR_GEAR_TELEMETRY=1`, el evento model-attempt de inicio incluye el modelo seleccionado (provider, modelId, authMode) o null; al finalizar incluye usage (reportedTokens, unknownUsage, messages) como diferencia del presupuesto existente, no otra suma de eventos SDK. La inspección offline acepta schema 1, 2 y 3 y devuelve modelMetrics por traza completa y agregado de runs completos: total y grupos byRoleAndModel, intentos, fallos/cancelaciones, duración y consumo. reportedTokens es subtotal conocido; totalTokens es null si falta uso, hay observaciones desconocidas o desbordamiento. No se calculan costes ni se estiman tokens faltantes. Modelos personalizados pueden contener identificadores sensibles: revisar antes de compartir telemetría. El modelo seleccionado no certifica el backend realmente utilizado. Excluye runs incompletos/invalid del agregado; revisar includedRuns/excludedRuns. Ver [Hito 8](docs/milestones/milestone-8.md).
 
 ### Métricas de workflow (8.B.2)
 
 Con telemetría opt-in, `your-gear telemetry inspect trace.jsonl` incluye workflowMetrics para runs completos de schema 3. Observa categorías de respuestas humanas y tiempo de espera del callback, decisiones de autorización de herramientas y eventos de ejecución SDK por categoría read/write/edit/bash/mcp/other, operaciones y fases de conectores, resultados de tests y verificación, y estado final. No registra texto de gates, rutas, argumentos, resultados, nombres MCP ni identificadores arbitrarios de herramientas. Las categorías approval/review representan el canal de respuesta, no permisos; affirmed no implica que una acción haya sido autorizada o realizada. Los contadores de herramientas son observaciones independientes, no pares por call ID. Las operaciones de conectores pueden incluir aprobación, trabajo y cleanup; returned no certifica éxito. No sumar fases y operaciones ni tiempos solapados. coveredRuns, legacyRuns y excludedRuns separan cobertura. El lector acepta schema 1/2/3; las versiones previas no aportan estas métricas. Ver [Hito 8](docs/milestones/milestone-8.md).
+
+### Historial local y exportadores (8.C.1–8.C.2)
+
+Activar en PowerShell:
+
+```powershell
+$env:YOUR_GEAR_TELEMETRY = "1"
+$env:YOUR_GEAR_TELEMETRY_STORAGE = "1"
+$env:YOUR_GEAR_TELEMETRY_RETENTION_DAYS = "30"
+$env:YOUR_GEAR_TELEMETRY_MAX_RUNS = "64"
+```
+
+Bash: usar `export NOMBRE=valor` para las mismas variables. Los dos primeros valores deben ser exactamente 1. Se guardan únicamente eventos estructurados bajo `~/.your-gear/telemetry`, nunca stderr completo; sin cambiar gates ni stdout. Archivos JSONL por run, sufijo .open.jsonl mientras no se finaliza y .jsonl al cerrar. Retención (1–365 días, default 30) se aplica a archivos finalizados por mtime al asignar un nuevo run. Cuota 1–64 archivos (default 64), 128 KiB/300 eventos por run. Si se alcanza un límite o falla el almacenamiento se conserva lo observado y continúa el harness; no se eliminan automáticamente archivos pendientes. Consultar diagnóstico y copia de seguridad antes de retirar manualmente un pendiente; confirmar que su proceso terminó. Deshabilitar almacenamiento no borra historia.
+
+```powershell
+your-gear telemetry list --days 7
+your-gear telemetry show RUN_ID
+your-gear telemetry report --days 30
+your-gear telemetry prune --days 30
+your-gear telemetry export json --days 7
+your-gear telemetry export otlp --days 7
+your-gear telemetry export otlp --days 7 --endpoint http://127.0.0.1:4318/v1/metrics
+```
+
+List/show/report/exports locales son offline y devuelven JSON a stdout. El formato json de export es agregado, otlp genera gauges de muestra histórica (no contadores acumulativos). Con endpoint se exige TTY, muestra completa y aprobación del destino y payload exactos; solo HTTPS con TLS validado o HTTP 127.0.0.1 literal, /v1/metrics, sin credenciales/query/fragmentos, sin redirección ni retry. No se envían nombres de modelo, IDs de runs/workflows, prompts ni datos por archivo. No sumar muestras repetidas. No autenticación de colector ni envío periódico en este corte. Piloto real pendiente. Consultar [Hito 8](docs/milestones/milestone-8.md) para límites, exit codes, mantenimiento y configuración de Collector.
