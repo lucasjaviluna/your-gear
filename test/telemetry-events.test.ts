@@ -31,7 +31,7 @@ test('one run correlates auto handoff, workflow and phases in monotonic sequence
   telemetry.phase('verifying');
   assert.equal(new Set(events.map(e=>e.runId)).size,1);
   assert.deepEqual(events.map(e=>e.seq),events.map((_,i)=>i+1));
-  assert.ok(events.every((e,i)=>e.schema===1&&e.elapsedMs>=(events[i-1]?.elapsedMs??0)));
+  assert.ok(events.every((e,i)=>e.schema===2&&e.elapsedMs>=(events[i-1]?.elapsedMs??0)));
   assert.equal(events.filter(e=>e.kind==='invocation-start').length,1);
   assert.equal(events.filter(e=>e.kind==='request-linked').length,1);
   assert.equal(events.filter(e=>e.kind==='workflow-linked').length,1);
