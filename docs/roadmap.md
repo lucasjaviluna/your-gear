@@ -62,8 +62,8 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 | ---- | -------------------------- | --------- |
 | 4    | Unified Request Management | 4.A–C.2 integrados; aceptación real pendiente |
 | 5    | Connector Management       | 5.A.1–C.1 y preparación de 5.C.2 integrados; aceptación real pendiente |
-| 6    | Reliability & Resilience   | 6.A–B integrados; 6.C.1–C.2 en revisión; aceptación real pendiente |
-| 7    | Advanced Context & Memory  | Pendiente |
+| 6    | Reliability & Resilience   | 6.A–C integrados; CI verde; aceptación real pendiente |
+| 7    | Advanced Context & Memory  | 7.A.1 en revisión |
 | 8    | Telemetry & Observability  | Pendiente |
 | 9    | Developer Experience & TUI | Pendiente |
 | 10   | Production Readiness       | Pendiente |
@@ -97,7 +97,7 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 
 - 6.A: taxonomía de errores, resultados accionables, límites de tiempo e intentos, cancelación propagada. [6.A.1](milestones/milestone-6.md): errores tipados y deadline cooperativo opt-in; 6.A.2: límites cooperativos por prompt SDK y presupuesto compartido de invocaciones, integrado.
 - 6.B.1–B.2: retry opt-in de sesiones sin herramientas ante código de transporte transitorio, jitter y presupuesto compartido de retries y tokens reportados. Coordinación explícita con settings Pi 1.6.0; no repetir direct/executor ni interpretar errores ambiguos. Ver [Hito 6](milestones/milestone-6.md). Integrado.
-- 6.C.1–C.2: reconciliación local por huellas, recuperación manual de task parcial, lock exclusivo por workspace y pruebas de interrupción. En revisión; [aceptación real](spikes/milestone-6-acceptance.md) pendiente.
+- 6.C.1–C.2: reconciliación local por huellas, recuperación manual de task parcial, lock exclusivo por workspace y pruebas de interrupción. Integrado mediante PR #47 (CI 47028228474); [aceptación real](spikes/milestone-6-acceptance.md) pendiente.
 
 **Criterio:** pruebas deterministas demuestran límites ante fallos transitorios, no repetición ciega de escrituras/efectos inciertos, cancelación y gates renovados. Escenarios de caída, recuperación y recursos externos verifican estados conocidos e inciertos sin prometer exactly-once ni rollback universal.
 
@@ -105,8 +105,8 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 
 **Objetivo:** conocimiento técnico reutilizable entre tareas, presupuestos de contexto y RAG documental desacoplado.
 
-- 7.A: bootstrap de memoria relevante, decisiones/hallazgos curados, recuperación por proyecto y reglas de minimización.
-- 7.B: selección y evaluación de contexto, procedencia, vigencia, deduplicación y límites; recall como evidencia no confiable, no autoridad.
+- 7.A: [7.A.1 recall de memoria técnica para planner](milestones/milestone-7.md) en revisión; 7.A.2 captura curada con aprobación; 7.A.3 bootstrap y evaluación de recuperación por proyecto/minimización. No confundir con checkpoints de recuperación.
+- 7.B: 7.B.1 selección y presupuesto de contexto; 7.B.2 evaluación de procedencia, vigencia y deduplicación; recall como evidencia no confiable, no autoridad.
 - 7.C: conector RAG externo opcional, basado en caso real; no crear índice vectorial propio en el core.
 
 **Criterio:** tarea real usa contexto autorizado y trazable, con comparativa de calidad y consumo frente a baseline sin memoria. Desactivación o fallo no rompe flujos independientes; no se filtran scopes ni se restauran permisos. Validar memoria real, no solo fixture.
