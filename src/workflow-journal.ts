@@ -18,6 +18,8 @@ const next: Record<Phase, readonly Stage[]> = {
 const terminals = new Set<string>(['accepted','needs-review','inconclusive','cancelled','blocked','failed']);
 const earlyTerminals = new Set<string>(['cancelled','blocked','failed']);
 type Metadata =
+  | {kind:'document-recall';status:'approved';count:number;bytes:number;digest:string;registrationDigest:string}
+  | {kind:'document-recall';status:'disabled'|'not-configured'|'unavailable'|'rejected'|'empty'}
   | { kind:'memory-recall'; status:'approved'; count:number; bytes:number; digest:string; scopeDigest:string }
   | { kind:'memory-recall'; status:'disabled'|'not-configured'|'unavailable'|'rejected'|'empty' }
   | { kind: 'effect-baseline'; files: {pathDigest:string;contentDigest:string}[] }
@@ -71,6 +73,10 @@ function metadataValid(value: unknown, stage: Stage): value is Metadata {
       });
     }
     case 'external-inspection': return stage==='context-review'&&keys(['kind']);
+    case 'document-recall':
+      return stage==='context-review'&&(m.status==='approved'
+        ? keys(['kind','status','count','bytes','digest','registrationDigest'])&&count(m.count)&&Number(m.count)>=1&&Number(m.count)<=3&&count(m.bytes)&&Number(m.bytes)>0&&Number(m.bytes)<=6000&&digest(m.digest)&&digest(m.registrationDigest)
+        : keys(['kind','status'])&&one(m.status,['disabled','not-configured','unavailable','rejected','empty']));
     case 'memory-recall':
       return stage==='context-review' && (m.status==='approved'
         ? keys(['kind','status','count','bytes','digest','scopeDigest'])&&count(m.count)&&Number(m.count)>=1&&Number(m.count)<=3&&count(m.bytes)&&Number(m.bytes)>0&&Number(m.bytes)<=6000&&digest(m.digest)&&digest(m.scopeDigest)
