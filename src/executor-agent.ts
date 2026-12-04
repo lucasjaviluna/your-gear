@@ -1,4 +1,5 @@
 import { controlledPiRetrySettings } from './reliability/retry.ts';
+import {measureToolAuthorization,observeToolExecution,type WorkflowObserver} from './telemetry/workflow-observation.ts';
 import type { SelectedModel } from './telemetry/model-identity.ts';
 import type { OperationBudget } from './reliability/operation-budget.ts';
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
@@ -26,7 +27,7 @@ export const SDD_EXECUTOR_SYSTEM_PROMPT = [
 ].join('\n');
 
 export async function createExecutorSession(options: Pick<Options, 'cwd' | 'agentDir' | 'modelRuntime' | 'model'> & { cwd: string; agentDir: string },
-  approve: Approval, signal: AbortSignal, writeScope?: readonly string[], systemPrompt=EXECUTOR_SYSTEM_PROMPT) {
+  approve: Approval, signal: AbortSignal, writeScope?: readonly string[], systemPrompt=EXECUTOR_SYSTEM_PROMPT, observeWorkflow?:WorkflowObserver) {
   const { cwd, agentDir } = options;
   const tools = ['read', 'write', 'edit'];
   const scopedWrites = writeScope ? new Set(writeScope.map(path => {
@@ -44,7 +45,7 @@ export async function createExecutorSession(options: Pick<Options, 'cwd' | 'agen
     cwd, agentDir, settingsManager, systemPrompt,
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
     extensionFactories: [pi => {
-      pi.on('tool_call', async event => {
+      pi.on('tool_call', async event => measureToolAuthorization(event.toolName,async()=>{
         if (halted || signal.aborted || !tools.includes(event.toolName)) return block('Ejecución detenida o herramienta no autorizada.');
         if (scopedWrites && (event.toolName === 'write' || event.toolName === 'edit')) {
           const path = event.input && typeof event.input === 'object' && 'path' in event.input && typeof event.input.path === 'string'
@@ -61,7 +62,7 @@ export async function createExecutorSession(options: Pick<Options, 'cwd' | 'agen
         const current = decideTool({ cwd, toolName: event.toolName, input: event.input });
         if (current.type === 'deny' || current.type !== original.type || current.reason !== original.reason) return block('La operación cambió durante la aprobación.');
         return undefined;
-      });
+      },observeWorkflow));
     }],
   });
   await loader.reload();
@@ -76,12 +77,13 @@ export async function createExecutorSession(options: Pick<Options, 'cwd' | 'agen
   return { session, blockedCalls: () => blockedCalls };
 }
 
-export async function executeWithSession(executor: Awaited<ReturnType<typeof createExecutorSession>>, message: string, signal: AbortSignal, budget?: OperationBudget, model?:SelectedModel): Promise<ExecutionReport> {
+export async function executeWithSession(executor: Awaited<ReturnType<typeof createExecutorSession>>, message: string, signal: AbortSignal, budget?: OperationBudget, model?:SelectedModel,observeWorkflow?:WorkflowObserver): Promise<ExecutionReport> {
   const { session } = executor;
   const output = createResponseOutput(() => {});
   let toolErrors = 0;
   const unsubscribe = session.subscribe(event => {
     budget?.observe(event);
+    observeToolExecution(event,observeWorkflow);
     output.onEvent(event);
     if (event.type === 'tool_execution_end' && event.isError) toolErrors++;
   });

@@ -28,6 +28,7 @@ import { redactError } from './response-output.ts';
 import { createRequestLifecycle, resolveRequestStatus, type RequestLifecycle } from './request-lifecycle.ts';
 import { createRequest, requestOutcome, formatRequestOutcome, taskRouteStatus, workflowOutcomeStatus, type RequestIdentity, type RequestStatus } from './request.ts';
 
+import {measureGate,measureConnector,observe,type WorkflowObserver} from './telemetry/workflow-observation.ts';
 import {selectedModelIdentity} from './telemetry/model-identity.ts';
 import { optInTelemetry,type Telemetry } from './telemetry/events.ts';
 import type { FailureCode } from './reliability/failure.ts';
@@ -53,6 +54,8 @@ function reason<T>(state:CliState,operation:ReasoningOperation,action:()=>Promis
 }
 
 async function main(controller: AbortController, state: CliState, args: readonly string[] = process.argv.slice(2), handoff?: AutoHandoff): Promise<void> {
+  const observer:WorkflowObserver|undefined=state.telemetry?event=>state.telemetry?.workflow(event):undefined;
+  const approve=(description:string)=>measureGate('approval',()=>requestApproval(description,controller.signal,()=>controller.abort()),controller.signal,observer);
   if (Number(process.versions.node.split('.')[0]) < 22 ||
       (Number(process.versions.node.split('.')[0]) === 22 && Number(process.versions.node.split('.')[1]) < 19)) {
     throw new Error('Se requiere Node.js >=22.19.0 (requisito de Pi SDK 1.6.0).');
@@ -84,10 +87,11 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const { parseCapabilityCheck } = await import('./connectors/capabilities.ts');
       const { probeCapability } = await import('./connectors/probe.ts');
       const { safePreview } = await import('./verification-evidence.ts');
-      const result = await probeCapability({cwd:process.cwd(),agentDir:join(homedir(),'.your-gear')},parseCapabilityCheck(args.slice(2)),{
+      const selection=parseCapabilityCheck(args.slice(2));
+      const result = await measureConnector(selection.kind,'probe',()=>probeCapability({cwd:process.cwd(),agentDir:join(homedir(),'.your-gear')},selection,{
         interactive:Boolean(stdin.isTTY && stdout.isTTY && stderr.isTTY),
-        signal:controller.signal, approve:description=>requestApproval(description,controller.signal,()=>controller.abort()),
-      });
+        signal:controller.signal, approve,observeWorkflow:observer,
+      }),controller.signal,observer,r=>r.status);
       stdout.write(safePreview(result) + '\n');
       if (result.status === 'cancelled') process.exitCode = 130;
       else if (result.outcome === 'blocked') process.exitCode = 1;
@@ -117,7 +121,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         {kind:'sdd',requirement:'required',script:args[2],change:args[3]});
     };
     const approveSddProcess = async (description:string) => {
-      const accepted=await requestApproval(description,controller.signal,()=>controller.abort());
+      const accepted=await approve(description);
       if (accepted) requireConnectorEnabled(join(homedir(),'.your-gear'),'sdd');
       return accepted;
     };
@@ -148,7 +152,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       journal.transition('classifying'); journal.transition('route-review');
       journal.record({kind:'route',recommended:handoff?.assessment.recommendedRoute ?? 'sdd',decision:'sdd'});
       journal.transition('context-review');
-      const approval=(description:string)=>requestApproval(description,controller.signal,()=>controller.abort());
+      const approval=approve;
       const ask=async(description:string)=>{
         const answer=(await approval(description))?'s':'n';
         if(description.startsWith('Revisar código y pruebas seleccionados') && answer==='s') {
@@ -177,7 +181,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       state.lifecycle?.markPossibleEffects();
       const result=await planOpenSpec({cwd,script:run.script,change:run.change,files,contextFiles:run.contextFiles,
         verificationTests:run.verificationTests,writePaths:run.writePaths,request:run.request,interactive:true,signal:controller.signal,
-        approve:approveSddProcess,ask,complete:async message=>{
+        approve:approveSddProcess,observeWorkflow:observer,ask,complete:async message=>{
           const {createToolFreeSession,runToolFreeSession}=await import('./tool-free-agent.ts');
           journal.transition('planning'); state.lifecycle?.enter('planning');
           const runtime=await getRuntime(), model=await selectModel(plannerConfig,runtime);
@@ -209,12 +213,12 @@ async function main(controller: AbortController, state: CliState, args: readonly
           const session=await createExecutorSession({cwd,agentDir,modelRuntime:runtime,model},async description=>{
             const accepted=(await ask('¿Autorizar '+description+'? [s/N] ')).trim().toLowerCase()==='s';
             journal.record({kind:'tool-approval',approved:accepted}); return accepted;
-          },controller.signal,writeScope,SDD_EXECUTOR_SYSTEM_PROMPT);
+          },controller.signal,writeScope,SDD_EXECUTOR_SYSTEM_PROMPT,observer);
           try {
             if(refreshSddContext(cwd,result.source,controller.signal).digest!==context.digest)
               throw new Error('El contexto cambió antes de iniciar el ejecutor SDD.');
           } catch(error) { session.session.dispose(); throw error; }
-          return executeWithSession(session,message,controller.signal,state.budget,selectedModelIdentity(model,executorConfig.authMode));
+          return executeWithSession(session,message,controller.signal,state.budget,selectedModelIdentity(model,executorConfig.authMode),observer);
         }});
       if(execution.status!=='awaiting-verification'){
         journal.finish(execution.status); state.status = execution.status; stdout.write(safePreview({workflowId:journal.id,...execution})+'\n'); process.exitCode=1; return;
@@ -228,6 +232,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
           journal.record({kind:'verification-gate',gate:'test',approved:answer.trim().toLowerCase()==='s'});
           return answer;
         },controller.signal); tests.push(evidence);
+        observe(observer,{kind:'test-result',status:evidence.status});
         journal.record({kind:'test',status:evidence.status,exitCode:evidence.exitCode,outputTruncated:evidence.outputTruncated});
         if(evidence.status!=='exit-zero')break;
       }
@@ -241,6 +246,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
           const {createVerifierSession,verifyWithSession}=await import('./verifier-agent.ts');
           return reason(state,'verifier',async()=>verifyWithSession(await createVerifierSession({cwd,agentDir,modelRuntime:runtime,model}),message,controller.signal,state.budget,selectedModelIdentity(model,verifierConfig.authMode)));
         }});
+      observe(observer,{kind:'verification-result',status:verification.status,supported:verification.criteria.filter(row=>row.status==='supported').length,total:result.plan.acceptanceCriteria.length});
       journal.record({kind:'verification',status:verification.status,supported:verification.criteria.filter(row=>row.status==='supported').length,total:result.plan.acceptanceCriteria.length});
       journal.finish(verification.status);
       state.status = workflowOutcomeStatus(execution, verification);
@@ -256,8 +262,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const cwd = resolve(process.cwd()), agentDir = join(homedir(), '.your-gear');
       ensureWorkspace(state,controller.signal);
       const result = await planOpenSpec({cwd, script:args[2], change:args[3], files:args.slice(4), interactive:true,
-        signal:controller.signal, approve:approveSddProcess,
-        ask:async description => (await requestApproval(description, controller.signal, () => controller.abort())) ? 's' : 'n',
+        signal:controller.signal, approve:approveSddProcess,observeWorkflow:observer,
+        ask:async description => (await approve(description)) ? 's' : 'n',
         complete:async message => {
           const config = readConfiguration(['plan'], process.env, readSettings(cwd,agentDir), 'planner');
           const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
@@ -286,8 +292,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const { safePreview } = await import('./verification-evidence.ts');
       ensureWorkspace(state,controller.signal);
       const result = await reviewOpenSpec({cwd:process.cwd(), script:args[2], change:args[3], files:args.slice(4), interactive:true,
-        signal:controller.signal, approve:approveSddProcess,
-        ask:async description => (await requestApproval(description, controller.signal, () => controller.abort())) ? 's' : 'n'});
+        signal:controller.signal, approve:approveSddProcess,observeWorkflow:observer,
+        ask:async description => (await approve(description)) ? 's' : 'n'});
       stdout.write(safePreview({status:result.status, ...(result.context ? {paths:result.context.entries.map(e=>e.path), digest:result.context.digest} : {})}) + '\n');
       if (result.status !== 'reviewed') process.exitCode = 1;
       return;
@@ -298,7 +304,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
     const { inspectOpenSpec } = await import('./openspec-inspect.ts');
     const { safePreview } = await import('./verification-evidence.ts');
     ensureWorkspace(state,controller.signal);
-    const result = await inspectOpenSpec({cwd:process.cwd(), script:args[2], change:args[3], interactive:Boolean(stdin.isTTY && stdout.isTTY), signal:controller.signal, approve:approveSddProcess});
+    const result = await inspectOpenSpec({cwd:process.cwd(), script:args[2], change:args[3], interactive:Boolean(stdin.isTTY && stdout.isTTY), signal:controller.signal, approve:approveSddProcess,observeWorkflow:observer});
     stdout.write(safePreview(result) + '\n');
     return;
   }
@@ -307,10 +313,10 @@ async function main(controller: AbortController, state: CliState, args: readonly
     const input=parseCapture(args.slice(2));
     if(!stdin.isTTY||!stdout.isTTY||!stderr.isTTY)throw new Error('La captura requiere terminal interactiva.');
     ensureWorkspace(state,controller.signal);
-    const result=await captureMemory(input,{cwd:process.cwd(),agentDir:join(homedir(),'.your-gear'),signal:controller.signal,interactive:true,
-      approve:description=>requestApproval(description,controller.signal,()=>controller.abort()),
-      onUncertain:()=>{state.journalUncertain=true;},
-    });
+    const result=await measureConnector('memory','capture',()=>captureMemory(input,{cwd:process.cwd(),agentDir:join(homedir(),'.your-gear'),signal:controller.signal,interactive:true,
+      approve,
+      onUncertain:()=>{state.journalUncertain=true;observe(observer,{kind:'connector-phase',connector:'memory',phase:'cleanup-uncertain'});},
+    }),controller.signal,observer,r=>r.status);
     stdout.write(JSON.stringify(result)+'\n');
     if(result.status!=='stored')process.exitCode=1;
     return;
@@ -321,13 +327,13 @@ async function main(controller: AbortController, state: CliState, args: readonly
     const { safePreview } = await import('./verification-evidence.ts');
     const command=parseMemoryCommand(args.slice(1));
     if(args[1]!=='status' && stdin.isTTY && stdout.isTTY)ensureWorkspace(state,controller.signal);
-    const result = await runMemoryCommand(command, {
+    const result = await measureConnector('memory','command',()=>runMemoryCommand(command, {
       cwd: process.cwd(), agentDir: join(homedir(), '.your-gear'),
       interactive: Boolean(stdin.isTTY && stdout.isTTY), signal: controller.signal,
-      approve: description => requestApproval(description, controller.signal, () => controller.abort()),
+      approve,
       connect: config => connectYtk(config, controller.signal),
-      observe: phase => { stderr.write('Your Gear connector: memory ' + phase + '\n'); },
-    });
+      observe: phase => { observe(observer,{kind:'connector-phase',connector:'memory',phase});stderr.write('Your Gear connector: memory ' + phase + '\n'); },
+    }),controller.signal,observer);
     stdout.write(safePreview(result) + '\n');
     return;
   }
@@ -386,7 +392,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
   let request = autoInput?.prompt ?? (classify && !assisted ? analysisPrompt(planningArgs?.promptArgs ?? args.slice(1)) : undefined);
   const autoRequest = auto && request !== undefined ? createRequest('auto', request) : undefined;
   if (autoRequest) beginRequest(state, autoRequest,controller.signal);
-  const ask = async (description: string): Promise<string> => {
+  const ask = (description: string): Promise<string> => measureGate('review',async()=>{
     const rl = createInterface({ input: stdin, output: stderr });
     const onInterrupt = () => { controller.abort(); rl.close(); };
     rl.on('SIGINT', onInterrupt);
@@ -395,15 +401,15 @@ async function main(controller: AbortController, state: CliState, args: readonly
     try { return await Promise.race([rl.question(description, { signal: controller.signal }), closed]); }
     catch { return ''; }
     finally { rl.off('SIGINT', onInterrupt); rl.off('close', onClose); rl.close(); }
-  };
+  },controller.signal,observer);
 
   let assistedDigest: string | undefined;
-  const memoryOptions = { cwd: process.cwd(), agentDir: join(homedir(), '.your-gear'), ask, signal: controller.signal, warn: (message:string) => stderr.write(message) };
+  const memoryOptions = { observeWorkflow:observer,cwd: process.cwd(), agentDir: join(homedir(), '.your-gear'), ask, signal: controller.signal, warn: (message:string) => stderr.write(message) };
   if(recovering)ensureWorkspace(state,controller.signal);
   if (recovering && args.length === 1) {
     const { listRecoveries } = await import('./memory/workflow-memory.ts');
     const { safePreview } = await import('./verification-evidence.ts');
-    stdout.write(safePreview(await listRecoveries(memoryOptions)) + '\n');
+    stdout.write(safePreview(await measureConnector('memory','list-recoveries',()=>listRecoveries(memoryOptions),controller.signal,observer)) + '\n');
     stderr.write('Seleccioná un UUID y ejecutá --recover ID --verify-test archivo. Los registros sin cierre podrían seguir activos.\n');
     return;
   }
@@ -411,7 +417,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
   if (assisted && taskArgs) {
     const { recoverFromMemory } = await import('./memory/workflow-memory.ts');
     let restored;
-    try { restored = await recoverFromMemory(memoryOptions,args[1],taskArgs.files); }
+    try { restored = await measureConnector('memory','recover',()=>recoverFromMemory(memoryOptions,args[1],taskArgs.files),controller.signal,observer,r=>r?'returned':'rejected'); }
     catch (error) {
       if (controller.signal.aborted) throw error;
       throw new Error('No se pudo recuperar memoria válida. Usá --recover ID --context archivo --verify-test archivo "trabajo pendiente" para recuperación manual.');
@@ -534,8 +540,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
         stderr.write(`Your Gear auto: simple -> direct (${directModel.provider}/${directModel.id})\n`);
         state.lifecycle?.enter('executing');
         const directResult = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model: directModel }, {
-          interactive: Boolean(stdin.isTTY && stdout.isTTY && stderr.isTTY), signal: controller.signal, budget:state.budget,selectedModel:selectedModelIdentity(directModel,directConfig.authMode),
-          approve: description => requestApproval(description, controller.signal, () => controller.abort()),
+          interactive: Boolean(stdin.isTTY && stdout.isTTY && stderr.isTTY), signal: controller.signal, budget:state.budget,selectedModel:selectedModelIdentity(directModel,directConfig.authMode),observeWorkflow:observer,
+          approve: description => approve(description),
           output: text => { state.lifecycle?.markResponse(text); stdout.write(text); },
           diagnostic: text => { stderr.write(text); },
         });
@@ -602,12 +608,12 @@ async function main(controller: AbortController, state: CliState, args: readonly
       let recallStatus:import('./context-evaluation.ts').PlanningEvaluation['recallStatus']='baseline';
       const usesRecall=!!(recallOptions.query||recallOptions.bootstrap);
       if(usesRecall){
-        const recalled=await recallForPlanning(recallOptions.query??classificationRequest,{
+        const recalled=await measureConnector('memory',recallOptions.bootstrap?'bootstrap':'recall',()=>recallForPlanning(recallOptions.query??classificationRequest,{
           bootstrap:recallOptions.bootstrap,maxBytes:remainingRecallBytes,
           ...memoryOptions,
           onQuality:quality=>{stderr.write('Your Gear memory quality: '+JSON.stringify(quality)+'\n');},
-          onCleanupUncertain:()=>{state.journalUncertain=true;state.lifecycle?.markCleanupFailure();},
-        });
+          onCleanupUncertain:()=>{state.journalUncertain=true;state.lifecycle?.markCleanupFailure();observe(observer,{kind:'connector-phase',connector:'memory',phase:'cleanup-uncertain'});},
+        }),controller.signal,observer,r=>r.status);
         recallStatus=recalled.status;
         if(recalled.status==='approved'){
           recall=recalled.snapshot;
@@ -621,10 +627,10 @@ async function main(controller: AbortController, state: CliState, args: readonly
         if(collectContext(cwd,contextFiles,controller.signal,contextPolicy).digest!==context.digest)throw new Error('El contexto local cambió durante recall; repetí la revisión.');
       }
       if(ragOptions.query){
-        const result=await documentsForPlanning(ragOptions.query,{
+        const result=await measureConnector('rag','document-recall',()=>documentsForPlanning(ragOptions.query!,{
           ...memoryOptions,maxBytes:remainingRecallBytes,
           onSelection:counts=>stderr.write('Your Gear document selection: '+JSON.stringify(counts)+'\n'),
-        });
+        }),controller.signal,observer,r=>r.status);
         if(result.status==='approved'){
           documents=result.snapshot;
           const metadata={kind:'document-recall' as const,status:'approved' as const,count:documents.entries.length,bytes:documents.bytes,digest:documents.digest,registrationDigest:documents.registrationDigest};
@@ -673,7 +679,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       journal?.record({ kind: 'plan', digest: plan.digest, version: plan.version, criteria: plan.acceptanceCriteria.length, decision: planDecision.status });
       if (useMemory && journal && planDecision.status === 'approved') {
         const { openWorkflowMemory } = await import('./memory/workflow-memory.ts');
-        state.memory = await openWorkflowMemory(memoryOptions,journal,plan,context.entries.map(e=>e.path));
+        state.memory = await measureConnector('memory','workflow-open',()=>openWorkflowMemory(memoryOptions,journal,plan,context.entries.map(e=>e.path)),controller.signal,observer,r=>r?'returned':'degraded');
         await state.memory?.checkpoint('plan','Plan histórico aprobado; ninguna implementación confirmada en este checkpoint.');
       }
       if (executing && executorConfig) {
@@ -701,7 +707,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
                 journal?.record({ kind: 'tool-approval', approved });
                 return approved;
               },
-              controller.signal);
+              controller.signal,undefined,undefined,observer);
             try {
               if(recall)assertRecallScope({cwd,agentDir},recall);
               if(documents)assertDocumentScope({cwd,agentDir},documents);
@@ -712,7 +718,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
               executor.session.dispose();
               throw error;
             }
-            return executeWithSession(executor, message, controller.signal,state.budget,selectedModelIdentity(executorModel,executorConfig.authMode));
+            return executeWithSession(executor, message, controller.signal,state.budget,selectedModelIdentity(executorModel,executorConfig.authMode),observer);
           },
         });
         const tests: TestEvidence[] = [];
@@ -731,6 +737,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
                   return answer;
                 }, controller.signal);
                 tests.push(test);
+                observe(observer,{kind:'test-result',status:test.status});
                 journal?.record({ kind: 'test', status: test.status, exitCode: test.exitCode, outputTruncated: test.outputTruncated });
                 if (test.status !== 'exit-zero') break;
               }
@@ -756,6 +763,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
           }
         }
         if (verification) {
+          observe(observer,{kind:'verification-result',status:verification.status,supported:verification.criteria.filter(c=>c.status==='supported').length,total:plan.acceptanceCriteria.length});
           journal?.record({ kind: 'verification', status: verification.status, supported: verification.criteria.filter(c => c.status === 'supported').length, total: plan.acceptanceCriteria.length });
           await state.memory?.checkpoint('verification','Resultado histórico de revisión: '+verification.status+'; criterios respaldados: '+verification.criteria.filter(c=>c.status==='supported').length+'/'+plan.acceptanceCriteria.length+'. No certifica el estado actual.');
           journal?.finish(verification.status);
@@ -784,8 +792,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
   if (!directRequest) throw new Error('Falta la solicitud directa.');
   state.lifecycle?.enter('executing');
   const result = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model }, {
-    interactive: Boolean(stdin.isTTY && stdout.isTTY), signal: controller.signal, budget:state.budget,selectedModel:selectedModelIdentity(model,config.authMode),
-    approve: description => requestApproval(description, controller.signal, () => controller.abort()),
+    interactive: Boolean(stdin.isTTY && stdout.isTTY), signal: controller.signal, budget:state.budget,selectedModel:selectedModelIdentity(model,config.authMode),observeWorkflow:observer,
+    approve: description => approve(description),
     output: text => { state.lifecycle?.markResponse(text); stdout.write(text); },
     diagnostic: text => { stderr.write(text); },
   });

@@ -1,4 +1,5 @@
 import { controlledPiRetrySettings } from './reliability/retry.ts';
+import {measureToolAuthorization,observeToolExecution,observe,measureConnector, type WorkflowObserver} from './telemetry/workflow-observation.ts';
 import type { SelectedModel } from './telemetry/model-identity.ts';
 import type { OperationBudget } from './reliability/operation-budget.ts';
 import { createRequest, requestOutcome, type Request, type RequestOutcome } from './request.ts';
@@ -29,6 +30,7 @@ type DirectPorts = {
   signal: AbortSignal;
   budget?: OperationBudget;
   selectedModel?:SelectedModel;
+  observeWorkflow?:WorkflowObserver;
   approve: (description: string) => Promise<boolean>;
   output: (text: string) => void;
   diagnostic: (text: string) => void;
@@ -83,7 +85,7 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
     noExtensions: true, noSkills: true, noPromptTemplates: true,
     noThemes: true, noContextFiles: true, additionalSkillPaths: skillPath ? [skillPath] : [],
     extensionFactories: [...(mcpServer ? [controlledMcpExtension(mcpServer, agentDir)] : []), (pi) => { pi.on('tool_call', async (event) => {
-      const result = await authorize(event);
+      const result = await measureToolAuthorization(event.toolName,()=>authorize(event),ports.observeWorkflow,mcpTools);
       if (result?.block) ports.diagnostic(`Your Gear: herramienta ${event.toolName} bloqueada: ${result.reason}\n`);
       return result;
     }); }],
@@ -104,6 +106,7 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
   const traceTool = createToolTrace((text) => ports.diagnostic(text), mcpTools);
   const unsubscribe = session.subscribe((event) => {
     ports.budget?.observe(event);
+    observeToolExecution(event,ports.observeWorkflow,mcpTools);
     output.onEvent(event);
     if (event.type === 'tool_execution_start' || event.type === 'tool_execution_end') traceTool(event);
   });
@@ -128,7 +131,7 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
     };
     if (mcpServer) {
       lifecycleOwnsShutdown = true;
-      await withConnectorLifecycle({
+      await measureConnector('mcp','direct-session',()=>withConnectorLifecycle({
         signal,
         start: async () => {
           await session.bindExtensions({});
@@ -137,8 +140,8 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
         },
         run: prompt,
         close: shutdownMcp,
-        observe: phase => ports.diagnostic('Your Gear connector: mcp ' + phase + '\n'),
-      });
+        observe: phase => {observe(ports.observeWorkflow,{kind:'connector-phase',connector:'mcp',phase});ports.diagnostic('Your Gear connector: mcp ' + phase + '\n');},
+      }),signal,ports.observeWorkflow);
     } else await prompt();
   } finally {
     signal.removeEventListener('abort', onAbort);

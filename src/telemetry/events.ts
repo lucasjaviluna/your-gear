@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import {projectWorkflowObservation,type WorkflowObservation} from './workflow-observation.ts';
 import {parseSelectedModel,parseAttemptUsage,type SelectedModel,type AttemptUsage} from './model-identity.ts';
 import type { RequestIdentity,RequestRoute,RequestStatus } from '../request.ts';
 import type { RequestPhase } from '../request-lifecycle.ts';
@@ -6,7 +7,7 @@ import type { FailureCode } from '../reliability/failure.ts';
 import type { ModelOperation,OperationObservation } from '../reliability/operation-budget.ts';
 
 export const TELEMETRY_PREFIX='Your Gear telemetry: ';
-export const TELEMETRY_SCHEMA=2;
+export const TELEMETRY_SCHEMA=3;
 export type InvocationKind='direct'|'auto'|'task'|'recovery'|'classification'|'route-review'|'planning'|'sdd'|'connector'|'memory'|'inspection'|'auth'|'models';
 export const routes=['direct','task','sdd','auto'] as const;
 export const phases=['preparing','classifying','route-review','context-review','planning','plan-review','execution-review','executing','verifying'] as const;
@@ -35,7 +36,7 @@ export function invocationKind(args:readonly string[]):InvocationKind{
   }
 }
 
-type Payload=
+type Payload=WorkflowObservation
   | {kind:'invocation-start';mode:InvocationKind}
   | {kind:'request-linked';route:RequestRoute}
   | {kind:'workflow-linked';parentWorkflowId?:string}
@@ -44,7 +45,7 @@ type Payload=
   | {kind:'retry-scheduled';operation:ModelOperation;retry:number;delayMs:number}
   | {kind:'model-budget-exhausted';operation:ModelOperation;attempts:number}
   | {kind:'invocation-end';exitCode:number;requestStatus?:RequestStatus;failureCode?:FailureCode;cleanupUncertain:boolean;cleanupFailed:boolean;abortedDuringWork:boolean};
-export type TelemetryEvent=Readonly<Payload&{schema:1|2;runId:string;seq:number;at:string;elapsedMs:number;requestId?:string;workflowId?:string}>;
+export type TelemetryEvent=Readonly<Payload&{schema:1|2|3;runId:string;seq:number;at:string;elapsedMs:number;requestId?:string;workflowId?:string}>;
 type End={exitCode:number;requestStatus?:RequestStatus;failureCode?:FailureCode;cleanupUncertain:boolean;cleanupFailed:boolean;abortedDuringWork:boolean};
 
 /** Opt-in, one in-process stream per CLI invocation. No prompts, paths,
@@ -90,6 +91,9 @@ export function createTelemetry(mode:InvocationKind,emit:(event:TelemetryEvent)=
           ...('failureCode' in event&&known(failures,event.failureCode)?{failureCode:event.failureCode}:{}),
           ...(event.status==='started'?{model:parseSelectedModel('model' in event?event.model:undefined)??null}:{usage:parseAttemptUsage('usage' in event?event.usage:undefined)??null})});
       }
+    },
+    workflow(event:WorkflowObservation){
+      const payload=projectWorkflowObservation(event);if(payload)report(payload);
     },
     finish(end:End){
       if(closed)return;

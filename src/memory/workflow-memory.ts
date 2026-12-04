@@ -1,3 +1,4 @@
+import {measureConnector,observe,type WorkflowObserver} from '../telemetry/workflow-observation.ts';
 import { createHash } from 'node:crypto';
 import { isAbsolute, relative, sep } from 'node:path';
 import { decideTool } from '../policy.ts';
@@ -12,7 +13,7 @@ import { safePreview } from '../verification-evidence.ts';
 import type { Plan } from '../plan.ts';
 
 type Ask = (description:string)=>Promise<string>;
-type Options = { cwd:string; agentDir:string; ask:Ask; signal:AbortSignal; warn:(message:string)=>void; connect?:typeof connectYtk };
+type Options = { cwd:string; agentDir:string; ask:Ask; signal:AbortSignal; warn:(message:string)=>void; connect?:typeof connectYtk;observeWorkflow?:WorkflowObserver };
 export type WorkflowMemory = { checkpoint:(phase:CheckpointPhase,observation:string)=>Promise<void>; close:()=>Promise<void> };
 const accepted = (s:string)=>s.trim().toLowerCase()==='s';
 function check(signal:AbortSignal){if(signal.aborted)throw new Error('La ejecución fue cancelada.');}
@@ -56,16 +57,16 @@ export async function openWorkflowMemory(options:Options,journal:WorkflowJournal
       async checkpoint(phase,observation){
         check(options.signal);
         if(degraded||closing)return;
-        try{await storeCheckpoint(p,session.id,journal,memoryScope(config),phase,brief,observation);}
+        try{await measureConnector('memory','checkpoint',()=>storeCheckpoint(p,session.id,journal,memoryScope(config),phase,brief,observation),options.signal,options.observeWorkflow);}
         catch{check(options.signal);degraded=true;warn();}
       },
-      close: async () => { closing=true; await dispose(); },
+      close: async () => { closing=true; await measureConnector('memory','workflow-close',dispose,options.signal,options.observeWorkflow); },
     };
     const dispose=closeOnce(async () => {
         try{
           if(!degraded&&!options.signal.aborted)await p.finish(session.id);
-        }catch{warn();}
-        finally{try{await p.close();}catch{warn();}}
+        }catch{observe(options.observeWorkflow,{kind:'connector-phase',connector:'memory',phase:'cleanup-uncertain'});warn();}
+        finally{try{await p.close();}catch{observe(options.observeWorkflow,{kind:'connector-phase',connector:'memory',phase:'close-failed'});warn();}}
     });
     return result;
   }catch{

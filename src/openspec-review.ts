@@ -1,9 +1,10 @@
 import { collectContext, type ContextSnapshot } from './context-engine.ts';
+import type {WorkflowObserver} from './telemetry/workflow-observation.ts';
 import { inspectOpenSpec, snapshotOpenSpec } from './openspec-inspect.ts';
 import { safePreview } from './verification-evidence.ts';
 
 export type ReviewOptions = { cwd:string; script:string; change:string; files:readonly string[]; interactive:boolean;
-  approve:(description:string)=>Promise<boolean>; ask:(description:string)=>Promise<string>; signal?:AbortSignal; requireAllSpecs?:boolean };
+  approve:(description:string)=>Promise<boolean>; ask:(description:string)=>Promise<string>; signal?:AbortSignal; requireAllSpecs?:boolean;observeWorkflow?:WorkflowObserver };
 
 /** Review explicit artifacts only. Approval allows disclosure, not execution. */
 export async function reviewOpenSpec(options:ReviewOptions):Promise<{status:'cancelled'; context?:undefined; treeDigest?:undefined} | {status:'reviewed'; context:ContextSnapshot; treeDigest:string}> {
