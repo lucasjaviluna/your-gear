@@ -28,6 +28,10 @@ export function readConnectorPolicy(agentDir: string): ConnectorPolicy {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { schema: 1 };
     throw new Error('No se pudo leer connectors.json del usuario.');
   }
+  return parseConnectorPolicy(raw);
+}
+
+export function parseConnectorPolicy(raw:string):ConnectorPolicy {
   const invalid = () => new Error('connectors.json inválido: se requiere schema 1 y opciones booleanas conocidas.');
   let value: unknown;
   try { value = JSON.parse(raw); } catch { throw invalid(); }
