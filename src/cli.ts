@@ -594,17 +594,19 @@ async function main(controller: AbortController, state: CliState, args: readonly
         return planWithSession(session,classificationRequest,assessment,controller.signal,context,verificationTests,state.budget,recall);
       });
       if(args[0]==='--plan'&&beforePlanning&&state.budget&&plan.inputDigest){
+        try{
         const {planningEvaluation,PLANNING_EVAL_PREFIX}=await import('./context-evaluation.ts');
         const afterPlanning=state.budget.summary();
         const evaluation=planningEvaluation({
           request:classificationRequest,contextDigest:context.digest,assessment,
           environment:{classifier:[model.provider,model.id,config.authMode],planner:[plannerModel.provider,plannerModel.id,plannerConfig.authMode],system:PLANNER_SYSTEM_PROMPT,
-            limits:[afterPlanning.timeoutMs,afterPlanning.maxAttempts,afterPlanning.maxRetries,afterPlanning.retryBaseMs,afterPlanning.retryCapMs,afterPlanning.maxReportedTokens]},
+            limits:[process.env.YOUR_GEAR_TIMEOUT_MS??null,afterPlanning.timeoutMs,afterPlanning.maxAttempts,afterPlanning.maxRetries,afterPlanning.retryBaseMs,afterPlanning.retryCapMs,afterPlanning.maxReportedTokens]},
           verificationTests,inputDigest:plan.inputDigest,planDigest:plan.digest,recallStatus,localBytes:context.bytes,
           recallBytes:recall?.bytes??0,criteria:plan.acceptanceCriteria.length,unknowns:plan.unknowns.length,
           before:beforePlanning,after:afterPlanning,elapsedMs:performance.now()-planningStarted,
         });
         stderr.write('\n'+PLANNING_EVAL_PREFIX+JSON.stringify(evaluation)+'\n');
+        }catch{stderr.write('Your Gear: no se pudo generar el diagnóstico de evaluación del planner.\n');}
       }
       journal?.transition('plan-review'); state.lifecycle?.enter('plan-review');
       const planDecision = await reviewPlan(plan, ask, controller.signal);
