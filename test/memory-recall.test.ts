@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { recallForPlanning, parseRecallArgs, assertRecallScope, assertRecallSnapshot } from '../src/memory/recall.ts';
@@ -132,4 +133,34 @@ test('journal stores bounded recall provenance only at context review',t=>{
     j.record(meta);
     assert.ok(inspectWorkflow(f.cwd,f.agentDir,j.id).events.some(e=>'metadata' in e&&e.metadata.kind==='memory-recall'));
   }finally{j.close();}
+});
+
+test('recall quality ranks full entries, excludes divergent subjects and emits only counters',async t=>{
+  const f=fixture(t),p=fake([row('a','unrelated'),row('b','HTTP retry policy'),row('c','retry   HTTP policy'),
+    row('d','use v1','decision','same-subject'),row('e','use v2','decision','same-subject'),
+    {...row('f','HTTP retry policy details'),reviewAt:'2099-01-01T00:00:00Z'}]);
+  const reports:unknown[]=[];
+  const r=await recallForPlanning('HTTP retry policy',{...f,...p,ask:async()=> 's',onQuality:q=>reports.push(q)});
+  if(r.status!=='approved')assert.fail('not approved');
+  assert.deepEqual(r.snapshot.entries.map(e=>e.id),['b','c','f']);
+  assert.equal(r.snapshot.entries[2].reviewAt,'2099-01-01T00:00:00Z');
+  assert.deepEqual(reports,[{version:1,candidates:6,eligible:6,rejected:0,duplicates:0,conflicts:2,selected:3,budgetOmitted:1,zeroOverlap:0,dated:1}]);
+  assert.doesNotMatch(JSON.stringify(reports),/HTTP|same-subject/);
+  // Even a command-only registration change must invalidate the approved snapshot.
+  const path=join(f.agentDir,'memory.json');
+  const raw=JSON.parse(readFileSync(path,'utf8'));
+  const replacement=join(f.agentDir,'different-bin');
+  writeFileSync(replacement,'fixture');
+  raw.workspaces[realpathSync(f.cwd)].command=replacement;
+  writeFileSync(path,JSON.stringify(raw));
+  assert.throws(()=>assertRecallScope(f,r.snapshot),/alcance de memoria cambió/);
+});
+test('date metadata on exact read remains in approved payload and expiry is rechecked',async t=>{
+  const f=fixture(t),p=fake([{...row('a'),expiresAt:'2099-01-01T00:00:00Z'}]);
+  const r=await recallForPlanning('query',{...f,...p,ask:async()=> 's'});
+  if(r.status!=='approved')assert.fail('not approved');
+  assert.equal(r.snapshot.entries[0].expiresAt,'2099-01-01T00:00:00Z');
+  const entries=[{...r.snapshot.entries[0],expiresAt:'2000-01-01T00:00:00Z'}];
+  const encoded=JSON.stringify(entries);
+  assert.throws(()=>assertRecallSnapshot({...r.snapshot,entries,bytes:Buffer.byteLength(encoded),digest:createHash('sha256').update(encoded).digest('hex')}),/Entrada de recall inválida/);
 });

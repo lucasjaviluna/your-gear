@@ -1,3 +1,4 @@
+import { currentMemoryDates } from './recall-quality.ts';
 import { GearFailure } from '../reliability/failure.ts';
 import { McpClient, StdioTransport } from '@earendil-works/pi-mcp';
 import { boundedConnector, checkConnectorCancellation, closeOnce } from '../connectors/lifecycle.ts';
@@ -19,12 +20,15 @@ function string(v: unknown, max: number, empty = false): string {
 function entry(v: unknown, project: string, area?: string): MemoryEntry {
   const e = record(v);
   if (e.projectId !== project || (area && e.area !== area) || e.status !== 'active') throw new Error('Memoria fuera del alcance o no activa.');
-  for (const field of ['reviewAt','expiresAt']) {
-    if (e[field] !== undefined && e[field] !== null &&
-        (typeof e[field] !== 'string' || !Number.isFinite(Date.parse(e[field] as string)) || Date.parse(e[field] as string) <= Date.now())) throw new Error('Memoria no vigente.');
+  const dates:Pick<MemoryEntry,'reviewAt'|'expiresAt'>={};
+  for(const field of ['reviewAt','expiresAt'] as const){
+    if(e[field]==null)continue;
+    if(typeof e[field]!=='string')throw new Error('Memoria no vigente.');
+    dates[field]=e[field] as string;
   }
+  if(!currentMemoryDates(dates))throw new Error('Memoria no vigente.');
   return { id: string(e.id,200), title: string(e.title,1000,true), content: string(e.content,48002,true),
-    type: string(e.type,20), ...(e.subjectKey == null ? {} : { subjectKey: string(e.subjectKey,500) }) };
+    type: string(e.type,20), ...dates, ...(e.subjectKey == null ? {} : { subjectKey: string(e.subjectKey,500) }) };
 }
 function entries(v: unknown, project: string, area?: string): MemoryEntry[] {
   const list = record(v).entries;
