@@ -71,7 +71,7 @@ export function parseOtlpEndpoint(value:string):URL{
   if(typeof value!=='string'||value.length>512||/[\s\\\x00-\x1f\x7f]/.test(value))throw invalid();
   let url:URL;
   try{url=new URL(value);}catch{throw invalid();}
-  if(url.username||url.password||url.search||url.hash||url.pathname!=='/v1/metrics'||url.href!==value&&url.href!==value.replace(/:443\//,'/').replace(/:80\//,'/'))throw invalid();
+  if(value.includes('?')||value.includes('#')||url.username||url.password||url.search||url.hash||url.pathname!=='/v1/metrics'||url.href!==value&&url.href!==value.replace(/:443\//,'/').replace(/:80\//,'/'))throw invalid();
   if(url.protocol!=='https:'&&!(url.protocol==='http:'&&url.hostname==='127.0.0.1'&&/^http:\/\/127\.0\.0\.1(?::[1-9][0-9]{0,4})?\/v1\/metrics$/.test(value)))throw invalid();
   return url;
 }
@@ -90,6 +90,7 @@ export async function sendOtlp(history:TelemetryHistory,endpoint:string,options:
   const url=parseOtlpEndpoint(endpoint);
   if(!options.interactive)throw new Error('La exportación OTLP requiere terminal interactiva.');
   if(options.signal.aborted)throw new Error('La exportación fue cancelada.');
+  if(history.pending||history.unreadable||!history.report?.totals.complete||history.report.totals.incomplete||history.report.totals.invalid)throw new Error('La muestra no contiene exclusivamente ejecuciones completas y legibles.');
   // Construct once and send the exact bytes previewed; no model or subsequent file reads.
   const payload=buildOtlp(history);
   const body=JSON.stringify(payload);
@@ -100,7 +101,7 @@ export async function sendOtlp(history:TelemetryHistory,endpoint:string,options:
   try{
     await new Promise<void>((resolve,reject)=>{
       const request=url.protocol==='https:'?httpsRequest:httpRequest;
-      const req=request(url,{method:'POST',agent:false,signal,headers:{'content-type':'application/json',accept:'application/json','content-length':Buffer.byteLength(body)}},res=>{
+      const req=request(url,{method:'POST',agent:false,signal,...(url.protocol==='https:'?{rejectUnauthorized:true}:{}),headers:{'content-type':'application/json',accept:'application/json','content-length':Buffer.byteLength(body)}},res=>{
         if(res.statusCode!==200||!/^application\/json(?:\s*;|$)/i.test(res.headers['content-type']??'')||
           res.headers['content-encoding']||Number(res.headers['content-length']??0)>MAX_RESPONSE){
           res.destroy();reject(generic());return;
@@ -109,7 +110,7 @@ export async function sendOtlp(history:TelemetryHistory,endpoint:string,options:
         res.on('error',()=>reject(generic()));
         res.on('aborted',()=>reject(generic()));
         res.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>MAX_RESPONSE){res.destroy();req.destroy();reject(generic());return;}chunks.push(chunk);});
-        res.on('end',()=>{if(confirmedResponse(Buffer.concat(chunks,size).toString('utf8')))resolve();else reject(generic());});
+        res.on('end',()=>{try{if(confirmedResponse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,size))))resolve();else reject(generic());}catch{reject(generic());}});
       });
       req.on('error',()=>reject(generic()));req.end(body);
     });
