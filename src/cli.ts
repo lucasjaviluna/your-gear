@@ -69,6 +69,14 @@ async function main(controller: AbortController, state: CliState, args: readonly
     stdout.write(manifest.version + '\n');
     return;
   }
+  if(args[0]==='telemetry'){
+    if(args.length!==3||args[1]!=='inspect'||!args[2]||args[2].startsWith('-'))throw new GearFailure('invalid-configuration','Uso: your-gear telemetry inspect ARCHIVO');
+    const {inspectTraceFile}=await import('./telemetry/inspect-file.ts');
+    const report=inspectTraceFile(args[2],controller.signal);
+    stdout.write(JSON.stringify(report,null,2)+'\n');
+    if(report.totals.invalid||report.totals.incomplete)process.exitCode=2;
+    return;
+  }
   if (args[0] === 'connectors') {
     if (args[1] === 'probe') {
       if(stdin.isTTY && stdout.isTTY && stderr.isTTY)ensureWorkspace(state,controller.signal);
@@ -793,9 +801,9 @@ let failureReported = false;
 let telemetryFailure:FailureCode|undefined;
 async function runCli() {
   const args=process.argv.slice(2);
-  workflowState.telemetry=optInTelemetry(process.env,args,text=>{stderr.write(text);});
+  if(args[0]!=='telemetry')workflowState.telemetry=optInTelemetry(process.env,args,text=>{stderr.write(text);});
   // Preserve standalone informational flags, independent of execution configuration.
-  if (!(args.length === 1 && ['--help','-h','--version'].includes(args[0]))) {
+  if (args[0]!=='telemetry' && !(args.length === 1 && ['--help','-h','--version'].includes(args[0]))) {
     const timeout=readDeadlineMs(process.env.YOUR_GEAR_TIMEOUT_MS);
     workflowState.budget=createOperationBudget(controller,readOperationLimits(process.env),text=>{stderr.write(text);},event=>workflowState.telemetry?.operation(event));
     stopDeadline=startDeadline(controller,timeout);
