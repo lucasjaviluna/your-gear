@@ -64,10 +64,11 @@ function inspectRun(events:readonly TelemetryEvent[]):TraceReport{
   const report:TraceReport={runId:events[0].runId,integrity:'complete',events:events.length,issues:[],attempts:{started:0,completed:0,failed:0,cancelled:0,unclosed:0},retries:0,recoveryParent:'none'};
   let previous=0,elapsed=0,started=false,ended=false,phase=-1,highestAttempt=0,retry=0,uncertain=false;
   let active:Extract<TelemetryEvent,{kind:'model-attempt'}>|undefined;
+  let activeGap=false;
   let lastFailure:Extract<TelemetryEvent,{kind:'model-attempt'}>|undefined;
   for(const e of events){
     if(e.seq<=previous)issues.add('sequence-order');
-    else if(e.seq!==previous+1){issues.add('sequence-gap');uncertain=true;}
+    else if(e.seq!==previous+1){issues.add('sequence-gap');uncertain=true;if(active)activeGap=true;}
     previous=Math.max(previous,e.seq);
     if(e.elapsedMs<elapsed)issues.add('elapsed-regression');
     elapsed=Math.max(elapsed,e.elapsedMs);
@@ -99,20 +100,20 @@ function inspectRun(events:readonly TelemetryEvent[]):TraceReport{
     }
     if(e.kind==='model-attempt'){
       if(e.status==='started'){
-        if(active){issues.add('attempt-overlap');report.attempts.unclosed++;}
+        if(active){if(!activeGap)issues.add('attempt-overlap');report.attempts.unclosed++;}
         if(e.attempt<=highestAttempt||(!uncertain&&e.attempt!==highestAttempt+1))issues.add('attempt-order');
         highestAttempt=Math.max(highestAttempt,e.attempt);
-        active=e;report.attempts.started++;lastFailure=undefined;
+        active=e;activeGap=false;report.attempts.started++;lastFailure=undefined;
       }else{
         report.attempts[e.status]++;
         if(!active){
           issues.add('attempt-missing-start');
           if(!uncertain)issues.add('attempt-order');
         }else if(active.attempt!==e.attempt||active.operation!==e.operation){
-          issues.add('attempt-operation');report.attempts.unclosed++;
+          if(!activeGap||active.attempt===e.attempt)issues.add('attempt-operation');else issues.add('attempt-missing-start');report.attempts.unclosed++;
         }
         highestAttempt=Math.max(highestAttempt,e.attempt);
-        active=undefined;lastFailure=e.status==='failed'?e:undefined;
+        active=undefined;activeGap=false;lastFailure=e.status==='failed'?e:undefined;
       }
     }
     if(e.kind==='retry-scheduled'){
@@ -120,13 +121,14 @@ function inspectRun(events:readonly TelemetryEvent[]):TraceReport{
       if((active||!lastFailure||lastFailure.operation!==e.operation)&&!uncertain)issues.add('retry-without-failure');
       retry=Math.max(retry,e.retry);report.retries++;lastFailure=undefined;
     }
-    if(e.kind==='model-budget-exhausted'&&(active||(!uncertain&&e.attempts!==highestAttempt)))issues.add('budget-count');
+    if(e.kind==='model-budget-exhausted'&&((active&&!activeGap)||(!uncertain&&e.attempts!==highestAttempt)))issues.add('budget-count');
     if(e.kind==='invocation-end'){
       ended=true;report.elapsedMs=e.elapsedMs;report.exitCode=e.exitCode;report.requestStatus=e.requestStatus;report.failureCode=e.failureCode;
       report.cleanupFailed=e.cleanupFailed;report.cleanupUncertain=e.cleanupUncertain;report.abortedDuringWork=e.abortedDuringWork;
       if(Boolean(e.requestStatus)!==Boolean(e.requestId))issues.add('end-request-status');
     }
   }
+  if(report.requestId&&phase===-1&&!uncertain&&ended)issues.add('phase-order');
   if(!started)issues.add('missing-start');
   if(!ended)issues.add('missing-end');
   if(active)report.attempts.unclosed++;
