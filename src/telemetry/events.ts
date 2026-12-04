@@ -106,8 +106,8 @@ export function createTelemetry(mode:InvocationKind,emit:(event:TelemetryEvent)=
   };
 }
 export type Telemetry=ReturnType<typeof createTelemetry>;
-export function optInTelemetry(env:NodeJS.ProcessEnv,args:readonly string[],write:(text:string)=>void):Telemetry|undefined{
+export function optInTelemetry(env:NodeJS.ProcessEnv,args:readonly string[],write:(text:string)=>void,persist?:(event:TelemetryEvent)=>void):Telemetry|undefined{
   if(env.YOUR_GEAR_TELEMETRY!=='1'||(args.length===1&&['--help','-h','--version'].includes(args[0])))return undefined;
-  try{return createTelemetry(invocationKind(args),event=>write(TELEMETRY_PREFIX+JSON.stringify(event)+'\n'));}
+  try{return createTelemetry(invocationKind(args),event=>{try{persist?.(event);}catch{/* observation only */}write(TELEMETRY_PREFIX+JSON.stringify(event)+'\n');});}
   catch{return undefined;}
 }
