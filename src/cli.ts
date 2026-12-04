@@ -28,7 +28,10 @@ import { redactError } from './response-output.ts';
 import { createRequestLifecycle, resolveRequestStatus, type RequestLifecycle } from './request-lifecycle.ts';
 import { createRequest, requestOutcome, formatRequestOutcome, taskRouteStatus, workflowOutcomeStatus, type RequestIdentity, type RequestStatus } from './request.ts';
 
-type CliState = { lock?: WorkspaceLock; journalUncertain?: boolean; budget?: OperationBudget; journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
+import { optInTelemetry,type Telemetry } from './telemetry/events.ts';
+import type { FailureCode } from './reliability/failure.ts';
+
+type CliState = { telemetry?:Telemetry; lock?: WorkspaceLock; journalUncertain?: boolean; budget?: OperationBudget; journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
 
 function ensureWorkspace(state:CliState,signal:AbortSignal){
   if(signal.aborted)throw new GearFailure('cancelled','La ejecución fue cancelada.');
@@ -39,7 +42,8 @@ function beginRequest(state: CliState, request: RequestIdentity, signal:AbortSig
   if (state.request) throw new Error('La solicitud ya tiene identidad.');
   state.request = { id: request.id, route: request.route };
   stderr.write(`Your Gear request: ${request.id}\n`);
-  state.lifecycle = createRequestLifecycle(state.request, text => { stderr.write(text); });
+  state.telemetry?.linkRequest(state.request);
+  state.lifecycle = createRequestLifecycle(state.request, text => { stderr.write(text); },phase=>state.telemetry?.phase(phase));
   ensureWorkspace(state,signal);
 }
 
@@ -129,6 +133,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       if(new Set([...files,...run.contextFiles,...run.verificationTests]).size>8)
         throw new Error('La selección SDD completa supera el límite de ocho archivos de contexto.');
       state.journal=createWorkflowJournal(cwd,agentDir,sddRequest);
+      state.telemetry?.linkWorkflow(state.journal.id);
       stderr.write('Your Gear workflow: ' + state.journal.id + '\n');
       const journal=state.journal;
       journal.transition('classifying'); journal.transition('route-review');
@@ -430,6 +435,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
   if (recording) {
     if (!taskRequest) throw new Error('Falta la identidad de solicitud task.');
     state.journal = createWorkflowJournal(process.cwd(), join(homedir(), '.your-gear'), taskRequest);
+    state.telemetry?.linkWorkflow(state.journal.id,recovery?.parentId);
     stderr.write('Your Gear workflow: ' + state.journal.id + '\n');
     if (recovery) {
       state.journal.record({ kind: 'recovery', ...recovery });
@@ -784,12 +790,14 @@ process.on('SIGINT', onSigint);
 const workflowState: CliState = {};
 let stopDeadline = () => {};
 let failureReported = false;
+let telemetryFailure:FailureCode|undefined;
 async function runCli() {
   const args=process.argv.slice(2);
+  workflowState.telemetry=optInTelemetry(process.env,args,text=>{stderr.write(text);});
   // Preserve standalone informational flags, independent of execution configuration.
   if (!(args.length === 1 && ['--help','-h','--version'].includes(args[0]))) {
     const timeout=readDeadlineMs(process.env.YOUR_GEAR_TIMEOUT_MS);
-    workflowState.budget=createOperationBudget(controller,readOperationLimits(process.env),text=>{stderr.write(text);});
+    workflowState.budget=createOperationBudget(controller,readOperationLimits(process.env),text=>{stderr.write(text);},event=>workflowState.telemetry?.operation(event));
     stopDeadline=startDeadline(controller,timeout);
   }
   try { await main(controller,workflowState,args); }
@@ -797,6 +805,7 @@ async function runCli() {
 }
 runCli().catch((error: unknown) => {
   const failure=describeFailure(error,controller.signal);
+  telemetryFailure=failure.code;
   const cancelled=failure.code==='cancelled'||failure.code==='deadline-exceeded'||failure.code==='attempt-budget-exceeded'||failure.code==='consumption-budget-exceeded'||failure.code==='usage-unavailable';
   if (workflowState.request) workflowState.status = cancelled ? 'cancelled' : 'failed';
   try { workflowState.journal?.finish(cancelled ? 'cancelled' : 'failed'); }
@@ -810,20 +819,22 @@ runCli().catch((error: unknown) => {
   // operation into a failure because of a late interrupt during cleanup.
   const abortedDuringWork=controller.signal.aborted;
   let cleanupUncertain=workflowState.journalUncertain===true;
+  let cleanupFailed=false;
   try { await workflowState.memory?.close(); }
-  catch { cleanupUncertain=true; workflowState.lifecycle?.markCleanupFailure(); stderr.write('Your Gear: no se pudo cerrar memoria.\n'); process.exitCode ||= 1; }
+  catch { cleanupUncertain=true; cleanupFailed=true; workflowState.lifecycle?.markCleanupFailure(); stderr.write('Your Gear: no se pudo cerrar memoria.\n'); process.exitCode ||= 1; }
   try { workflowState.journal?.close(); }
-  catch { cleanupUncertain=true; workflowState.lifecycle?.markCleanupFailure(true); stderr.write('Your Gear: no se pudo cerrar el archivo de workflow.\n'); process.exitCode ||= 1; }
+  catch { cleanupUncertain=true; cleanupFailed=true; workflowState.lifecycle?.markCleanupFailure(true); stderr.write('Your Gear: no se pudo cerrar el archivo de workflow.\n'); process.exitCode ||= 1; }
   if(workflowState.lock){
     if(cleanupUncertain)stderr.write('Your Gear: lock conservado por cleanup incierto; consultá workspace status.\n');
     else try{workflowState.lock.release();}
-    catch(error){workflowState.lifecycle?.markCleanupFailure();stderr.write(formatFailure(error));process.exitCode ||= 1;}
+    catch(error){cleanupFailed=true;workflowState.lifecycle?.markCleanupFailure();stderr.write(formatFailure(error));process.exitCode ||= 1;}
   }
   process.off('SIGINT', onSigint);
   const status = resolveRequestStatus(workflowState.status, abortedDuringWork);
   if (abortedDuringWork && status !== 'completed' && status !== 'accepted') {
     process.exitCode = failureExitCode(controller.signal);
     if (!failureReported) stderr.write(formatFailure(undefined,controller.signal));
+    telemetryFailure??=describeFailure(undefined,controller.signal).code;
   }
   const budgetSummary=workflowState.budget?.summary();
   if (budgetSummary && (budgetSummary.attempts || budgetSummary.maxAttempts !== undefined || budgetSummary.timeoutMs !== undefined || budgetSummary.maxRetries > 0 || budgetSummary.maxReportedTokens !== undefined))
@@ -832,4 +843,6 @@ runCli().catch((error: unknown) => {
     stderr.write(formatRequestOutcome(requestOutcome(workflowState.request, status, workflowState.journal?.id),
       workflowState.lifecycle?.summary(status)));
   }
+  workflowState.telemetry?.finish({exitCode:Number(process.exitCode??0),requestStatus:workflowState.request?status:undefined,
+    failureCode:telemetryFailure,cleanupUncertain,cleanupFailed:cleanupFailed||workflowState.lifecycle?.summary(status).cleanupFailed===true,abortedDuringWork});
 });
