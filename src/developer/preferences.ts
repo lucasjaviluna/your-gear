@@ -22,11 +22,11 @@ export function readConfigSnapshot(dir:string,name:Name,user=true):Snapshot{
   if(!directory(dir,user))return {raw:null};
   const path=join(dir,name),before=stat(path);
   if(!before)return {raw:null};
-  if(!before.isFile()||before.nlink!==1||before.size>MAX_BYTES||(user&&!owned(before)))throw fail();
+  if(!before.isFile()||before.nlink!==1||before.size>MAX_BYTES||(user&&(!owned(before)||(process.platform!=='win32'&&(before.mode&0o022)!==0))))throw fail();
   const fd=openSync(path,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
   try{
     const opened=fstatSync(fd);
-    if(!opened.isFile()||opened.nlink!==1||opened.dev!==before.dev||opened.ino!==before.ino||opened.size>MAX_BYTES||(user&&!owned(opened)))throw fail();
+    if(!opened.isFile()||opened.nlink!==1||opened.dev!==before.dev||opened.ino!==before.ino||opened.size>MAX_BYTES||(user&&(!owned(opened)||(process.platform!=='win32'&&(opened.mode&0o022)!==0))))throw fail();
     const buffer=Buffer.alloc(MAX_BYTES+1);let used=0;
     while(used<buffer.length){const n=readSync(fd,buffer,used,buffer.length-used,null);if(!n)break;used+=n;}
     const after=fstatSync(fd);
