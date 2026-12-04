@@ -1,0 +1,111 @@
+import {modelRoles,type ModelRole,type FileSettings} from '../config.ts';
+import {connectorIdentifier,connectorEnabled,type ConnectorKind,type ConnectorPolicy} from '../connectors/policy.ts';
+import {readConfigSnapshot,settingsFrom,policyFrom,commitPreference,checkNotCancelled,safeLabel,assertSettingsLabels} from './preferences.ts';
+import {diagnose,formatDoctor,readDeveloperSettings,type Environment} from './doctor.ts';
+import type {BasicModel,ModelCatalog} from '../model-selection.ts';
+
+const usage=()=>new Error('Uso: your-gear setup [--preview] | doctor [--models] [--json] | config show | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config connector memory|mcp|sdd|rag on|off [MCP_NAME]');
+type Ports=Environment&{signal:AbortSignal;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
+  catalog?:()=>Promise<ModelCatalog<BasicModel>>};
+type Result={output:unknown;exitCode:number;text?:boolean};
+const guide=[
+  'Instalación local: Node.js >=22.19.0; desde el repositorio npm ci y npm run build; npm pack e instalar el .tgz con npm install -g.',
+  'Suscripción: iniciar Pi, /login → OpenAI → Sign in with ChatGPT. No copiar tokens ni credenciales.',
+  'API key: solo si elegís YOUR_GEAR_AUTH_MODE=api-key y configurás YOUR_GEAR_API_KEY en el entorno. No se guarda aquí.',
+  'Consultar catálogo con your-gear models o your-gear doctor --models; seleccionar modelos con your-gear config model ROLE MODEL_ID.',
+  'Consultar your-gear config show, your-gear doctor y your-gear connectors list. Los conectores requieren registro y aprobaciones propias.',
+  'Prueba inicial elegida por el usuario: your-gear "Respondé hola y no uses herramientas".',
+];
+function userProvider(env:NodeJS.ProcessEnv){
+  const provider=env.YOUR_GEAR_PROVIDER?.trim()||'openai',mode=env.YOUR_GEAR_AUTH_MODE?.trim()||'pi-subscription';
+  if(!safeLabel(provider,64)||mode!=='pi-subscription'&&mode!=='api-key'||mode==='pi-subscription'&&provider!=='openai')
+    throw new Error('Proveedor/modo de autenticación inválido. Revisá las variables YOUR_GEAR_PROVIDER y YOUR_GEAR_AUTH_MODE.');
+  return provider;
+}
+async function setup(args:readonly string[],ports:Ports):Promise<Result>{
+  if(args.length>1||args.length===1&&args[0]!=='--preview')throw usage();
+  const preview=args[0]==='--preview';
+  const before=readConfigSnapshot(ports.agentDir,'config.json');
+  if(before.raw!==null){
+    settingsFrom(before);
+    return {output:{status:'already-configured',next:guide},exitCode:0};
+  }
+  const preferences:FileSettings={provider:userProvider(ports.env)};
+  if(preview)return {output:{status:'preview',preferences,next:guide},exitCode:0};
+  if(!ports.interactive)throw new Error('Setup requiere terminal interactiva. Usá setup --preview para consultar sin escribir.');
+  const answer=await ports.ask('Configuración de Your Gear (sin iniciar modelos). Modelo predeterminado opcional; Enter para selección automática desde el catálogo: ');
+  checkNotCancelled(ports.signal);
+  const model=answer.trim();
+  if(model){
+    if(!safeLabel(model))throw new Error('Identificador de modelo inválido.');
+    preferences.model=model;
+  }
+  const status=await commitPreference({...ports,name:'config.json',before,next:preferences});
+  return {output:{status,preferences,next:guide},exitCode:status==='rejected'?1:0};
+}
+function editModel(settings:FileSettings,role:ModelRole,model:string):FileSettings{
+  const next:FileSettings=structuredClone(settings);
+  if(role==='default'){
+    if(model==='--inherit')delete next.model;else next.model=model;
+  }else{
+    const agents=next.agents??{},entry={...agents[role]};
+    if(model==='--inherit')delete entry.model;else entry.model=model;
+    if(Object.keys(entry).length)agents[role]=entry;else delete agents[role];
+    if(Object.keys(agents).length)next.agents=agents;else delete next.agents;
+  }
+  return next;
+}
+async function config(args:readonly string[],ports:Ports):Promise<Result>{
+  if(args.length===1&&args[0]==='show'){
+    const settings=readDeveloperSettings(ports);
+    // Show connector diagnostics even without credential access.
+    const report=await diagnose(ports,ports.signal);
+    return {output:{...settings,connectors:report.connectors,checks:report.checks},exitCode:report.summary.errors?1:0};
+  }
+  if(args[0]==='model'||args[0]==='provider'){
+    const before=readConfigSnapshot(ports.agentDir,'config.json'),settings=settingsFrom(before);
+    assertSettingsLabels(settings);
+    let next:FileSettings;
+    if(args[0]==='model'){
+      if(args.length!==3||!modelRoles.includes(args[1] as ModelRole)||(args[2]!=='--inherit'&&!safeLabel(args[2])))throw usage();
+      next=editModel(settings,args[1] as ModelRole,args[2]);
+    }else{
+      if(args.length!==2||!safeLabel(args[1],64))throw usage();
+      // An explicit API-key environment is required to select a non-OpenAI provider.
+      userProvider({...ports.env,YOUR_GEAR_PROVIDER:args[1]});
+      if(Object.values(settings.agents??{}).some(role=>role.provider!==undefined&&role.provider.trim()!==args[1]))
+        throw new Error('El proveedor propuesto contradice preferencias de agentes existentes. Revisá config.json antes de cambiarlo.');
+      next={...settings,provider:args[1]};
+    }
+    const status=await commitPreference({...ports,name:'config.json',before,next});
+    // Do not make a committed update appear failed due to a concurrent project change.
+    let effective:ReturnType<typeof readDeveloperSettings>|undefined;
+    if(status!=='rejected')try{effective=readDeveloperSettings(ports);}catch{/* doctor can explain */}
+    return {output:{status,effective,next:'your-gear doctor --models',note:'Preferencias de usuario; proyecto/entorno pueden prevalecer. No se ha comprobado disponibilidad ni cambiado autenticación.'},exitCode:status==='rejected'?1:0};
+  }
+  if(args[0]==='connector'){
+    const kind=args[1] as ConnectorKind,name=args[3],flag=args[2];
+    if(!['memory','mcp','sdd','rag'].includes(kind)||!['on','off'].includes(flag)||args.length!==3&&args.length!==4||
+      args.length===4&&(kind!=='mcp'||!connectorIdentifier(name)||name.length>64))throw usage();
+    const before=readConfigSnapshot(ports.agentDir,'connectors.json'),policy=policyFrom(before);
+    const next:ConnectorPolicy=name?{...policy,mcpServers:{...policy.mcpServers,[name]:flag==='on'}}:{...policy,[kind]:flag==='on'};
+    const status=await commitPreference({...ports,name:'connectors.json',before,next});
+    return {output:{status,kind,...(name?{name}:{}),enabled:connectorEnabled(status==='rejected'?policy:next,kind,name),
+      note:'Solo elegibilidad; no se inicia, registra ni autoriza un conector. RAG es laboratorio sintético.',next:'your-gear connectors list'},exitCode:status==='rejected'?1:0};
+  }
+  throw usage();
+}
+export const developerCommand=(args:readonly string[])=>['setup','doctor','config'].includes(args[0]);
+export async function runDeveloperCommand(args:readonly string[],ports:Ports):Promise<Result>{
+  checkNotCancelled(ports.signal);
+  if(args[0]==='setup')return setup(args.slice(1),ports);
+  if(args[0]==='config')return config(args.slice(1),ports);
+  if(args[0]==='doctor'){
+    const flags=args.slice(1);
+    if(flags.some(f=>f!=='--models'&&f!=='--json')||new Set(flags).size!==flags.length)throw usage();
+    if(flags.includes('--models')&&!ports.catalog)throw new Error('Catálogo Pi no disponible.');
+    const report=await diagnose(ports,ports.signal,flags.includes('--models')?ports.catalog:undefined);
+    return {output:flags.includes('--json')?report:formatDoctor(report),text:!flags.includes('--json'),exitCode:report.summary.errors?1:0};
+  }
+  throw usage();
+}
