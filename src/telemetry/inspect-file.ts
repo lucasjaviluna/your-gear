@@ -1,13 +1,15 @@
-import {openSync,fstatSync,readSync,closeSync,constants} from 'node:fs';
+import {openSync,lstatSync,fstatSync,readSync,closeSync,constants} from 'node:fs';
 import {inspectTelemetry,MAX_TRACE_BYTES} from './trace.ts';
 import {GearFailure} from '../reliability/failure.ts';
 
 export function inspectTraceFile(path:string,signal?:AbortSignal){
   let fd:number|undefined;
   try{
-    fd=openSync(path,constants.O_RDONLY|(constants.O_NONBLOCK??0));
+    const before=lstatSync(path);
+    if(!before.isFile()||before.size>MAX_TRACE_BYTES)throw new Error();
+    fd=openSync(path,constants.O_RDONLY|(constants.O_NONBLOCK??0)|(constants.O_NOFOLLOW??0));
     const stat=fstatSync(fd);
-    if(!stat.isFile()||stat.size>MAX_TRACE_BYTES)throw new Error();
+    if(!stat.isFile()||stat.dev!==before.dev||stat.ino!==before.ino||stat.size>MAX_TRACE_BYTES)throw new Error();
     const buffer=Buffer.alloc(MAX_TRACE_BYTES+1);
     let used=0;
     while(used<buffer.length){
