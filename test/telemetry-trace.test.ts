@@ -96,7 +96,7 @@ test('duplicate workflow/request identity and recovery cycles are invalid',()=>{
 test('schema rejects unknown versions, free text, invalid IDs, timestamps and malformed model boundaries',()=>{
   const {events}=fixture();
   const failure=events.find(e=>e.kind==='model-attempt'&&e.status==='failed')!;
-  for(const value of [{...events[0],schema:2},{...events[0],prompt:'PRIVATE_SECRET'},
+  for(const value of [{...events[0],schema:99},{...events[0],prompt:'PRIVATE_SECRET'},
     {...events[0],runId:'PRIVATE_ID'},{...events[0],at:'2026-02-30T00:00:00.000Z'},
     {...events[0],elapsedMs:-1},{...failure,durationMs:undefined},{...failure,failureCode:'PRIVATE_ERROR'}]){
     assert.throws(()=>parseTelemetryEvent(value),/Evento de telemetría inválido/);

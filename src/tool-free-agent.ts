@@ -1,4 +1,5 @@
 import { controlledPiRetrySettings } from './reliability/retry.ts';
+import type { SelectedModel } from './telemetry/model-identity.ts';
 import type { ModelOperation, OperationBudget } from './reliability/operation-budget.ts';
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { createResponseOutput } from './response-output.ts';
@@ -25,7 +26,7 @@ export async function createToolFreeSession(options: Pick<Options, 'cwd' | 'agen
   return session;
 }
 
-export async function runToolFreeSession<T>(session: Awaited<ReturnType<typeof createToolFreeSession>>, run: (complete: (message: string) => Promise<string>) => Promise<T>, signal: AbortSignal, budget?: OperationBudget, operation: ModelOperation = 'planner') {
+export async function runToolFreeSession<T>(session: Awaited<ReturnType<typeof createToolFreeSession>>, run: (complete: (message: string) => Promise<string>) => Promise<T>, signal: AbortSignal, budget?: OperationBudget, operation: ModelOperation = 'planner', model?:SelectedModel) {
   const output = createResponseOutput(() => {});
   const unsubscribe = session.subscribe(event => { budget?.observe(event); output.onEvent(event); });
   const abort = () => { void session.abort().catch(() => {}); };
@@ -41,7 +42,7 @@ export async function runToolFreeSession<T>(session: Awaited<ReturnType<typeof c
         output.finish(text);
         return text ?? '';
       };
-      return budget ? budget.run(operation,prompt) : prompt();
+      return budget ? budget.run(operation,prompt,model) : prompt();
     });
   } finally {
     signal.removeEventListener('abort', abort);

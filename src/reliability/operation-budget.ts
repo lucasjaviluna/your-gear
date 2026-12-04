@@ -1,11 +1,12 @@
 import { GearFailure,describeFailure,type FailureCode } from './failure.ts';
 import { DEFAULT_RETRY_BASE_MS, DEFAULT_RETRY_CAP_MS, isRetryableReasoningFailure, retryDelay, waitForRetry, type ReasoningOperation } from './retry.ts';
 import { reportedUsage } from './usage.ts';
+import {parseSelectedModel,type SelectedModel,type AttemptUsage} from '../telemetry/model-identity.ts';
 
 export type ModelOperation = 'direct' | ReasoningOperation | 'executor';
 export type OperationObservation =
-  | {operation:ModelOperation;status:'started';attempt:number}
-  | {operation:ModelOperation;status:'completed'|'failed'|'cancelled';attempt:number;durationMs:number;failureCode?:FailureCode}
+  | {operation:ModelOperation;status:'started';attempt:number;model?:SelectedModel}
+  | {operation:ModelOperation;status:'completed'|'failed'|'cancelled';attempt:number;durationMs:number;failureCode?:FailureCode;usage?:AttemptUsage}
   | {operation:ModelOperation;status:'budget-exhausted';attempts:number}
   | {operation:ModelOperation;status:'retry-scheduled';retry:number;delayMs:number};
 export type OperationLimits = Readonly<{ timeoutMs?: number; maxAttempts?: number; maxRetries?:number; retryBaseMs?:number; retryCapMs?:number; maxReportedTokens?:number }>;
@@ -53,7 +54,7 @@ export function createOperationBudget(controller: AbortController, limits: Opera
   let attempts=0, active=false, reasoningActive=false, retries=0, reportedTokens=0, unknownUsage=0, messages=0, observed=false;
   const counts: Record<ModelOperation,number> = {direct:0,classifier:0,planner:0,executor:0,verifier:0};
   const report = (event: OperationObservation) => {
-    try { emit('Your Gear operation: ' + JSON.stringify(event) + '\n'); } catch { /* observation only */ }
+    try { const legacy={...event}; if('model' in legacy)delete legacy.model; if('usage' in legacy)delete legacy.usage; emit('Your Gear operation: ' + JSON.stringify(legacy) + '\n'); } catch { /* observation only */ }
     try{observe?.(Object.freeze({...event}));}catch{/* observation only */}
   };
   const check = () => {
@@ -77,7 +78,7 @@ export function createOperationBudget(controller: AbortController, limits: Opera
       if(configured.maxReportedTokens!==undefined&&reportedTokens>=configured.maxReportedTokens)
         controller.abort(new GearFailure('consumption-budget-exceeded','Se alcanzó el presupuesto de tokens reportados.'));
     },
-    async run<T>(operation: ModelOperation, action: () => Promise<T>): Promise<T> {
+    async run<T>(operation: ModelOperation, action: () => Promise<T>, model?:SelectedModel): Promise<T> {
       check();
       if (active) throw new GearFailure('unknown','Las operaciones de modelo deben ser secuenciales.');
       if (!attemptAvailable()) {
@@ -89,10 +90,12 @@ export function createOperationBudget(controller: AbortController, limits: Opera
       active=true;observed=false;
       attempts++; counts[operation]++;
       const attempt=attempts,startedAt=performance.now();
+      const identity=parseSelectedModel(model),before={reportedTokens,unknownUsage,messages};
+      const usage=()=>Object.freeze({reportedTokens:reportedTokens-before.reportedTokens,unknownUsage:unknownUsage-before.unknownUsage,messages:messages-before.messages});
       const durationMs=()=>Math.max(0,Math.round(performance.now()-startedAt));
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        report({operation,attempt,status:'started'});
+        report({operation,attempt,status:'started',...(identity?{model:identity}:{})});
         if (configured.timeoutMs !== undefined) {
           timer=setTimeout(()=>controller.abort(new GearFailure('deadline-exceeded','Se agotó el límite de tiempo de la operación de modelo.')),configured.timeoutMs);
           timer.unref();
@@ -101,11 +104,11 @@ export function createOperationBudget(controller: AbortController, limits: Opera
         const result=await action();
         if(!observed){observed=true;usageUnavailable();}
         check();
-        report({operation,attempt,status:'completed',durationMs:durationMs()});
+        report({operation,attempt,status:'completed',durationMs:durationMs(),usage:usage()});
         return result;
       } catch(error) {
         if(!observed){observed=true;usageUnavailable();}
-        report({operation,attempt,status:controller.signal.aborted?'cancelled':'failed',durationMs:durationMs(),failureCode:describeFailure(error,controller.signal).code});
+        report({operation,attempt,status:controller.signal.aborted?'cancelled':'failed',durationMs:durationMs(),failureCode:describeFailure(error,controller.signal).code,usage:usage()});
         check();
         throw error;
       } finally {

@@ -1,4 +1,5 @@
 import { controlledPiRetrySettings } from './reliability/retry.ts';
+import type { SelectedModel } from './telemetry/model-identity.ts';
 import type { OperationBudget } from './reliability/operation-budget.ts';
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { createToolCallHandler } from './gate.ts';
@@ -75,7 +76,7 @@ export async function createExecutorSession(options: Pick<Options, 'cwd' | 'agen
   return { session, blockedCalls: () => blockedCalls };
 }
 
-export async function executeWithSession(executor: Awaited<ReturnType<typeof createExecutorSession>>, message: string, signal: AbortSignal, budget?: OperationBudget): Promise<ExecutionReport> {
+export async function executeWithSession(executor: Awaited<ReturnType<typeof createExecutorSession>>, message: string, signal: AbortSignal, budget?: OperationBudget, model?:SelectedModel): Promise<ExecutionReport> {
   const { session } = executor;
   const output = createResponseOutput(() => {});
   let toolErrors = 0;
@@ -95,7 +96,7 @@ export async function executeWithSession(executor: Awaited<ReturnType<typeof cre
       output.finish(summary);
       return { summary: summary ?? '', blockedCalls: executor.blockedCalls(), toolErrors };
     };
-    return await (budget ? budget.run('executor',prompt) : prompt());
+    return await (budget ? budget.run('executor',prompt,model) : prompt());
   } finally {
     signal.removeEventListener('abort', abort);
     unsubscribe();

@@ -1,4 +1,5 @@
 import { controlledPiRetrySettings } from './reliability/retry.ts';
+import type { SelectedModel } from './telemetry/model-identity.ts';
 import type { OperationBudget } from './reliability/operation-budget.ts';
 import { createRequest, requestOutcome, type Request, type RequestOutcome } from './request.ts';
 import { createAgentSession, DefaultResourceLoader, SettingsManager } from '@earendil-works/pi-coding-agent';
@@ -27,6 +28,7 @@ type DirectPorts = {
   interactive: boolean;
   signal: AbortSignal;
   budget?: OperationBudget;
+  selectedModel?:SelectedModel;
   approve: (description: string) => Promise<boolean>;
   output: (text: string) => void;
   diagnostic: (text: string) => void;
@@ -121,7 +123,7 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
         checkCancelled();
         output.finish(session.getLastAssistantText());
       };
-      if (ports.budget) await ports.budget.run('direct',generate);
+      if (ports.budget) await ports.budget.run('direct',generate,ports.selectedModel);
       else await generate();
     };
     if (mcpServer) {

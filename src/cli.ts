@@ -28,6 +28,7 @@ import { redactError } from './response-output.ts';
 import { createRequestLifecycle, resolveRequestStatus, type RequestLifecycle } from './request-lifecycle.ts';
 import { createRequest, requestOutcome, formatRequestOutcome, taskRouteStatus, workflowOutcomeStatus, type RequestIdentity, type RequestStatus } from './request.ts';
 
+import {selectedModelIdentity} from './telemetry/model-identity.ts';
 import { optInTelemetry,type Telemetry } from './telemetry/events.ts';
 import type { FailureCode } from './reliability/failure.ts';
 
@@ -183,7 +184,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
           stderr.write(`Your Gear SDD planner: ${model.provider}/${model.id} (${plannerConfig.authMode})\n`);
           return reason(state,'planner',async()=>{
             const session=await createToolFreeSession({cwd,agentDir,modelRuntime:runtime,model},SDD_PLANNER_SYSTEM_PROMPT);
-            return runToolFreeSession(session,complete=>complete(message),controller.signal,state.budget,'planner');
+            return runToolFreeSession(session,complete=>complete(message),controller.signal,state.budget,'planner',selectedModelIdentity(model,plannerConfig.authMode));
           });
         }});
       if(result.status!=='planned'){
@@ -213,7 +214,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
             if(refreshSddContext(cwd,result.source,controller.signal).digest!==context.digest)
               throw new Error('El contexto cambió antes de iniciar el ejecutor SDD.');
           } catch(error) { session.session.dispose(); throw error; }
-          return executeWithSession(session,message,controller.signal,state.budget);
+          return executeWithSession(session,message,controller.signal,state.budget,selectedModelIdentity(model,executorConfig.authMode));
         }});
       if(execution.status!=='awaiting-verification'){
         journal.finish(execution.status); state.status = execution.status; stdout.write(safePreview({workflowId:journal.id,...execution})+'\n'); process.exitCode=1; return;
@@ -238,7 +239,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
           const runtime=await getRuntime(),model=await selectModel(verifierConfig,runtime);
           stderr.write(`Your Gear SDD verifier: ${model.provider}/${model.id}\n`);
           const {createVerifierSession,verifyWithSession}=await import('./verifier-agent.ts');
-          return reason(state,'verifier',async()=>verifyWithSession(await createVerifierSession({cwd,agentDir,modelRuntime:runtime,model}),message,controller.signal,state.budget));
+          return reason(state,'verifier',async()=>verifyWithSession(await createVerifierSession({cwd,agentDir,modelRuntime:runtime,model}),message,controller.signal,state.budget,selectedModelIdentity(model,verifierConfig.authMode)));
         }});
       journal.record({kind:'verification',status:verification.status,supported:verification.criteria.filter(row=>row.status==='supported').length,total:result.plan.acceptanceCriteria.length});
       journal.finish(verification.status);
@@ -271,7 +272,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
           stderr.write(`Your Gear SDD planner: ${model.provider}/${model.id} (${config.authMode})\n`);
           return reason(state,'planner',async()=>{
             const session = await createToolFreeSession({cwd,agentDir,modelRuntime,model},SDD_PLANNER_SYSTEM_PROMPT);
-            return runToolFreeSession(session, complete=>complete(message), controller.signal,state.budget,'planner');
+            return runToolFreeSession(session, complete=>complete(message), controller.signal,state.budget,'planner',selectedModelIdentity(model,config.authMode));
           });
         }});
       stdout.write(safePreview(result) + '\n');
@@ -524,7 +525,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       },
       classify: async prompt => {
         state.lifecycle?.enter('classifying');
-        return reason(state,'classifier',async()=>classifyWithSession(await createClassifierSession({ cwd, agentDir, modelRuntime, model }),prompt,controller.signal,state.budget));
+        return reason(state,'classifier',async()=>classifyWithSession(await createClassifierSession({ cwd, agentDir, modelRuntime, model }),prompt,controller.signal,state.budget,selectedModelIdentity(model,config.authMode)));
       },
       executeDirect: async directRequest => {
         const { runDirectRequest } = await import('./direct-request.ts');
@@ -533,7 +534,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         stderr.write(`Your Gear auto: simple -> direct (${directModel.provider}/${directModel.id})\n`);
         state.lifecycle?.enter('executing');
         const directResult = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model: directModel }, {
-          interactive: Boolean(stdin.isTTY && stdout.isTTY && stderr.isTTY), signal: controller.signal, budget:state.budget,
+          interactive: Boolean(stdin.isTTY && stdout.isTTY && stderr.isTTY), signal: controller.signal, budget:state.budget,selectedModel:selectedModelIdentity(directModel,directConfig.authMode),
           approve: description => requestApproval(description, controller.signal, () => controller.abort()),
           output: text => { state.lifecycle?.markResponse(text); stdout.write(text); },
           diagnostic: text => { stderr.write(text); },
@@ -556,7 +557,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
     const { createClassifierSession, classifyWithSession } = await import('./assessment-agent.ts');
     const assessment = handoff?.assessment ?? await (async () => {
       state.lifecycle?.enter('classifying');
-      return reason(state,'classifier',async()=>classifyWithSession(await createClassifierSession({ cwd, agentDir, modelRuntime, model }),classificationRequest,controller.signal,state.budget));
+      return reason(state,'classifier',async()=>classifyWithSession(await createClassifierSession({ cwd, agentDir, modelRuntime, model }),classificationRequest,controller.signal,state.budget,selectedModelIdentity(model,config.authMode)));
     })();
     if (!review) {
       stdout.write(JSON.stringify(assessment, null, 2) + '\n');
@@ -650,7 +651,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
           if(documents)assertDocumentScope({cwd,agentDir},documents);
           if((usesRecall||ragOptions.query||policyOptions.explicit)&&collectContext(cwd,contextFiles,controller.signal,contextPolicy).digest!==context.digest)throw new Error('El contexto local cambió antes del planner; repetí la revisión.');
         }catch(error){session.dispose();throw error;}
-        return planWithSession(session,classificationRequest,assessment,controller.signal,context,verificationTests,state.budget,recall,documents);
+        return planWithSession(session,classificationRequest,assessment,controller.signal,context,verificationTests,state.budget,recall,documents,selectedModelIdentity(plannerModel,plannerConfig.authMode));
       });
       if(args[0]==='--plan'&&!ragOptions.query&&beforePlanning&&state.budget&&plan.inputDigest){
         try{
@@ -711,7 +712,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
               executor.session.dispose();
               throw error;
             }
-            return executeWithSession(executor, message, controller.signal,state.budget);
+            return executeWithSession(executor, message, controller.signal,state.budget,selectedModelIdentity(executorModel,executorConfig.authMode));
           },
         });
         const tests: TestEvidence[] = [];
@@ -746,7 +747,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
               complete: async message => {
                 const verifierModel = await selectModel(verifierConfig, modelRuntime);
                 stderr.write(`Your Gear verifier: ${verifierModel.provider}/${verifierModel.id}\n`);
-                return reason(state,'verifier',async()=>verifyWithSession(await createVerifierSession({ cwd, agentDir, modelRuntime, model: verifierModel }),message,controller.signal,state.budget));
+                return reason(state,'verifier',async()=>verifyWithSession(await createVerifierSession({ cwd, agentDir, modelRuntime, model: verifierModel }),message,controller.signal,state.budget,selectedModelIdentity(verifierModel,verifierConfig.authMode)));
               },
             });
           } catch {
@@ -783,7 +784,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
   if (!directRequest) throw new Error('Falta la solicitud directa.');
   state.lifecycle?.enter('executing');
   const result = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model }, {
-    interactive: Boolean(stdin.isTTY && stdout.isTTY), signal: controller.signal, budget:state.budget,
+    interactive: Boolean(stdin.isTTY && stdout.isTTY), signal: controller.signal, budget:state.budget,selectedModel:selectedModelIdentity(model,config.authMode),
     approve: description => requestApproval(description, controller.signal, () => controller.abort()),
     output: text => { state.lifecycle?.markResponse(text); stdout.write(text); },
     diagnostic: text => { stderr.write(text); },
