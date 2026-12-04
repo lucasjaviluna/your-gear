@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import {parseSelectedModel,parseAttemptUsage,type SelectedModel,type AttemptUsage} from './model-identity.ts';
 import type { RequestIdentity,RequestRoute,RequestStatus } from '../request.ts';
 import type { RequestPhase } from '../request-lifecycle.ts';
 import type { FailureCode } from '../reliability/failure.ts';
 import type { ModelOperation,OperationObservation } from '../reliability/operation-budget.ts';
 
 export const TELEMETRY_PREFIX='Your Gear telemetry: ';
-export const TELEMETRY_SCHEMA=1;
+export const TELEMETRY_SCHEMA=2;
 export type InvocationKind='direct'|'auto'|'task'|'recovery'|'classification'|'route-review'|'planning'|'sdd'|'connector'|'memory'|'inspection'|'auth'|'models';
 export const routes=['direct','task','sdd','auto'] as const;
 export const phases=['preparing','classifying','route-review','context-review','planning','plan-review','execution-review','executing','verifying'] as const;
@@ -39,11 +40,11 @@ type Payload=
   | {kind:'request-linked';route:RequestRoute}
   | {kind:'workflow-linked';parentWorkflowId?:string}
   | {kind:'phase-entered';phase:RequestPhase}
-  | {kind:'model-attempt';operation:ModelOperation;attempt:number;status:'started'|'completed'|'failed'|'cancelled';durationMs?:number;failureCode?:FailureCode}
+  | {kind:'model-attempt';operation:ModelOperation;attempt:number;status:'started'|'completed'|'failed'|'cancelled';durationMs?:number;failureCode?:FailureCode;model?:SelectedModel|null;usage?:AttemptUsage|null}
   | {kind:'retry-scheduled';operation:ModelOperation;retry:number;delayMs:number}
   | {kind:'model-budget-exhausted';operation:ModelOperation;attempts:number}
   | {kind:'invocation-end';exitCode:number;requestStatus?:RequestStatus;failureCode?:FailureCode;cleanupUncertain:boolean;cleanupFailed:boolean;abortedDuringWork:boolean};
-export type TelemetryEvent=Readonly<Payload&{schema:1;runId:string;seq:number;at:string;elapsedMs:number;requestId?:string;workflowId?:string}>;
+export type TelemetryEvent=Readonly<Payload&{schema:1|2;runId:string;seq:number;at:string;elapsedMs:number;requestId?:string;workflowId?:string}>;
 type End={exitCode:number;requestStatus?:RequestStatus;failureCode?:FailureCode;cleanupUncertain:boolean;cleanupFailed:boolean;abortedDuringWork:boolean};
 
 /** Opt-in, one in-process stream per CLI invocation. No prompts, paths,
@@ -86,7 +87,8 @@ export function createTelemetry(mode:InvocationKind,emit:(event:TelemetryEvent)=
       if(known(['started','completed','failed','cancelled'] as const,event.status)&&'attempt' in event&&integer(event.attempt)&&event.attempt>0){
         report({kind:'model-attempt',operation,attempt:event.attempt,status:event.status,
           ...('durationMs' in event&&integer(event.durationMs)?{durationMs:event.durationMs}:{}),
-          ...('failureCode' in event&&known(failures,event.failureCode)?{failureCode:event.failureCode}:{})});
+          ...('failureCode' in event&&known(failures,event.failureCode)?{failureCode:event.failureCode}:{}),
+          ...(event.status==='started'?{model:parseSelectedModel('model' in event?event.model:undefined)??null}:{usage:parseAttemptUsage('usage' in event?event.usage:undefined)??null})});
       }
     },
     finish(end:End){
