@@ -64,7 +64,7 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 | 5    | Connector Management       | 5.A.1–C.1 y preparación de 5.C.2 integrados; aceptación real pendiente |
 | 6    | Reliability & Resilience   | 6.A–C integrados; CI verde; aceptación real pendiente |
 | 7    | Advanced Context & Memory  | 7.A–B y 7.C laboratorio integrados; RAG productivo y aceptación pendientes |
-| 8    | Telemetry & Observability  | 8.A y 8.B.1 integrados; 8.B.2 en revisión |
+| 8    | Telemetry & Observability  | 8.A–B integrados; 8.C.1–2 en revisión; piloto pendiente |
 | 9    | Developer Experience & TUI | Pendiente |
 | 10   | Production Readiness       | Pendiente |
 
@@ -116,8 +116,8 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 **Objetivo:** entender consumo, rendimiento, resultados y fallos sin exponer datos sensibles.
 
 - 8.A: [8.A.1 contrato de eventos correlacionados, schema, tiempos, resultados y categorías de error](milestones/milestone-8.md) integrado (PR #52, CI 47244031759). 8.A.2 validación estricta de streams y diagnóstico de trazas incompletas, integrado (PR #53, CI 47245510544).
-- 8.B: 8.B.1 métricas por rol/modelo seleccionado, intentos, latencia y uso reportado/desconocido, agregación sin doble conteo (integrado, PR #54 CI 47247117152); 8.B.2 métricas de workflows, tools, conectores y gates (en revisión). Sin coste API ficticio para suscripciones.
-- 8.C: consultas/reportes locales, límites y retención, exportadores opt-in; evaluar OpenTelemetry/OTLP y Grafana si hay caso comprobado.
+- 8.B: 8.B.1 métricas por rol/modelo seleccionado, intentos, latencia y uso reportado/desconocido, agregación sin doble conteo (integrado, PR #54 CI 47247117152); 8.B.2 métricas de workflows, tools, conectores y gates (integrado, PR #55 CI 47248645914). Sin coste API ficticio para suscripciones.
+- 8.C: 8.C.1 almacenamiento JSONL opt-in por run, retención y consultas históricas; 8.C.2 exportadores agregados JSON y OTLP/HTTP-JSON con envío explícito y aprobación (ambos en revisión). Piloto con Collector/Grafana, autenticación corporativa y aceptación real pendientes; no introducir SDK de observabilidad sin validar necesidad.
 
 **Criterio:** correlacionar ejecución completa y recuperación; contrastar tokens con metadata real del SDK cuando exista; comprobar que no se registran deliberadamente prompts, código o secretos por defecto, y que fallo/desactivación de telemetría no altera autoridad ni aceptación. Exportación externa explícita y verificable.
 
