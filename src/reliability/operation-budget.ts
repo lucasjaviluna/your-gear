@@ -54,7 +54,7 @@ export function createOperationBudget(controller: AbortController, limits: Opera
   let attempts=0, active=false, reasoningActive=false, retries=0, reportedTokens=0, unknownUsage=0, messages=0, observed=false;
   const counts: Record<ModelOperation,number> = {direct:0,classifier:0,planner:0,executor:0,verifier:0};
   const report = (event: OperationObservation) => {
-    try { emit('Your Gear operation: ' + JSON.stringify(event) + '\n'); } catch { /* observation only */ }
+    try { const legacy={...event}; if('model' in legacy)delete legacy.model; if('usage' in legacy)delete legacy.usage; emit('Your Gear operation: ' + JSON.stringify(legacy) + '\n'); } catch { /* observation only */ }
     try{observe?.(Object.freeze({...event}));}catch{/* observation only */}
   };
   const check = () => {
