@@ -1,4 +1,5 @@
-import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, opendirSync, readSync, renameSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
+import type {Stats} from 'node:fs';
 import {join} from 'node:path';
 import {uuid,type TelemetryEvent} from './events.ts';
 import {inspectTelemetry,parseTelemetryEvent,MAX_EVENT_BYTES} from './trace.ts';
@@ -25,7 +26,7 @@ export function parseDays(value:string,max=365):number{
 function check(signal?:AbortSignal){if(signal?.aborted)throw new Error('La lectura de telemetría fue cancelada.');}
 function missing(error:unknown){return (error as NodeJS.ErrnoException)?.code==='ENOENT';}
 function stat(path:string){try{return lstatSync(path);}catch(error){if(missing(error))return undefined;throw fail();}}
-function owner(s:ReturnType<typeof lstatSync>){
+function owner(s:Stats){
   return typeof process.getuid!=='function'||s.uid===process.getuid();
 }
 function directory(path:string,create:boolean,privateDir:boolean):boolean{
@@ -53,7 +54,10 @@ function scan(dir:string):Entry[]{
   if(!directory(dir,false,true))throw fail();
   const entries:Entry[]=[];
   // A bounded read of managed entries. Unexpected managed names are not opened.
-  for(const name of readdirSync(dir)){
+  const handle=opendirSync(dir);let scanned=0;
+  try{for(let item=handle.readSync();item;item=handle.readSync()){
+    if(++scanned>256)throw fail();
+    const name=item.name;
     const match=fileName.exec(name);
     if(!match||!uuid(match[1]))continue;
     if(entries.length>=MAX_STORED_RUNS)throw fail();
@@ -62,6 +66,7 @@ function scan(dir:string):Entry[]{
     entries.push({name,runId:match[1],state:match[2]==='jsonl'?'finalized':'pending',bytes:s.size,modifiedMs:s.mtimeMs,dev:s.dev,ino:s.ino,
       safe:s.isFile()&&s.nlink===1&&owner(s)&&(process.platform==='win32'||(s.mode&0o077)===0)&&s.size<=MAX_RUN_BYTES});
   }
+  }finally{handle.closeSync();}
   return entries.sort((a,b)=>b.modifiedMs-a.modifiedMs||a.name.localeCompare(b.name));
 }
 function same(entry:Entry,path:string){
