@@ -14,13 +14,13 @@ type Limits=Readonly<{maxRuns:number;retentionDays:number}>;
 export function readStorageLimits(env:NodeJS.ProcessEnv):Limits{
   const read=(raw:string|undefined,fallback:number,max:number)=>{
     if(raw===undefined)return fallback;
-    if(!/^[1-9][0-9]{0,2}$/.test(raw)||Number(raw)>max)throw new Error('Límites de almacenamiento de telemetría inválidos.');
+    if(raw!==raw.trim()||!/^[1-9][0-9]{0,2}$/.test(raw)||Number(raw)>max)throw new Error('Límites de almacenamiento de telemetría inválidos.');
     return Number(raw);
   };
   return Object.freeze({maxRuns:read(env.YOUR_GEAR_TELEMETRY_MAX_RUNS,64,64),retentionDays:read(env.YOUR_GEAR_TELEMETRY_RETENTION_DAYS,30,365)});
 }
 export function parseDays(value:string,max=365):number{
-  if(!/^[1-9][0-9]{0,2}$/.test(value)||Number(value)>max)throw new Error('Días de telemetría inválidos (1–365).');
+  if(value!==value.trim()||!/^[1-9][0-9]{0,2}$/.test(value)||Number(value)>max)throw new Error('Días de telemetría inválidos (1–365).');
   return Number(value);
 }
 function check(signal?:AbortSignal){if(signal?.aborted)throw new Error('La lectura de telemetría fue cancelada.');}
@@ -59,7 +59,7 @@ function scan(dir:string):Entry[]{
     if(++scanned>256)throw fail();
     const name=item.name;
     const match=fileName.exec(name);
-    if(!match||!uuid(match[1]))continue;
+    if(!match||match[0]!==name||!uuid(match[1]))continue;
     if(entries.length>=MAX_STORED_RUNS)throw fail();
     const s=stat(join(dir,name));
     if(!s)continue;
@@ -188,6 +188,6 @@ export function readTelemetryHistory(agentDir:string,options:HistoryOptions={}){
   }
   // 64 * 128 KiB and 64 * 300 events remain inside inspector bounds.
   const report=parts.length?inspectTelemetry(parts.join('\n'),signal):null;
-  return {schema:1 as const,files,unreadable:files.filter(e=>!e.readable).length,pending:files.filter(e=>e.state==='pending').length,report};
+  return {schema:1 as const,windowDays:days??null,files,unreadable:files.filter(e=>!e.readable).length,pending:files.filter(e=>e.state==='pending').length,report};
 }
 export type TelemetryHistory=ReturnType<typeof readTelemetryHistory>;
