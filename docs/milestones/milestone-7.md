@@ -72,8 +72,46 @@ El usuario pidió 7.B.2 y 7.B.3 juntos. Main solo contenía 7.A.1; se separa el 
 - `--context-budget BYTES` (2–30000, default 30000) y `--context-only` opcionales para --plan/--run-task, después de --record/--memory y antes de --recall/--bootstrap/--context. Los archivos explícitos y tests obligatorios tienen prioridad; se rechaza si no caben, nunca truncar/omitir una selección explícita. Raíz opcional en orden preexistente, hasta ocho archivos y 8000 bytes de lectura por archivo. --context-only elimina archivos raíz implícitos; no hace recorrido recursivo. Límite de datos locales=min(24000,total), recall=min(6000,total-localBytes), hasta tres entradas y 2400 bytes por entrada; JSON exacto de arrays, no tokens ni presupuesto total de prompt/tools. No reservar memoria automáticamente a costa de archivos: usar --context-only si se quiere minimizar archivos raíz.
 - Selección detallada con procedencia explicit/root-default, conteo de defaults omitidos (ausencia, bloqueo, tamaño o límite), bytes y restante; stdout conserva rutas/digest, stderr contadores sin contenido; journal conserva esquema previo con digest/contadores. Reutiliza política exacta en relecturas de contexto, ejecución y verificación de task; cambios o falta de espacio posterior bloquean o dejan verificación inconclusa según fase. Evaluación comparativa incluye policy en environmentDigest. SDD y recuperación usan policy default sin nuevas opciones.
 - Corrección de integración detectada durante revisión: el digest de entrada del executor omitía memoryRecall y bloqueaba task con plan válido. Planner y orchestrator comparten serializador de entrada exacta; recall aprobado solo verifica binding en proceso local, nunca se reenvía como bloque al executor. Sin snapshot, alterado, vencido o con registro distinto se bloquea inicio; aprobaciones de plan, ejecución y herramientas permanecen. El plan puede reflejar conocimiento histórico, pero no concede permisos.
-- Tres tests de presupuesto/procedencia y uno de ejecución con recall (12 tests nuevos en total). Smoke del paquete ampliado. CI de este PR pendiente; suite local, YTK real y evaluación con modelos reales no ejecutados.
+- Tres tests de presupuesto/procedencia y uno de ejecución con recall (12 tests nuevos en total). Smoke del paquete ampliado. PR #50 integrado, CI verde en Ubuntu/Windows/macOS (47238071544); suite local, YTK real y evaluación con modelos reales no ejecutados.
 
-## Pendiente
+## 7.C — Conector documental externo (laboratorio)
 
-7.C — conector RAG externo opcional para documentación técnica/funcional, basado en contrato real del servicio y separado de memoria agéntica. No marcar aceptados 7.A/7.B hasta evidencia real de piloto, calidad, consumo y aislamiento. Los incrementos de implementación 7.A.2/A.3/B.1 quedan en revisión.
+### Contrato existente y bloqueo productivo
+
+Se inspeccionó [Your RAG Platform, commit 7344e0d](https://github.com/lucasjaviluna/your-rag-platform/tree/7344e0d6d2068fb73c089ad4587bcdab320ce005), README, plan y src/RagPlatform.Api/Program.cs. La API .NET dispone de GET /dev/chunks exclusivamente en Development; retorna un array de hasta 100 ChunkEvidence con chunkId/documentId/versionId/sectionId (GUID), title/content/sourceUri y sourceLocator nullable. La consulta SQL filtra versiones aprobadas y permisos para una identidad fija del servidor, NO autentica al consumidor. No existe todavía endpoint de retrieval híbrido, embeddings, reranking ni autorización corporativa. No se inventa un endpoint ni se modifica el servicio externo.
+
+Se implementa una primera integración real a nivel de contrato, limitada a **datos sintéticos locales**. La conexión productiva sigue bloqueada hasta identidad/autorización verificada, retrieval con consulta y scope, contrato de revocación y evaluación real. La marca syntheticOnly es una declaración del operador, no una prueba de origen de datos. Loopback no autentica el servidor ni protege contra otros procesos locales; usar una instancia de laboratorio dedicada, no una red compartida, no proxy/túnel a servicios corporativos.
+
+### Registro y uso
+
+Agregar rag:true al connectors.json existente del usuario, manteniendo el resto de políticas. Falta rag o rag:false = denegado. Registrar únicamente en ~/.your-gear/rag.json (no config del workspace), con clave de cwd canónico, provider rag-platform-dev, origin http://127.0.0.1:PUERTO y syntheticOnly:true. Ejemplo:
+
+```json
+{"workspaces":{"/ruta/canonica/lab":{"provider":"rag-platform-dev","origin":"http://127.0.0.1:5080","syntheticOnly":true}}}
+```
+
+En Windows usar la ruta canónica real con backslashes escapadas en JSON. El registro no contiene tokens, claves, principal ni URLs de fuentes.
+
+```powershell
+your-gear connectors list
+your-gear connectors check --optional rag
+your-gear connectors probe rag
+your-gear --plan --context-budget 12000 --context-only --rag-dev "HTTP retry" --context src/client.ts "Revisar reintentos"
+your-gear --run-task --record --context-budget 12000 --context-only --rag-dev "HTTP retry" --context src/client.ts --verify-test test/client.test.cjs "Actualizar reintentos"
+```
+
+### Implementación
+
+- DocumentaryProvider separado de MemoryProvider; adaptador HTTP de solo lectura, origen literal IPv4 loopback con puerto explícito, GET fijo /dev/chunks sin query, autenticación, redirecciones, proxy explícito o seguimiento de sourceUri. Node http con conexión no persistente, timeout total 10 s y AbortSignal, máximo 1 MiB de respuesta, JSON UTF-8 estricto, 200/application/json sin compresión. Rechazo de formas inválidas, GUIDs duplicados y tamaños anómalos. Probes requieren aprobación; no muestran contenido, no llaman modelos ni guardan datos; available solo valida respuesta, incluso vacía, no verifica identidad ni salud futura.
+- Opción --rag-dev CONSULTA explícita (1–500 caracteres), mutuamente excluyente con --recall y --bootstrap; después de presupuesto y antes de archivos. No se envía consulta ni prompt a RAG, se lista el lote y se rankea localmente por coincidencia léxica en título/contenido (no retrieval híbrido). Descarta cero coincidencias, deduplica contenido exacto dentro de documento/versión, retiene hasta 3 fragmentos completos de hasta 2400 bytes JSON cada uno y hasta 6000 bytes del presupuesto restante. No truncar ni acceder a URLs. No asegura cobertura, relevancia semántica, vigencia ni permisos actuales de cada chunk luego de leerlo. Si no queda presupuesto no conecta.
+- Dos gates exactos: lectura local y disclosure de fragmentos sintéticos al planner; revalidación de registro/política tras gates y antes de planner/executor. Sin snapshot aprobado no se agrega documentContext. Degradación explícita por rechazo, deshabilitación, ausencia o fallo de conector; cancelación detiene el flujo. No reintentos del conector. El snapshot es inmutable y conserva procedencia; digest de entrada liga el plan a los documentos exactos. Bloque documental no se envía directamente a classifier/executor/verifier (el plan aprobado puede incorporar información). No concede permisos ni amplía fuentes locales de verificación. Registro válido no prueba que el servidor no haya cambiado ni que permisos sigan vigentes; no se reutiliza snapshot entre ejecuciones.
+- Journal de task registrado incluye document-recall con estado, count/bytes/digest/registrationDigest si aprobado; no IDs, títulos, contenido ni consulta. Diagnósticos de selección agregados sin texto. La evaluación 7.B.3 de memoria no emite muestra para --rag-dev, para no clasificar documentación como memoria técnica. Comparativa específica documental y coexistencia con YTK pendientes de API real y piloto. Direct/auto/SDD/recovery sin nuevas opciones.
+- Ocho tests nuevos: siete de configuración, contrato, servidor HTTP local, aprobación, presupuesto, cancelación, degradación y journal; uno de binding planner/executor. Smoke del paquete actualizado. CI pendiente; suite local no ejecutada, no hay prueba contra la API .NET/PostgreSQL real.
+
+### Aceptación de laboratorio pendiente
+
+Arrancar la API .NET en Development ligada a 127.0.0.1 con base dedicada, migraciones y datos sintéticos persistentes autorizados para la identidad de desarrollo. El test SQL de RAG hace rollback y no deja datos. Seguir el README del servicio para conexión e identidad; no usar secretos reales. Registrar el origen y habilitar rag. Verificar list/check/probe, aprobación/rechazo, contexto con fragmentos relevantes, documento no autorizado ausente, presupuesto reducido y servidor detenido. Revisar las fuentes en la propuesta y confirmar que las pruebas locales siguen siendo las únicas evidencias del contrato de verificación. Registrar resultados y consumo real; el fixture HTTP no verifica PostgreSQL, ACL ni modelos.
+
+### Cierre y siguientes dependencias
+
+7.A–B integrados, CI verde; aceptación real pendiente. 7.C laboratorio implementado en revisión; 7.C productivo pendiente del servicio externo. No declarar Hito 7 aceptado ni que existe búsqueda documental productiva. Hito 8 (Telemetry & Observability) puede avanzar independientemente una vez integrado el laboratorio, manteniendo este bloqueo documentado.
