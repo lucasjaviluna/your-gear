@@ -1,3 +1,4 @@
+import {measureConnector,type WorkflowObserver} from './telemetry/workflow-observation.ts';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
@@ -5,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { safePreview } from './verification-evidence.ts';
 
-type Options = { cwd: string; script: string; change: string; interactive: boolean; approve: (message: string) => Promise<boolean>; signal?: AbortSignal };
+type Options = { cwd: string; script: string; change: string; interactive: boolean; approve: (message: string) => Promise<boolean>; signal?: AbortSignal;observeWorkflow?:WorkflowObserver };
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 // Deliberately accept only the default local schema, with no external stores or custom rules.
@@ -61,7 +62,7 @@ function invoke(script: string, args: string[], cwd: string, home: string, signa
   });
 }
 
-export async function inspectOpenSpec(options: Options): Promise<{provider:'openspec';version:'2.2.0';change:string;planningComplete:boolean;artifacts:{id:string;status:unknown}[];structurallyValid:boolean;treeDigest:string;defaultSchema:boolean;note:string}> {
+async function inspectOpenSpecInternal(options: Options): Promise<{provider:'openspec';version:'2.2.0';change:string;planningComplete:boolean;artifacts:{id:string;status:unknown}[];structurallyValid:boolean;treeDigest:string;defaultSchema:boolean;note:string}> {
   const { cwd, script, change, signal } = options;
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(change) || change.length > 100) throw new Error('Identificador de change inválido.');
   if (!isAbsolute(script) || !/\.js$/i.test(script) || !lstatSync(script).isFile()) throw new Error('Indicá una ruta absoluta a openspec.js existente.');
@@ -101,4 +102,8 @@ export async function inspectOpenSpec(options: Options): Promise<{provider:'open
     if (relative(root, realpathSync(join(root, 'openspec'))).startsWith('..')) throw new Error('Raíz OpenSpec inválida.');
     return {provider:'openspec', version:'2.2.0', change, treeDigest:before.digest, defaultSchema:s.schemaName==='spec-driven', planningComplete:s.isPlanningComplete, artifacts, structurallyValid:v.items[0].valid, note:'La planificación y validación estructural no prueban implementación ni aceptación.'};
   } finally { rmSync(home, { recursive:true, force:true }); }
+}
+
+export function inspectOpenSpec(options:Options){
+  return measureConnector('sdd','inspect',()=>inspectOpenSpecInternal(options),options.signal,options.observeWorkflow);
 }
