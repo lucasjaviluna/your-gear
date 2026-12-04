@@ -559,11 +559,14 @@ async function main(controller: AbortController, state: CliState, args: readonly
         return;
       }
       let recall:RecallSnapshot|undefined;
+      let recallStatus:import('./context-evaluation.ts').PlanningEvaluation['recallStatus']='baseline';
       if(recallOptions.query){
         const recalled=await recallForPlanning(recallOptions.query,{
           ...memoryOptions,
+          onQuality:quality=>{stderr.write('Your Gear memory quality: '+JSON.stringify(quality)+'\n');},
           onCleanupUncertain:()=>{state.journalUncertain=true;state.lifecycle?.markCleanupFailure();},
         });
+        recallStatus=recalled.status;
         if(recalled.status==='approved'){
           recall=recalled.snapshot;
           const metadata={kind:'memory-recall' as const,status:'approved' as const,count:recall.entries.length,bytes:recall.bytes,digest:recall.digest,scopeDigest:recall.scopeDigest};
@@ -579,7 +582,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const plannerModel = await selectModel(plannerConfig, modelRuntime);
       stderr.write(`Your Gear planner: ${plannerModel.provider}/${plannerModel.id}\n`);
       const { createPlannerSession, planWithSession } = await import('./planner-agent.ts');
-      const { reviewPlan } = await import('./plan.ts');
+      const { reviewPlan, PLANNER_SYSTEM_PROMPT } = await import('./plan.ts');
+      const beforePlanning=state.budget?.summary(),planningStarted=performance.now();
       const plan = await reason(state,'planner',async()=>{
         if(recall)assertRecallScope({cwd,agentDir},recall);
         const session=await createPlannerSession({ cwd, agentDir, modelRuntime, model: plannerModel });
@@ -589,6 +593,19 @@ async function main(controller: AbortController, state: CliState, args: readonly
         }catch(error){session.dispose();throw error;}
         return planWithSession(session,classificationRequest,assessment,controller.signal,context,verificationTests,state.budget,recall);
       });
+      if(args[0]==='--plan'&&beforePlanning&&state.budget&&plan.inputDigest){
+        const {planningEvaluation,PLANNING_EVAL_PREFIX}=await import('./context-evaluation.ts');
+        const afterPlanning=state.budget.summary();
+        const evaluation=planningEvaluation({
+          request:classificationRequest,contextDigest:context.digest,assessment,
+          environment:{classifier:[model.provider,model.id,config.authMode],planner:[plannerModel.provider,plannerModel.id,plannerConfig.authMode],system:PLANNER_SYSTEM_PROMPT,
+            limits:[afterPlanning.timeoutMs,afterPlanning.maxAttempts,afterPlanning.maxRetries,afterPlanning.retryBaseMs,afterPlanning.retryCapMs,afterPlanning.maxReportedTokens]},
+          verificationTests,inputDigest:plan.inputDigest,planDigest:plan.digest,recallStatus,localBytes:context.bytes,
+          recallBytes:recall?.bytes??0,criteria:plan.acceptanceCriteria.length,unknowns:plan.unknowns.length,
+          before:beforePlanning,after:afterPlanning,elapsedMs:performance.now()-planningStarted,
+        });
+        stderr.write('\n'+PLANNING_EVAL_PREFIX+JSON.stringify(evaluation)+'\n');
+      }
       journal?.transition('plan-review'); state.lifecycle?.enter('plan-review');
       const planDecision = await reviewPlan(plan, ask, controller.signal);
       journal?.record({ kind: 'plan', digest: plan.digest, version: plan.version, criteria: plan.acceptanceCriteria.length, decision: planDecision.status });
