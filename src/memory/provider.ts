@@ -1,5 +1,5 @@
 export type MemoryEntry = {
-  id: string; title: string; content: string; type: string; subjectKey?: string;
+  id: string; title: string; content: string; type: string; subjectKey?: string; reviewAt?: string; expiresAt?: string;
 };
 export type MemorySession = { id: string; entries: MemoryEntry[] };
 export type MemoryDraft = {
