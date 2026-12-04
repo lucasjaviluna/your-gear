@@ -64,7 +64,7 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 | 5    | Connector Management       | 5.A.1–C.1 y preparación de 5.C.2 integrados; aceptación real pendiente |
 | 6    | Reliability & Resilience   | 6.A–C integrados; CI verde; aceptación real pendiente |
 | 7    | Advanced Context & Memory  | 7.A–B y 7.C laboratorio integrados; RAG productivo y aceptación pendientes |
-| 8    | Telemetry & Observability  | 8.A.1 en revisión |
+| 8    | Telemetry & Observability  | 8.A.1 integrado; 8.A.2 en revisión |
 | 9    | Developer Experience & TUI | Pendiente |
 | 10   | Production Readiness       | Pendiente |
 
@@ -115,7 +115,7 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 
 **Objetivo:** entender consumo, rendimiento, resultados y fallos sin exponer datos sensibles.
 
-- 8.A: [8.A.1 contrato de eventos correlacionados, schema, tiempos, resultados y categorías de error](milestones/milestone-8.md) en revisión. 8.A.2 validación estricta de streams y diagnóstico de trazas incompletas.
+- 8.A: [8.A.1 contrato de eventos correlacionados, schema, tiempos, resultados y categorías de error](milestones/milestone-8.md) integrado (PR #52, CI 47244031759). 8.A.2 validación estricta de streams y diagnóstico de trazas incompletas, en revisión.
 - 8.B: métricas de modelos, agentes, workflows, tools, conectores, gates y retries; usage medido frente a estimado/desconocido, sin doble conteo ni coste API ficticio para suscripciones.
 - 8.C: consultas/reportes locales, límites y retención, exportadores opt-in; evaluar OpenTelemetry/OTLP y Grafana si hay caso comprobado.
 
