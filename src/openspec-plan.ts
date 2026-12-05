@@ -1,3 +1,4 @@
+import {binary} from './presentation.ts';
 import { createHash } from 'node:crypto';
 import { collectContext } from './context-engine.ts';
 import { snapshotOpenSpec } from './openspec-inspect.ts';
@@ -32,7 +33,7 @@ export async function planOpenSpec(options:Options):Promise<OpenSpecPlanResult> 
   const selected=[...new Set([...files,...(options.contextFiles ?? []),...(options.verificationTests ?? [])])];
   const context=collectContext(cwd,selected,options.signal);
   if(options.contextFiles || options.verificationTests || options.writePaths) {
-    const local=await options.ask('Revisar código y pruebas seleccionados para el change SDD (todavía no se enviarán al modelo ni se autoriza su modificación):\n'+safePreview(context.entries)+'\n¿Aprobar este contexto local? [s/N] ');
+    const local=await options.ask('Revisar código y pruebas seleccionados para el change SDD (todavía no se enviarán al modelo ni se autoriza su modificación):\n'+safePreview(context.entries)+'\n¿Aprobar este contexto local? [s/N] ',binary('context'));
     check();
     if(local.trim().toLowerCase()!=='s')return {status:'cancelled'};
     if(snapshotOpenSpec(cwd,change).digest!==treeDigest || collectContext(cwd,selected,options.signal).digest!==context.digest)
@@ -56,7 +57,7 @@ export async function planOpenSpec(options:Options):Promise<OpenSpecPlanResult> 
   const message=JSON.stringify(payload);
   const inputDigest=openSpecPlanInputDigest(payload.request,source,context,options.verificationTests);
   fresh();
-  const answer=await options.ask('Enviar al planificador SDD exactamente estos datos (revisar contenido sensible). No autoriza ejecución:\n'+safePreview(payload)+'\n¿Autorizar envío al modelo configurado? [s/N] ');
+  const answer=await options.ask('Enviar al planificador SDD exactamente estos datos (revisar contenido sensible). No autoriza ejecución:\n'+safePreview(payload)+'\n¿Autorizar envío al modelo configurado? [s/N] ',binary('disclosure'));
   check();
   if(answer.trim().toLowerCase()!=='s')return {status:'cancelled'};
   fresh();
@@ -65,9 +66,9 @@ export async function planOpenSpec(options:Options):Promise<OpenSpecPlanResult> 
   const plan=versionPlan(parsePlan(output),1,inputDigest,options.verificationTests);
   if(options.verificationTests && (plan.unknowns.length || !hasVerificationContract(plan,context)))
     return {status:'needs-clarification',source,plan,planDecision:{status:'needs-clarification'}};
-  const planDecision=await reviewPlan(plan,description=>options.ask(options.writePaths
+  const planDecision=await reviewPlan(plan,(description,spec)=>options.ask(options.writePaths
     ? 'Origen y límites del plan SDD (sin permiso de ejecución):\n'+safePreview({source,verificationTests:options.verificationTests ?? [],plan})+'\n'+description
-    : description),options.signal);
+    : description,spec),options.signal);
   fresh();
   return {status:planDecision.status==='approved'?'planned':planDecision.status,source,plan,planDecision};
 }
