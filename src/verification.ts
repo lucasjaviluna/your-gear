@@ -68,7 +68,7 @@ export async function verifyTask(input: { request: string; plan: Plan; report: E
   const message = JSON.stringify({ request: input.request, plan: input.plan,
     executorReport: { ...input.report, summary: input.report.summary.slice(0, 4000) }, evidence });
   const consent = await options.ask('Evidencia y reporte que se enviarán al verificador (revisá posibles datos sensibles):\n' +
-    safePreview(JSON.parse(message)) + '\n¿Enviar al modelo? [s/N] ');
+    safePreview(JSON.parse(message)) + '\n¿Enviar al modelo? [s/N] ',binary('disclosure'));
   check();
   options.onDecision?.('disclosure', consent.trim().toLowerCase() === 's');
   if (consent.trim().toLowerCase() !== 's') return { status: 'cancelled', criteria: [], evidence: metadata };
