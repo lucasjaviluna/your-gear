@@ -65,8 +65,8 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 | 6    | Reliability & Resilience   | 6.A–C integrados; CI verde; aceptación real pendiente |
 | 7    | Advanced Context & Memory  | 7.A–B y 7.C laboratorio integrados; RAG productivo y aceptación pendientes |
 | 8    | Telemetry & Observability  | 8.A–C integrados; piloto pendiente |
-| 9    | Developer Experience & TUI | 9.A–B integrados; 9.C.1–3 en revisión; aceptación real pendiente |
-| 10   | Production Readiness       | Pendiente |
+| 9    | Developer Experience & TUI | 9.A–C integrados; aceptación real pendiente |
+| 10   | Production Readiness       | 10.A.1–4 en revisión; 10.B/C pendientes |
 
 Los siguientes cortes son una descomposición inicial de la visión acordada. El alcance exacto y las pruebas se detallarán antes de implementar cada uno; no implican una API, dependencia o biblioteca elegida.
 
@@ -128,7 +128,7 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 Ver [Hito 9 — detalle y diagramas TUI](milestones/milestone-9.md). Se avanza por decisión de continuar tras PR #56; pilotos reales de Hitos anteriores no se dan por cerrados.
 - 9.A.1 setup inicial e instalación local; 9.A.2 doctor/diagnóstico y catálogo Pi explícito; 9.A.3 selección de modelos por rol/proveedor y flags de conectores (integrados, PR #57 CI 47324073066).
 - 9.B.1 evaluación y spike con Pi TUI 1.6.0; 9.B.2 shell visual, componentes y navegación; 9.B.3 límite de aplicación, streaming, eventos e interacción compartida CLI/TUI (integrados, PR #58 CI 47467395671; elección provisional hasta piloto de terminales reales).
-- 9.C.1 timeline, fases observadas, streaming directo/ejecutor y vistas semánticas de plan/evidencia; 9.C.2 revisiones tipadas con opciones y confirmación, errores y cancelación; 9.C.3 historial seleccionado, recuperación manual con reconciliación, métricas/ventanas/export y preferencias desde TUI (los tres en revisión). Piloto real de terminales, accesibilidad y modelos/SDK pendiente; no declarar aceptación por CI.
+- 9.C.1 timeline, fases observadas, streaming directo/ejecutor y vistas semánticas de plan/evidencia; 9.C.2 revisiones tipadas con opciones y confirmación, errores y cancelación; 9.C.3 historial seleccionado, recuperación manual con reconciliación, métricas/ventanas/export y preferencias desde TUI (integrados, PR #59 CI 47469270955). Piloto real de terminales, accesibilidad y modelos/SDK pendiente; no declarar aceptación por CI.
 
 **Criterio:** desarrollador configura y realiza/recupera una tarea mediante una sesión amigable, sin aprender comandos internos; las mismas políticas rigen CLI/TUI y no hay bypass headless. Validar usabilidad y compatibilidad con personas y terminales reales.
 
@@ -136,9 +136,10 @@ Ver [Hito 9 — detalle y diagramas TUI](milestones/milestone-9.md). Se avanza p
 
 **Objetivo:** distribución instalable por cada desarrollador, mantenimiento y operación confiable.
 
-- 10.A: versionado, licencias, canal de distribución npm, releases reproducibles, instalación/actualización/rollback y documentación.
-- 10.B: hardening de seguridad, aislamiento y concurrencia según amenazas, control de datos/retención, compatibilidad de dependencias.
-- 10.C: aceptación end-to-end y piloto con desarrolladores, plataformas y conectores reales; rendimiento, soporte y criterios de release.
+Ver [Hito 10 — 12 incrementos](milestones/milestone-10.md). Inicio acordado tras PR #59; aceptación real de hitos previos pendiente.
+- 10.A.1 versionado/licencias/changelog; 10.A.2 packaging npm y reproducibilidad; 10.A.3 instalación/update/migración/rollback; 10.A.4 guía de instalación y operación (los cuatro en revisión; candidato privado 0.1.0-rc.1).
+- 10.B.1 auditoría y amenazas; 10.B.2 aislamiento, permisos y concurrencia; 10.B.3 protección de datos y retención; 10.B.4 compatibilidad y vulnerabilidades.
+- 10.C.1 E2E y cierre de pruebas anteriores; 10.C.2 rendimiento/estrés; 10.C.3 piloto real; 10.C.4 soporte, mantenimiento y criterios de release.
 
 **Criterio:** instalación y actualización verificadas, evidencia de aceptación real, límites de seguridad explícitos, recuperación y observabilidad probadas, guía de operación y soporte. No declarar producción por el éxito del CI ni publicar sin decisión de release.
 
