@@ -11,7 +11,7 @@ export function usableViewport(width:number,height:number){return width>=MIN_COL
  * characters in escaped form, including line breaks, until explicit scrolling. */
 export function gateLines(text:string,width:number){
   const lines:string[]=[];
-  for(const line of safeText(text).split('\n')){
+  for(const line of safeText(text.replaceAll('\\','\\\\')).split('\n')){
     let row='',used=0;
     for(const {segment} of graphemes.segment(line)){
       const n=visibleWidth(segment);
@@ -33,6 +33,7 @@ export function shellContent(session:TuiSession,width:number){
   if(session.view==='session'){
     lines.push('FASE: '+(o.phase??'sin solicitud')+(session.cancelling?' / cancelando':''),'');
     if(!wide)lines.push('Rol: '+(o.role??'-')+' | intentos: '+o.attempts,'Tokens reportados: '+(o.reportedTokens??'?')+' | uso desconocido: '+o.unknownUsage,'');
+    if(session.launch.prefix.length)lines.push('Opciones de inicio: '+safeText(session.launch.prefix.join(' ')),'');
     if(session.lastPrompt)lines.push('TÚ: '+session.lastPrompt,'');
     lines.push('RESPUESTA',session.output.truncated?'[Inicio omitido por límite local]':'',session.output.text||'(sin respuesta)');
     if(session.diagnostic.text)lines.push('','DIAGNÓSTICO',session.diagnostic.truncated?'[Inicio omitido por límite local]':'',session.diagnostic.text);
@@ -49,7 +50,7 @@ export function renderShell(session:TuiSession,columns:number,rows:number,option
   const width=Math.max(1,Math.min(240,Math.floor(columns))),height=Math.max(1,Math.min(100,Math.floor(rows)));
   const paint=(s:string,code:number)=>options.color?'\x1b['+code+'m'+s+'\x1b[0m':s;
   if(!usableViewport(width,height))return {lines:[fit('Terminal pequeña. Ampliá o Ctrl+C.',width),...(height>1?[fit('No se aceptan decisiones en este tamaño.',width)]:[])],offset:0,maxOffset:0};
-  const header=fit(terminalTitle(options.title)+' | '+safeText(options.workspace)+' | '+session.launch.mode,width);
+  const header=fit(terminalTitle(options.title)+' | '+safeText(options.workspace).replaceAll('\n','\\n')+' | '+session.launch.mode,width);
   const sep='-'.repeat(width);
   if(session.gate){
     const lines=gateLines(session.gate.description,width-4),page=height-7;
@@ -66,7 +67,7 @@ export function renderShell(session:TuiSession,columns:number,rows:number,option
   const metrics=['INSPECTOR','Fase: '+(o.phase??'-'),'Rol: '+(o.role??'-'),'Modelo: '+(o.model??'-'),'Intentos: '+o.attempts,'Retries: '+o.retries,
     'Tokens reportados: '+(o.reportedTokens??'?'),'Uso desconocido: '+o.unknownUsage,'Sin dato: '+o.missingUsage,'Tools start: '+o.toolsStarted,
     'Tools blocked: '+o.toolsBlocked,'Gates: '+o.gates,...(o.gap?['Eventos incompletos']:[]),...(session.result?['Exit: '+session.result.exitCode]:[])];
-  const body=content.wide?current.map((line,i)=>pad(nav[i]??'',content.nav)+' | '+pad(line,content.center)+' | '+pad(metrics[i]??'',content.inspector)):current;
+  const body=content.wide?current.map((line,i)=>pad(nav[i]??'',content.nav)+' | '+pad(line,content.center)+' | '+pad(metrics[i]??'',content.inspector)):current.map(line=>fit(line,width));
   const navLine=views.map(v=>v===session.view?'['+labels[v]+']':labels[v]).join(' ');
   const status=(session.active?'ACTIVO':'LISTO')+' · '+session.notice+(o.gap?' · eventos incompletos':'');
   return {lines:[paint(header,36),fit(navLine,width),sep,...body,fit(status,width),
