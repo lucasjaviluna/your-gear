@@ -1,3 +1,4 @@
+import {binary,type Ask} from './presentation.ts';
 import { createHash } from 'node:crypto';
 import type { Assessment } from './assessment.ts';
 import type { ContextSnapshot } from './context-engine.ts';
@@ -150,12 +151,12 @@ export async function generatePlan(request: string, assessment: Assessment,
   return plan;
 }
 
-export async function reviewPlan(plan: Plan, ask: (description: string) => Promise<string>, signal?: AbortSignal): Promise<PlanDecision> {
+export async function reviewPlan(plan: Plan, ask: Ask, signal?: AbortSignal): Promise<PlanDecision> {
   if (signal?.aborted) throw new Error('La ejecución fue cancelada.');
   const snapshot = checkedPlan(plan);
   if (snapshot.unknowns.length || snapshot.evidenceRequirements?.some(row => !row.files.length && !row.tests.length)) return { status: 'needs-clarification' };
   const answer = await ask('Plan propuesto (sin ejecución):\n' + JSON.stringify(snapshot, null, 2).replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) +
-    '\n¿Aprobar exactamente esta versión del plan? [s/N] ');
+    '\n¿Aprobar exactamente esta versión del plan? [s/N] ',binary('plan'));
   if (signal?.aborted) throw new Error('La ejecución fue cancelada.');
   checkedPlan(plan);
   if (plan.digest !== snapshot.digest) throw new Error('El plan cambió durante la aprobación.');

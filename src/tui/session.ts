@@ -1,10 +1,12 @@
 import type {ApplicationEvent,ApplicationPorts,ApplicationResult} from '../application-ports.ts';
+import type {GateSpec,Presentation} from '../presentation.ts';
+import {uuid} from '../telemetry/events.ts';
 import type {TelemetryEvent} from '../telemetry/events.ts';
 import {GearFailure} from '../reliability/failure.ts';
 
 export const views=['session','plan','history','metrics','settings'] as const;
 export type View=typeof views[number];
-export type Gate=Readonly<{id:number;kind:'approval'|'review'|'setup';description:string}>;
+export type Gate=Readonly<{id:number;kind:'approval'|'review'|'setup';description:string;spec?:GateSpec}>;
 export type Run=(args:readonly string[],ports:ApplicationPorts,controller:AbortController)=>Promise<ApplicationResult>;
 export const MAX_TEXT=64*1024,MAX_GATE=128*1024,MAX_PROMPT=16000;
 export type Launch=Readonly<{mode:'direct'|'auto'|'task'|'plan';prefix:readonly string[];preview:boolean}>;
@@ -18,7 +20,7 @@ export function parseLaunch(args:readonly string[]):Launch{
   }
   const prefix:string[]=mode==='direct'?[]:[mode==='task'?'--run-task':'--'+mode];
   if(mode==='task')prefix.push('--record');
-  const seen=new Set<string>();let files=0,tests=0;
+  const seen=new Set<string>();let files=0,tests=0,writes=0;
   while(i<args.length){
     const flag=args[i++],value=args[i++];
     if(!value||value.startsWith('-')||value.length>4096||/[\x00-\x1f\x7f-\x9f]/.test(value))throw usage();
@@ -28,11 +30,14 @@ export function parseLaunch(args:readonly string[]):Launch{
     }else{
       if(flag==='--context'){if(++files>8)throw usage();}
       else if(flag==='--verify-test'&&mode!=='plan'){if(++tests>3||!/\.(?:test|spec)\.(?:js|mjs|cjs)$/i.test(value)||/[*?[\]{}]/.test(value))throw usage();}
+      else if(mode==='auto'&&flag==='--write-file'){if(++writes>8)throw usage();}
+      else if(mode==='auto'&&(flag==='--openspec-script'||flag==='--change')&&!seen.has(flag))seen.add(flag);
       else throw usage();
     }
     prefix.push(flag,value);
   }
   if(mode==='task'&&!tests)throw usage();
+  if(mode==='auto'&&(seen.has('--openspec-script')||seen.has('--change')||writes)&&!(seen.has('--openspec-script')&&seen.has('--change')&&writes&&files&&tests))throw usage();
   return Object.freeze({mode,prefix:Object.freeze(prefix),preview:false});
 }
 export function promptArgs(launch:Launch,prompt:string){
@@ -44,7 +49,7 @@ export function safeText(text:string){
   // ANSI/OSC or invisible format controls into the rendering surface.
   return text.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\p{Cf}]/gu,c=>'\\u{'+c.codePointAt(0)!.toString(16).toUpperCase()+'}');
 }
-type BufferView={text:string;truncated:boolean};
+export type BufferView={text:string;truncated:boolean};
 const empty=():BufferView=>({text:'',truncated:false});
 function append(buffer:BufferView,text:string){
   // Bound before projection as well as after projection. Preserve a suffix
@@ -54,14 +59,19 @@ function append(buffer:BufferView,text:string){
   buffer.truncated ||= text.length>MAX_TEXT||combined.length>MAX_TEXT;
   buffer.text=combined.slice(-MAX_TEXT);
 }
-export type ObservationView={runId?:string;seq:number;phase?:string;role?:string;model?:string;attempts:number;retries:number;
+export type ObservationView={elapsedMs:number;phases:string[];timeline:string[];failureCode?:string;workflowId?:string;requestId?:string;parentWorkflowId?:string;runId?:string;seq:number;phase?:string;role?:string;model?:string;attempts:number;retries:number;
   reportedTokens:number|null;unknownUsage:number;missingUsage:number;toolsStarted:number;toolsBlocked:number;gates:number;gap:boolean};
-const blankObservation=():ObservationView=>({seq:0,attempts:0,retries:0,reportedTokens:0,unknownUsage:0,missingUsage:0,toolsStarted:0,toolsBlocked:0,gates:0,gap:false});
+const blankObservation=():ObservationView=>({elapsedMs:0,phases:[],timeline:[],seq:0,attempts:0,retries:0,reportedTokens:0,unknownUsage:0,missingUsage:0,toolsStarted:0,toolsBlocked:0,gates:0,gap:false});
 export function updateObservation(s:ObservationView,e:TelemetryEvent){
   if(s.runId&&s.runId!==e.runId||e.seq<=s.seq){s.gap=true;return;}
   if(e.seq!==s.seq+1)s.gap=true;
-  s.runId=e.runId;s.seq=e.seq;
-  if(e.kind==='phase-entered')s.phase=e.phase;
+  s.runId=e.runId;s.seq=e.seq;s.elapsedMs=e.elapsedMs;
+  if(e.requestId)s.requestId=e.requestId;
+  if(e.workflowId)s.workflowId=e.workflowId;
+  if(e.kind==='workflow-linked')s.parentWorkflowId=e.parentWorkflowId;
+  if(e.kind==='phase-entered'){s.phase=e.phase;if(!s.phases.includes(e.phase))s.phases.push(e.phase);}
+  if(e.kind==='invocation-end')s.failureCode=e.failureCode;
+  const row=timelineRow(e);if(row){s.timeline.push(row);if(s.timeline.length>120)s.timeline.shift();}
   if(e.kind==='model-attempt'){
     s.role=e.operation;
     if(e.status==='started'){s.attempts++;s.model=e.model?e.model.provider+'/'+e.model.modelId:undefined;}
@@ -75,15 +85,58 @@ export function updateObservation(s:ObservationView,e:TelemetryEvent){
   if(e.kind==='tool-observation'){if(e.outcome==='started')s.toolsStarted++;if(e.outcome==='blocked')s.toolsBlocked++;}
   if(e.kind==='human-gate')s.gates++;
 }
-const localCommands:Partial<Record<View,readonly string[]>>={history:['workflows'],metrics:['telemetry','report','--days','7'],settings:['config','show']};
+function timelineRow(e:TelemetryEvent):string|undefined{
+  const prefix='+'+(e.elapsedMs/1000).toFixed(1)+'s ';
+  switch(e.kind){
+    case 'phase-entered':return prefix+'Fase '+e.phase;
+    case 'model-attempt':return prefix+e.operation+' #'+e.attempt+' '+e.status+(e.failureCode?' / '+e.failureCode:'');
+    case 'retry-scheduled':return prefix+'Retry '+e.operation+' #'+e.retry;
+    case 'model-budget-exhausted':return prefix+'Presupuesto agotado: '+e.operation;
+    case 'tool-observation':return prefix+'Tool '+e.tool+' / '+e.outcome;
+    case 'connector-phase':return prefix+e.connector+' / '+e.phase;
+    case 'connector-operation':return prefix+e.connector+' '+e.operation+' / '+e.outcome;
+    case 'human-gate':return prefix+'Gate '+e.gate+' / '+e.outcome;
+    case 'test-result':return prefix+'Test '+e.status;
+    case 'verification-result':return prefix+'Verificación '+e.status+' ('+e.supported+'/'+e.total+')';
+    case 'invocation-end':return prefix+'Cierre '+(e.requestStatus??'sin estado de solicitud')+' / exit '+e.exitCode;
+  }
+}
+type Payload<K extends Presentation['kind']>=Extract<Presentation,{kind:K}>['value'];
+export type RecoveryDraft={id:string;step:'context'|'tests'|'remaining'|'ready';context:string[];tests:string[];remaining:string};
+export const windows=[7,30,90,null] as const;
+const validPath=(value:string)=>!!value.trim()&&!value.startsWith('-')&&value.length<=4096&&!value.includes('\n')&&safeText(value)===value;
+const testPath=(value:string)=>validPath(value)&&/\.(?:test|spec)\.(?:js|mjs|cjs)$/i.test(value)&&! /[*?[\]{}]/.test(value);
+export function recoveryArgs(draft:RecoveryDraft){
+  if(!uuid(draft.id)||!draft.remaining.trim()||draft.remaining.length>MAX_PROMPT||draft.context.length>8||draft.tests.length<1||draft.tests.length>3||
+    draft.context.some(p=>!validPath(p))||draft.tests.some(p=>!testPath(p))||new Set(draft.context).size!==draft.context.length||new Set(draft.tests).size!==draft.tests.length)throw new Error('Selección de recuperación inválida.');
+  return ['--recover',draft.id,...draft.context.flatMap(p=>['--context',p]),...draft.tests.flatMap(p=>['--verify-test',p]),'--',draft.remaining];
+}
+export function choices(gate:Gate){
+  if(gate.kind==='setup'||!gate.spec&&gate.kind==='review')return undefined;
+  if(gate.spec?.choices==='route')return [{label:'Cancelar',value:''},{label:'Aceptar recomendación',value:'s'},{label:'Simple',value:'simple'},{label:'Task',value:'task'},{label:'SDD',value:'sdd'},{label:'Aclarar',value:'clarify'}];
+  if(gate.spec?.choices==='clarify')return [{label:'Cancelar',value:''},{label:'Confirmar aclaración',value:'s'}];
+  return [{label:'Rechazar',value:''},{label:gate.spec?.kind==='final-review'?'Aceptar resultado':'Autorizar',value:'s'}];
+}
+export function preferenceArgs(text:string):string[]{
+  let value:unknown;try{value=JSON.parse(text);}catch{throw new Error('Usá un array JSON de argumentos.');}
+  if(!Array.isArray(value)||!value.every(v=>typeof v==='string'&&v.length<=128&&safeText(v)===v))throw new Error('Preferencia inválida.');
+  const args=value as string[];
+  if(args[0]==='model'&&args.length===3||args[0]==='provider'&&args.length===2||args[0]==='connector'&&(args.length===3||args.length===4))return ['config',...args];
+  throw new Error('Solo se admiten model, provider o connector.');
+}
 /** Single owner of one active invocation. Gate answers use an ephemeral ID;
  * events never resolve gates. View navigation is presentation only. */
 export class TuiSession{
   view:View='session';
-  output=empty();diagnostic=empty();queries:Partial<Record<View,BufferView>>={};
+  output=empty();executorOutput=empty();diagnostic=empty();queries:Partial<Record<View,BufferView>>={};
   observation=blankObservation();
   lastPrompt='';notice='Listo. Cada envío inicia una nueva invocación.';
   result?:ApplicationResult;
+  assessment?:Payload<'assessment'>;route?:Payload<'route'>;plan?:Payload<'plan'>;planDecision?:Payload<'plan-decision'>;
+  execution?:Payload<'execution'>;tests:Payload<'test'>[]=[];verification?:Payload<'verification'>;
+  history:Payload<'history'>=[];historyIndex=0;workflow?:Payload<'workflow'>;reconciliation?:Payload<'reconciliation'>;
+  metrics?:Payload<'metrics'>;windowIndex=0;doctor?:Payload<'doctor'>;draft?:RecoveryDraft;preferencesEditing=false;exportEditing=false;showDiagnostics=false;
+  gateChoice=0;gateArmed=false;
   gate?:Gate;
   active=false;cancelling=false;closed=false;
   private nextGate=0;
@@ -98,18 +151,19 @@ export class TuiSession{
     this.run=run;this.changed=changed;
   }
   private notify(){try{this.changed();}catch{/* presentation only */}}
-  selectNext(){
-    if(this.gate||this.closed)return;
-    this.view=views[(views.indexOf(this.view)+1)%views.length];this.notify();
+  selectNext(delta=1){
+    if(this.gate||this.closed||this.draft||this.preferencesEditing||this.exportEditing)return;
+    this.view=views[(views.indexOf(this.view)+delta+views.length)%views.length];this.notify();
   }
   setNotice(message:string){this.notice=message;this.notify();}
-  private ask(kind:Gate['kind'],description:string,signal:AbortSignal,cancel:()=>void):Promise<string>{
+  private ask(kind:Gate['kind'],description:string,signal:AbortSignal,cancel:()=>void,spec?:GateSpec):Promise<string>{
     if(!this.active||this.closed||signal.aborted||signal!==this.controller?.signal)return Promise.resolve('');
     if(this.gate||description.length>MAX_GATE||Buffer.byteLength(description)>MAX_GATE){
       this.notice='No se puede presentar el gate completo; se cancela sin autorizar.';
       cancel();this.cancel();return Promise.resolve('');
     }
-    const gate=Object.freeze({id:++this.nextGate,kind,description});
+    const gate=Object.freeze({id:++this.nextGate,kind,description,...(spec?{spec:Object.freeze({...spec})}:{})});
+    this.gateChoice=0;this.gateArmed=false;
     this.gate=gate;
     return new Promise<string>(resolve=>{
       const done=(answer:string)=>{
@@ -129,6 +183,20 @@ export class TuiSession{
     if(this.closed||this.cancelling||this.gate?.id!==id||answer.length>MAX_PROMPT||this.controller?.signal.aborted)return false;
     this.settleGate?.(answer);return true;
   }
+  changeChoice(delta:number){
+    if(!this.gate||this.closed)return;
+    const options=choices(this.gate);if(!options)return;
+    this.gateChoice=(this.gateChoice+delta+options.length)%options.length;this.gateArmed=false;this.notify();
+  }
+  confirmChoice(id:number,reviewed:boolean,armedRendered:boolean){
+    if(this.gate?.id!==id)return false;
+    const option=choices(this.gate)?.[this.gateChoice];if(!option)return false;
+    if(!option.value)return this.answer(id,'');
+    if(!reviewed){this.gateArmed=false;this.setNotice('Revisá hasta el final del preview antes de confirmar.');return false;}
+    if(!this.gateArmed){this.gateArmed=true;this.notify();return false;}
+    if(!armedRendered)return false;
+    return this.answer(id,option.value);
+  }
   cancel(){
     if(!this.active||this.cancelling)return;
     this.cancelling=true;this.notice='Cancelando; esperando cierre real. Los efectos anteriores pueden permanecer.';
@@ -139,18 +207,100 @@ export class TuiSession{
     this.closed=true;this.cancel();this.settleGate?.('');
     await this.pending;
   }
+  private resetRun(prompt:string){
+    this.view='session';this.lastPrompt=safeText(prompt);this.output=empty();this.executorOutput=empty();this.diagnostic=empty();this.observation=blankObservation();this.result=undefined;
+    this.showDiagnostics=false;this.assessment=undefined;this.route=undefined;this.plan=undefined;this.planDecision=undefined;this.execution=undefined;this.tests=[];this.verification=undefined;
+  }
   submit(prompt:string){
     if(this.active||this.gate||this.closed||this.view!=='session')return;
     let args:readonly string[];
     try{args=promptArgs(this.launch,prompt);}catch{this.setNotice('Solicitud vacía o demasiado extensa.');return;}
-    this.lastPrompt=safeText(prompt);this.output=empty();this.diagnostic=empty();this.observation=blankObservation();this.result=undefined;
+    this.resetRun(prompt);
     return this.begin(args,'session');
   }
   refresh(){
     if(this.active||this.gate||this.closed)return;
-    const args=localCommands[this.view];
-    if(!args){this.setNotice('No hay consulta local para esta vista.');return;}
-    const view=this.view;this.queries[view]=empty();return this.begin(args,view);
+    if(this.draft||this.preferencesEditing||this.exportEditing)return;
+    if(this.view==='history'){this.history=[];this.historyIndex=0;this.workflow=undefined;this.reconciliation=undefined;return this.query(['workflows'],'history');}
+    if(this.view==='metrics'){this.metrics=undefined;return this.query(['telemetry','report',...this.windowArgs()],'metrics');}
+    if(this.view==='settings'){this.doctor=undefined;return this.query(['doctor','--json'],'settings');}
+    this.setNotice('No hay consulta local para esta vista.');
+  }
+  private query(args:readonly string[],view:View){this.queries[view]=empty();return this.begin(args,view);}
+  private windowArgs(){const days=windows[this.windowIndex];return days===null?[]:['--days',String(days)];}
+  cycleWindow(){if(this.closed||this.active||this.gate||this.view!=='metrics')return;this.windowIndex=(this.windowIndex+1)%windows.length;return this.refresh();}
+  exportMetrics(format:'json'|'otlp'){
+    if(this.closed||this.active||this.gate||this.view!=='metrics')return;
+    this.metrics=undefined;return this.query(['telemetry','export',format,...this.windowArgs()],'metrics');
+  }
+  editEndpoint(){if(!this.closed&&!this.active&&!this.gate&&this.view==='metrics'){this.exportEditing=true;this.notify();}}
+  sendMetrics(endpoint:string){
+    if(this.closed||this.active||!this.exportEditing)return;
+    if(!endpoint.trim()||endpoint.length>512||safeText(endpoint)!==endpoint){this.setNotice('Destino OTLP inválido.');return;}
+    this.exportEditing=false;this.metrics=undefined;return this.query(['telemetry','export','otlp',...this.windowArgs(),'--endpoint',endpoint],'metrics');
+  }
+  toggleDiagnostics(){if(this.view==='session'&&!this.gate){this.showDiagnostics=!this.showDiagnostics;this.notify();}}
+  catalog(){if(this.closed||this.active||this.gate||this.view!=='settings'||this.preferencesEditing)return;this.doctor=undefined;return this.query(['doctor','--json','--models'],'settings');}
+  editPreferences(){if(!this.closed&&!this.active&&!this.gate&&this.view==='settings'){this.preferencesEditing=true;this.notify();}}
+  savePreferences(text:string){
+    if(this.closed||this.active||!this.preferencesEditing)return;
+    let args:string[];try{args=preferenceArgs(text);}catch{this.setNotice('Preferencia inválida. Usá un array JSON de model/provider/connector.');return;}
+    this.preferencesEditing=false;this.doctor=undefined;return this.query(args,'settings');
+  }
+  moveHistory(delta:number){if(this.closed||this.active||this.gate||this.draft||this.view!=='history'||!this.history.length)return;
+    this.historyIndex=Math.max(0,Math.min(this.history.length-1,this.historyIndex+delta));this.workflow=undefined;this.reconciliation=undefined;this.notify();}
+  inspectSelected(){
+    if(this.closed||this.active||this.gate||this.draft||this.view!=='history')return;
+    const row=this.history[this.historyIndex];if(!row||!uuid(row.id))return;
+    this.workflow=undefined;return this.query(['workflow',row.id],'history');
+  }
+  startRecovery(){
+    if(this.closed||this.active||this.gate||this.draft||this.view!=='history')return;
+    const row=this.history[this.historyIndex];
+    if(!row||!uuid(row.id)||row.stage==='unreadable'||row.stage==='accepted'||('requestRoute' in row&&row.requestRoute==='sdd')||row.complete&&(!('effectsMayHaveOccurred' in row)||!row.effectsMayHaveOccurred)){
+      this.setNotice('Workflow no elegible para recuperación guiada; revisá su estado.');return;
+    }
+    this.reconciliation=undefined;this.draft={id:row.id,step:'context',context:[],tests:[],remaining:''};this.notify();
+  }
+  cancelDraft(){if(this.active||this.gate)return;this.draft=undefined;this.preferencesEditing=false;this.exportEditing=false;this.notify();}
+  advanceRecovery(value:string){
+    const d=this.draft;if(this.closed||!d||this.active||this.gate||d.step==='ready')return;
+    if(d.step==='context'||d.step==='tests'){
+      const context=d.step==='context',list=context?d.context:d.tests;
+      if(!value.trim()){
+        if(!context&&!list.length){this.setNotice('Seleccioná al menos una prueba Node existente.');return;}
+        d.step=context?'tests':'remaining';this.notify();return;
+      }
+      if(!(context?validPath(value):testPath(value))||list.includes(value)||list.length>=(context?8:3)){this.setNotice('Ruta inválida, duplicada o límite alcanzado.');return;}
+      list.push(value);this.notify();return;
+    }
+    d.remaining=value;
+    try{recoveryArgs(d);}catch{this.setNotice('Trabajo pendiente o selección inválida.');return;}
+    const row=this.history[this.historyIndex];
+    if(row&&'effectsMayHaveOccurred' in row&&row.effectsMayHaveOccurred&&!d.context.length){d.step='context';this.setNotice('Posibles efectos: seleccioná contexto actual.');return;}
+    d.step='ready';
+    return this.query(['workflow','reconcile',d.id,...d.context.flatMap(p=>['--context',p])],'history');
+  }
+  recoverSelected(){
+    const d=this.draft;if(this.closed||this.active||this.gate||!d||d.step!=='ready'||this.reconciliation?.workflowId!==d.id)return;
+    let args:string[];try{args=recoveryArgs(d);}catch{this.setNotice('Selección inválida.');return;}
+    this.draft=undefined;this.resetRun('Recuperación '+d.id+': '+d.remaining);return this.begin(args,'session');
+  }
+  private present(data:Presentation,view:View){
+    switch(data.kind){
+      case 'assessment':if(view==='session')this.assessment=data.value;break;
+      case 'route':if(view==='session')this.route=data.value;break;
+      case 'plan':if(view==='session')this.plan=data.value;break;
+      case 'plan-decision':if(view==='session')this.planDecision=data.value;break;
+      case 'execution':if(view==='session')this.execution=data.value;break;
+      case 'test':if(view==='session'&&this.tests.length<3)this.tests.push(data.value);break;
+      case 'verification':if(view==='session')this.verification=data.value;break;
+      case 'history':if(view==='history'){this.history=data.value.slice(0,50);this.historyIndex=0;}break;
+      case 'workflow':if(view==='history')this.workflow=data.value;break;
+      case 'reconciliation':if(view==='history'&&this.draft?.id===data.value.workflowId)this.reconciliation=data.value;break;
+      case 'metrics':if(view==='metrics')this.metrics=data.value;break;
+      case 'doctor':if(view==='settings')this.doctor=data.value;break;
+    }
   }
   private begin(args:readonly string[],view:View){
     const controller=new AbortController();this.controller=controller;this.active=true;this.cancelling=false;
@@ -161,21 +311,25 @@ export class TuiSession{
         if(view==='session')append(event.channel==='output'?this.output:this.diagnostic,event.text);
         else append(this.queries[view]!,event.text);
       }else if(event.kind==='observation'&&view==='session')updateObservation(this.observation,event.event);
+      else if(event.kind==='agent-text'&&view==='session')append(this.executorOutput,event.text);
+      else if(event.kind==='presentation')this.present(event.data,view);
       // A settled event is informational; actual ownership ends only when the
       // runner promise (including cleanup) settles.
       this.notify();
     };
     const ports:ApplicationPorts={inputTTY:true,outputTTY:true,diagnosticTTY:true,output:()=>{},diagnostic:()=>{},observe,
-      approve:async(description,signal,cancel)=>(await this.ask('approval','¿Autorizar '+description+'? [s/N]',signal,cancel)).trim().toLowerCase()==='s'&&!signal.aborted,
-      ask:(description,signal,cancel)=>this.ask('review',description,signal,cancel),
+      approve:async(description,signal,cancel,spec)=>(await this.ask('approval','¿Autorizar '+description+'? [s/N]',signal,cancel,spec)).trim().toLowerCase()==='s'&&!signal.aborted,
+      ask:(description,signal,cancel,spec)=>this.ask('review',description,signal,cancel,spec),
       askSetup:(description,signal,cancel)=>this.ask('setup',description,signal,cancel)};
     const promise=Promise.resolve().then(()=>this.run(args,ports,controller)).then(result=>{
       if(view==='session')this.result=result;
+      if(view==='history'&&this.draft?.step==='ready'&&result.exitCode!==0)this.reconciliation=undefined;
       this.notice='Finalizado · exit '+result.exitCode+(result.cleanupUncertain||result.cleanupFailed?' · revisar cleanup':'');
       return result;
     }).catch(()=>{
       this.notice='Falló la invocación o su cierre. Revisá workspace status antes de reintentar.';
       if(view==='session')this.result={exitCode:1,cleanupFailed:true,cleanupUncertain:true};
+      if(view==='history'&&this.draft?.step==='ready')this.reconciliation=undefined;
       return undefined;
     }).finally(()=>{
       if(this.controller===controller){

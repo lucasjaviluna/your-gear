@@ -1,3 +1,4 @@
+import type {Ask} from './presentation.ts';
 import { analysisPrompt, type Assessment } from './assessment.ts';
 import type { DirectRequest } from './direct-request.ts';
 import type { Request } from './request.ts';
@@ -53,7 +54,8 @@ export type AutoHandoff = {
 type AutoPorts = {
   signal: AbortSignal;
   classify: (prompt: string) => Promise<Assessment>;
-  ask: (description: string) => Promise<string>;
+  ask: Ask;
+  onDecision?:(decision:RouteDecision)=>void;
   executeDirect: (request: DirectRequest) => Promise<void>;
   executeWorkflow: (handoff: AutoHandoff) => Promise<void>;
 };
@@ -70,6 +72,7 @@ export async function runAutoRequest(request: Request<'auto'>, input: AutoInput,
   check();
   const decision = await reviewRoute(assessment, ports.ask, ports.signal);
   check();
+  try{ports.onDecision?.(structuredClone(decision));}catch{/* presentation only */}
   if (decision.status !== 'selected') {
     return { status: decision.status, assessment, decision,
       reason: decision.status === 'cancelled' ? 'Ruta no autorizada.' : 'Aclaración necesaria; no se ejecutó la solicitud.' };

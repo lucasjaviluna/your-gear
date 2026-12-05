@@ -1,10 +1,11 @@
+import {binary,type Ask} from './presentation.ts';
 import { collectContext, type ContextSnapshot } from './context-engine.ts';
 import type {WorkflowObserver} from './telemetry/workflow-observation.ts';
 import { inspectOpenSpec, snapshotOpenSpec } from './openspec-inspect.ts';
 import { safePreview } from './verification-evidence.ts';
 
 export type ReviewOptions = { cwd:string; script:string; change:string; files:readonly string[]; interactive:boolean;
-  approve:(description:string)=>Promise<boolean>; ask:(description:string)=>Promise<string>; signal?:AbortSignal; requireAllSpecs?:boolean;observeWorkflow?:WorkflowObserver };
+  approve:(description:string)=>Promise<boolean>; ask:Ask; signal?:AbortSignal; requireAllSpecs?:boolean;observeWorkflow?:WorkflowObserver };
 
 /** Review explicit artifacts only. Approval allows disclosure, not execution. */
 export async function reviewOpenSpec(options:ReviewOptions):Promise<{status:'cancelled'; context?:undefined; treeDigest?:undefined} | {status:'reviewed'; context:ContextSnapshot; treeDigest:string}> {
@@ -29,7 +30,7 @@ export async function reviewOpenSpec(options:ReviewOptions):Promise<{status:'can
   if (options.requireAllSpecs && (!inspection.defaultSchema || inspection.artifacts.length!==4 || !['proposal','design','tasks','specs'].every(id=>inspection.artifacts.some(a=>a.id===id&&a.status==='done')))) throw new Error('La planificación SDD exige el schema spec-driven y los cuatro artefactos terminados, sin skip.');
   if (!inspection.planningComplete || !inspection.structurallyValid) throw new Error('El change no completó planificación o validación estructural.');
   const context = collectContext(options.cwd, files, options.signal);
-  const answer = await options.ask('confirmar revisión de estos artefactos y contexto, sin autorizar ejecución ni enviar datos al modelo:\n' + safePreview(context.entries));
+  const answer = await options.ask('confirmar revisión de estos artefactos y contexto, sin autorizar ejecución ni enviar datos al modelo:\n' + safePreview(context.entries),binary('context'));
   if (options.signal?.aborted) throw new Error('La ejecución fue cancelada.');
   if (answer.trim().toLowerCase() !== 's') return {status:'cancelled'};
   if (snapshotOpenSpec(options.cwd, options.change).digest !== snapshot.digest || collectContext(options.cwd, files, options.signal).digest !== context.digest) throw new Error('Los artefactos o el contexto cambiaron durante la revisión.');

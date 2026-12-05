@@ -141,7 +141,7 @@ test('local views dispatch only explicit read-only queries, navigation does not 
   s.selectNext();s.selectNext();assert.equal(s.view,'history');assert.equal(calls.length,0);
   await s.refresh();assert.deepEqual(calls,[['workflows']]);assert.equal(s.queries.history?.text,'result');
   s.selectNext();await s.refresh();assert.deepEqual(calls[1],['telemetry','report','--days','7']);
-  s.selectNext();await s.refresh();assert.deepEqual(calls[2],['config','show']);
+  s.selectNext();await s.refresh();assert.deepEqual(calls[2],['doctor','--json']);
 });
 test('wide/narrow layouts and Unicode never overflow, gate text is reachable without trimming whitespace',async()=>{
   const s=new TuiSession(parseLaunch([]),async(_a,p,c)=>{

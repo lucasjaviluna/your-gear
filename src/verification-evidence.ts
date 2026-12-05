@@ -1,3 +1,4 @@
+import {binary,type Ask} from './presentation.ts';
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { collectContext } from './context-engine.ts';
@@ -32,7 +33,7 @@ export function safePreview(value: unknown): string {
   return JSON.stringify(value, null, 2).replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 }
 
-export async function runSelectedTest(cwd: string, path: string, ask: (description: string) => Promise<string>, signal?: AbortSignal): Promise<TestEvidence> {
+export async function runSelectedTest(cwd: string, path: string, ask: Ask, signal?: AbortSignal): Promise<TestEvidence> {
   const result = (status: TestEvidence['status']): TestEvidence => ({ path, status, exitCode: null, stdout: '', stderr: '', outputTruncated: false });
   const check = () => { if (signal?.aborted) throw new Error('La ejecución fue cancelada.'); };
   check();
@@ -43,7 +44,7 @@ export async function runSelectedTest(cwd: string, path: string, ask: (descripti
   catch { check(); return result('error'); }
   const args = ['--test', '--test-reporter=tap', join(cwd, before.path)];
   const answer = await ask('Prueba local seleccionada. Puede ejecutar código arbitrario, acceder al entorno y producir efectos; no es sandbox.\n' +
-    safePreview({ executable: process.execPath, nodeVersion: process.versions.node, args, file: before }) + '\n¿Ejecutar esta prueba? [s/N] ');
+    safePreview({ executable: process.execPath, nodeVersion: process.versions.node, args, file: before }) + '\n¿Ejecutar esta prueba? [s/N] ',binary('test'));
   check();
   if (answer.trim().toLowerCase() !== 's') return result('skipped');
   try {

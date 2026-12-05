@@ -1,3 +1,4 @@
+import {binary,type Ask} from './presentation.ts';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -97,13 +98,13 @@ export function collectContextSelection(cwd:string,selected:readonly string[]=[]
 }
 
 /** Preview the exact payload before sending it to the model; escape terminal controls. */
-export async function approveContext(context: ContextSnapshot, ask: (description: string) => Promise<string>, signal?: AbortSignal): Promise<boolean> {
+export async function approveContext(context: ContextSnapshot, ask: Ask, signal?: AbortSignal): Promise<boolean> {
   if (signal?.aborted) throw new Error('La ejecución fue cancelada.');
   const original = snapshot(context.entries);
   if (original.digest !== context.digest || original.bytes !== context.bytes) throw new Error('El contexto cambió.');
   if (!context.entries.length) return true;
   const preview = JSON.stringify(context.entries, null, 2).replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-  const answer = await ask('Contexto local que se enviará al planificador (revisar posibles datos sensibles):\n' + preview + '\n¿Enviar exactamente este contexto al proveedor configurado? [s/N] ');
+  const answer = await ask('Contexto local que se enviará al planificador (revisar posibles datos sensibles):\n' + preview + '\n¿Enviar exactamente este contexto al proveedor configurado? [s/N] ',binary('context'));
   if (signal?.aborted) throw new Error('La ejecución fue cancelada.');
   if (snapshot(context.entries).digest !== original.digest || context.digest !== original.digest || context.bytes !== original.bytes) throw new Error('El contexto cambió durante la aprobación.');
   return answer.trim().toLowerCase() === 's';

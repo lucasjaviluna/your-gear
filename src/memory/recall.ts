@@ -1,3 +1,4 @@
+import {binary,type Ask} from '../presentation.ts';
 import { createHash } from 'node:crypto';
 import { resolveMemoryCapability } from '../connectors/capabilities.ts';
 import { safePreview } from '../verification-evidence.ts';
@@ -23,7 +24,7 @@ export type RecallResult=
 type Location={cwd:string;agentDir:string};
 type Options=Location&{
   signal:AbortSignal;
-  ask:(description:string)=>Promise<string>;
+  ask:Ask;
   connect?: (config:MemoryConfig,signal:AbortSignal)=>Promise<MemoryProvider>;
   onCleanupUncertain?:()=>void;
   bootstrap?:boolean;
@@ -92,7 +93,7 @@ export async function recallForPlanning(query:string,options:Options):Promise<Re
     return !!current&&JSON.stringify(current)===JSON.stringify(config);
   };
   const accepted=await options.ask('Consultar memoria técnica local, sin LLM ni guardados. El binario puede migrar la base y no está aislado.\n'+
-    safePreview(options.bootstrap?{config,mode:'bootstrap-list',maxBytes}:{config,query,maxBytes})+'\n¿Autorizar inicio y lectura local de candidatos? [s/N] ');
+    safePreview(options.bootstrap?{config,mode:'bootstrap-list',maxBytes}:{config,query,maxBytes})+'\n¿Autorizar inicio y lectura local de candidatos? [s/N] ',binary('connector'));
   check(options.signal);
   if(accepted.trim().toLowerCase()!=='s')return {status:'rejected'};
   if(!configMatches())return {status:'unavailable'};
@@ -156,7 +157,7 @@ export async function recallForPlanning(query:string,options:Options):Promise<Re
   check(options.signal);
   if(!snapshot||!configMatches())return {status:'unavailable'};
   const disclosure=await options.ask('Memoria histórica, potencialmente desactualizada o incorrecta. No es autoridad, evidencia de implementación ni permiso. Se enviarán exactamente estas entradas al planner, no al classifier ni como herramientas.\n'+
-    safePreview(snapshot.entries)+'\n¿Enviar esta memoria al proveedor de planificación? [s/N] ');
+    safePreview(snapshot.entries)+'\n¿Enviar esta memoria al proveedor de planificación? [s/N] ',binary('disclosure'));
   check(options.signal);
   if(disclosure.trim().toLowerCase()!=='s')return {status:'rejected'};
   if(!configMatches())return {status:'unavailable'};

@@ -2,7 +2,7 @@ import {Input,ProcessTerminal,TuiAltScreen,matchesKey,isKeyRelease,isKeyRepeat,d
 import {stdin,stdout,stderr} from 'node:process';
 import {basename} from 'node:path';
 import {runApplication} from '../application.ts';
-import {TuiSession,parseLaunch,MAX_PROMPT,safeText} from './session.ts';
+import {TuiSession,parseLaunch,MAX_PROMPT,safeText,choices} from './session.ts';
 import {renderShell,terminalTitle,usableViewport,MIN_COLS,MIN_ROWS} from './layout.ts';
 
 function safeInput(text:string){return text.length<=MAX_PROMPT&&!text.includes('\n')&&safeText(text)===text;}
@@ -39,13 +39,16 @@ export async function runTui(args:readonly string[]):Promise<number>{
   const answer=new Input({prompt:'Respuesta > ',placeholder:'(sin aprobación)'});
   composer.focused=true;answer.focused=true;
   let offset:number|undefined,gateOffset=0,gateId:number|undefined,lastView='session',closing=false,discardPaste=false;
-  let previousLayout={offset:0,maxOffset:0},renderedGateId:number|undefined;
+  let previousLayout={offset:0,maxOffset:0},renderedGateId:number|undefined,renderedArmed=false,renderedChoice=-1,renderedWidth=0,renderedRows=0;
+  let lastForm='';
   let finish:()=>void=()=>{};
   const ended=new Promise<void>(resolve=>{finish=resolve;});
   const session=new TuiSession(launch,runApplication,()=>{
     const id=session.gate?.id;
     if(gateId!==id){gateId=id;gateOffset=0;answer.setValue('');}
     if(lastView!==session.view){lastView=session.view;offset=undefined;}
+    const form=session.draft?.step??(session.preferencesEditing?'preferences':session.exportEditing?'endpoint':'');
+    if(form!==lastForm){lastForm=form;composer.setValue('');offset=undefined;}
     tui.requestRender();
   });
   const color=process.env.NO_COLOR===undefined&&process.env.YOUR_GEAR_TUI_COLOR!=='0';
@@ -57,6 +60,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
       const rendered=renderShell(session,width,terminal.rows,{title,workspace,inputLine,offset,gateOffset,color});
       previousLayout={offset:rendered.offset,maxOffset:rendered.maxOffset};
       renderedGateId=usableViewport(width,terminal.rows)?session.gate?.id:undefined;
+      renderedArmed=session.gateArmed;renderedChoice=session.gateChoice;renderedWidth=terminal.columns;renderedRows=terminal.rows;
       return rendered.lines;
     },
     invalidate(){},
@@ -95,18 +99,49 @@ export async function runTui(args:readonly string[]):Promise<number>{
       const next=Math.max(0,Math.min(previousLayout.maxOffset,previousLayout.offset+delta));
       if(gate)gateOffset=next;else offset=next===previousLayout.maxOffset?undefined:next;
     }else if(gate){
+      const opts=choices(gate);
       if(matchesKey(data,'escape')&&!isKeyRepeat(data)){if(gate.kind==='setup')session.cancel();else session.answer(gate.id,'');}
-      else if(matchesKey(data,'enter')&&!isKeyRepeat(data)&&renderedGateId===gate.id){
-        // Empty or arbitrary text is passed to the existing domain parser.
-        // Only an explicit typed 's' is affirmative for boolean gates.
-        const value=answer.getValue();answer.setValue('');
-        session.answer(gate.id,value);
-      }else if(!matchesKey(data,'enter'))edit(answer,data);
-    }else if(matchesKey(data,'tab'))session.selectNext();
+      else if(opts&&(matchesKey(data,'left')||matchesKey(data,'right'))&&!isKeyRepeat(data))session.changeChoice(matchesKey(data,'left')?-1:1);
+      else if(matchesKey(data,'enter')&&!isKeyRepeat(data)&&renderedGateId===gate.id&&renderedWidth===terminal.columns&&renderedRows===terminal.rows){
+        if(opts){
+          if(renderedChoice===session.gateChoice)session.confirmChoice(gate.id,previousLayout.offset===previousLayout.maxOffset,renderedArmed);
+        }else{
+          const value=answer.getValue();answer.setValue('');
+          if(value.trim()&&previousLayout.offset!==previousLayout.maxOffset){session.setNotice('Revisá el preview hasta el final antes de responder.');}
+          else session.answer(gate.id,value);
+        }
+      }else if(!opts&&!matchesKey(data,'enter'))edit(answer,data);
+    }else if(matchesKey(data,'tab')||matchesKey(data,'shift+tab'))session.selectNext(matchesKey(data,'shift+tab')?-1:1);
+    else if(session.view==='session'&&matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=undefined;session.toggleDiagnostics();}
     else if(!session.active){
       if(matchesKey(data,'f10')&&!isKeyRepeat(data))close();
-      else if(matchesKey(data,'f5')&&!isKeyRepeat(data)){offset=undefined;void session.refresh();}
-      else if(session.view==='session'){
+      else if(matchesKey(data,'escape')&&!isKeyRepeat(data)){composer.setValue('');session.cancelDraft();}
+      else if(session.draft||session.preferencesEditing||session.exportEditing){
+        if(session.draft?.step==='ready'){
+          if(matchesKey(data,'f8')&&!isKeyRepeat(data))void session.recoverSelected();
+        }else if(matchesKey(data,'enter')&&!isKeyRepeat(data)){
+          const value=composer.getValue();
+          if(safeInput(value)){
+            composer.setValue('');
+            if(session.draft)void session.advanceRecovery(value);
+            else if(session.preferencesEditing)void session.savePreferences(value);
+            else void session.sendMetrics(value);
+          }
+        }else if(!matchesKey(data,'enter'))edit(composer,data);
+      }else if(matchesKey(data,'f5')&&!isKeyRepeat(data)){offset=0;void session.refresh();}
+      else if(session.view==='history'){
+        if(matchesKey(data,'up')||matchesKey(data,'down')){offset=0;session.moveHistory(matchesKey(data,'up')?-1:1);}
+        else if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.inspectSelected();}
+        else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=undefined;session.startRecovery();}
+      }else if(session.view==='metrics'){
+        if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.cycleWindow();}
+        else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=0;void session.exportMetrics('json');}
+        else if(matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.exportMetrics('otlp');}
+        else if(matchesKey(data,'f9')&&!isKeyRepeat(data))session.editEndpoint();
+      }else if(session.view==='settings'){
+        if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.catalog();}
+        else if(matchesKey(data,'f7')&&!isKeyRepeat(data))session.editPreferences();
+      }else if(session.view==='session'){
         if(matchesKey(data,'enter')&&!isKeyRepeat(data)){
           const value=composer.getValue();
           if(value.trim()&&safeInput(value)){composer.setValue('');offset=undefined;void session.submit(value);}

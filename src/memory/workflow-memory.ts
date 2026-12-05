@@ -1,3 +1,4 @@
+import {binary,type Ask} from '../presentation.ts';
 import {measureConnector,observe,type WorkflowObserver} from '../telemetry/workflow-observation.ts';
 import { createHash } from 'node:crypto';
 import { isAbsolute, relative, sep } from 'node:path';
@@ -12,7 +13,6 @@ import { inspectWorkflow, listWorkflows, type WorkflowJournal } from '../workflo
 import { safePreview } from '../verification-evidence.ts';
 import type { Plan } from '../plan.ts';
 
-type Ask = (description:string)=>Promise<string>;
 type Options = { cwd:string; agentDir:string; ask:Ask; signal:AbortSignal; warn:(message:string)=>void; connect?:typeof connectYtk;observeWorkflow?:WorkflowObserver };
 export type WorkflowMemory = { checkpoint:(phase:CheckpointPhase,observation:string)=>Promise<void>; close:()=>Promise<void> };
 const accepted = (s:string)=>s.trim().toLowerCase()==='s';
@@ -43,7 +43,7 @@ export async function openWorkflowMemory(options:Options,journal:WorkflowJournal
       if(!isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+sep)&&decideTool({cwd:config.cwd,toolName:'read',input:{path}}).type!=='deny')throw new Error('Memoria debe estar fuera del workspace editable.');
     }
     const brief=createBrief(plan,files);
-    const answer=await options.ask('Memoria experimental: se guardará localmente este resumen del plan y las rutas seleccionadas, junto con estados y contadores posteriores. No se guardan prompts crudos ni salidas de herramientas. Revisá secretos/datos sensibles. YTK puede migrar la base; no es sandbox.\n'+safePreview({config,brief})+'\n¿Autorizar esta sesión y checkpoints automáticos? [s/N] ');
+    const answer=await options.ask('Memoria experimental: se guardará localmente este resumen del plan y las rutas seleccionadas, junto con estados y contadores posteriores. No se guardan prompts crudos ni salidas de herramientas. Revisá secretos/datos sensibles. YTK puede migrar la base; no es sandbox.\n'+safePreview({config,brief})+'\n¿Autorizar esta sesión y checkpoints automáticos? [s/N] ',binary('connector'));
     check(options.signal);
     if(!accepted(answer))return undefined;
     await assertApprovedConfig(options,config,'optional');
@@ -83,7 +83,7 @@ export async function recoverFromMemory(options:Options,id:string,files:readonly
   const parent=inspectWorkflow(options.cwd,options.agentDir,id);
   if(parent.complete)throw new Error('El workflow anterior está cerrado; iniciá una tarea nueva.');
   const config=await configFor(options,'required');
-  const answer=await options.ask('Consultar memoria local para recuperar '+id+' (sin LLM; el binario puede migrar la base).\n'+safePreview(config)+'\n¿Autorizar inicio? [s/N] ');
+  const answer=await options.ask('Consultar memoria local para recuperar '+id+' (sin LLM; el binario puede migrar la base).\n'+safePreview(config)+'\n¿Autorizar inicio? [s/N] ',binary('connector'));
   check(options.signal);
   if(!accepted(answer))return undefined;
   await assertApprovedConfig(options,config,'required');
@@ -93,7 +93,7 @@ export async function recoverFromMemory(options:Options,id:string,files:readonly
     check(options.signal);
     const selected=files.length?[...files]:checkpoint.brief.files;
     const remaining=checkpointRequest(checkpoint);
-    const review=await options.ask('Contexto histórico recuperado; no acredita qué trabajo terminó. Confirmá el objetivo, el estado actual del repositorio y las rutas que se volverán a leer. No se recuperan comandos de test ni permisos.\n'+safePreview({remaining,files:selected})+'\n¿Usar este contexto para una nueva planificación? [s/N] ');
+    const review=await options.ask('Contexto histórico recuperado; no acredita qué trabajo terminó. Confirmá el objetivo, el estado actual del repositorio y las rutas que se volverán a leer. No se recuperan comandos de test ni permisos.\n'+safePreview({remaining,files:selected})+'\n¿Usar este contexto para una nueva planificación? [s/N] ',binary('recovery'));
     check(options.signal);
     if(!accepted(review))return undefined;
     // Any change to the original journal during the lookup invalidates this selection.
@@ -110,7 +110,7 @@ export async function listRecoveries(options:Options):Promise<unknown[]>{
   let provider:MemoryProvider|undefined;
   try{
     const config=await configFor(options,'optional');
-    const answer=await options.ask('Consultar objetivos de tareas sin cierre desde YTK (sin LLM; el binario puede migrar la base).\n'+safePreview(config)+'\n¿Autorizar inicio? [s/N] ');
+    const answer=await options.ask('Consultar objetivos de tareas sin cierre desde YTK (sin LLM; el binario puede migrar la base).\n'+safePreview(config)+'\n¿Autorizar inicio? [s/N] ',binary('connector'));
     check(options.signal);
     if(!accepted(answer))return candidates;
     await assertApprovedConfig(options,config,'optional');

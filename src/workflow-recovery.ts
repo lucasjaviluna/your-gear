@@ -1,3 +1,4 @@
+import {binary,type Ask} from './presentation.ts';
 import { collectContext } from './context-engine.ts';
 import { reconcileWorkflow } from './reliability/reconciliation.ts';
 import { createHash } from 'node:crypto';
@@ -17,7 +18,7 @@ function digest(record: WorkflowRecord): string {
 /** A recovery is a new attempt, never a continuation of a saved authority. */
 export async function prepareRecovery(input: {
   cwd: string; agentDir: string; id: string; remaining: string; files: readonly string[];
-}, ask: (description: string) => Promise<string>, signal?: AbortSignal): Promise<RecoveryLink | undefined> {
+}, ask: Ask, signal?: AbortSignal): Promise<RecoveryLink | undefined> {
   const check = () => { if (signal?.aborted) throw new Error('La ejecución fue cancelada.'); };
   check();
   if (!input.remaining.trim() || input.remaining.length > 20000) throw new Error('Indicá el trabajo pendiente explícitamente.');
@@ -37,7 +38,7 @@ export async function prepareRecovery(input: {
     'Confirmá que la ejecución anterior y sus procesos terminaron, que inspeccionaste el workspace y que la solicitud describe solo el trabajo pendiente.',
     'Se creará un nuevo workflow con nueva clasificación, contexto, plan y todas las aprobaciones. No se reproducen llamadas ni se recuperan permisos.',
     '¿Iniciar una nueva ejecución vinculada? [s/N] ',
-  ].join('\n'));
+  ].join('\n'),binary('recovery'));
   check();
   if (answer.trim().toLowerCase() !== 's') return undefined;
   const link = { parentId: parent.id, parentDigest };
