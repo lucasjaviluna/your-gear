@@ -10,12 +10,12 @@ Se avanza en Hito 9 tras integración del Hito 8 (PR #56, CI 47320463143), por d
 
 | Corte | Entrega | Estado |
 |---|---|---|
-| 9.A.1 | Setup inicial, instalación local documentada y configuración guiada | En revisión |
-| 9.A.2 | Doctor, diagnóstico accionable offline y chequeo explícito de catálogo Pi | En revisión |
-| 9.A.3 | Preferencias de modelos por rol, proveedor y elegibilidad de conectores | En revisión |
-| 9.B.1 | Evaluar librerías TUI y spike real con terminales objetivo; decisión registrada | Pendiente |
-| 9.B.2 | Shell visual, componentes, navegación, layout adaptable y personalización | Pendiente |
-| 9.B.3 | Límite de aplicación reutilizable, estado y eventos de interacción/streaming; CLI preservada | Pendiente |
+| 9.A.1 | Setup inicial, instalación local documentada y configuración guiada | Integrado (PR #57) |
+| 9.A.2 | Doctor, diagnóstico accionable offline y chequeo explícito de catálogo Pi | Integrado (PR #57) |
+| 9.A.3 | Preferencias de modelos por rol, proveedor y elegibilidad de conectores | Integrado (PR #57) |
+| 9.B.1 | Evaluar librerías TUI y spike real con terminales objetivo; decisión registrada | En revisión |
+| 9.B.2 | Shell visual, componentes, navegación, layout adaptable y personalización | En revisión |
+| 9.B.3 | Límite de aplicación reutilizable, estado y eventos de interacción/streaming; CLI preservada | En revisión |
 | 9.C.1 | Progreso, agentes, planes, herramientas y evidencia en tiempo real | Pendiente |
 | 9.C.2 | Revisiones, approvals, rutas alternativas, errores y cancelación | Pendiente |
 | 9.C.3 | Historial, recuperación, métricas, accesibilidad y compatibilidad de terminales | Pendiente |
@@ -41,9 +41,9 @@ Se avanza en Hito 9 tras integración del Hito 8 (PR #56, CI 47320463143), por d
 - config connector memory|mcp|sdd|rag on|off, opcional MCP_NAME solo para mcp. Actualiza flags schema 1 de connectors.json del usuario; preserva otras entradas; deny global MCP prevalece sobre on individual. RAG sigue deny-by-default y es solo laboratorio sintético. Elegibilidad nunca es permiso ni salud, no crea registros, inicia conectores o permite llamadas. Registro detallado sigue en los archivos existentes y se revisa con connectors list/check/probe.
 - Ediciones restringidas a config.json y connectors.json de ~/.your-gear; requieren TTY y confirmación exacta de antes/después, no escritura si rechazo/cancelación, no sobreescribir config inválida, no persistir credenciales. Modelo/proveedor con identificador técnico acotado, políticas booleanas existentes. Si el archivo cambia durante aprobación, abortar. Lock de preferencias de corta duración mediante mkdir, comparación de snapshot de bytes/identidad, temp exclusivo, fsync y publicación exclusiva del archivo nuevo o rename del existente. Cooperación entre comandos Gear; no sandbox frente a modificaciones hostiles del mismo usuario, no garantía de atomicidad en todos los filesystems (hardlinks/rename deben estar soportados). Si queda .preferences-lock tras terminación abrupta, verificar que no haya escritura activa y retirar solo directorio vacío manualmente. No borrar registros, credenciales, proyectos ni locks del workspace. El nuevo archivo se crea con modo 0600 en POSIX; Windows depende de ACL. No cambia autorización de herramientas. Configuración se vuelve a validar en cada uso.
 - Setup/doctor/config son subcomandos reservados. No pasan por presupuesto/modelo/telemetría de ejecución. No cambian el CLI existente de prompts, --auto, --run-task, SDD, etc.; para una tarea que empieza por nombre reservado usar --auto con el prompt explícito. Los diagnósticos pueden fallar con configuración rota sin impedir acceso a help/version.
-- Diez tests nuevos de DX y smoke del paquete; CI pendiente. Validación real de onboarding, credenciales, Windows/Linux, catálogo de suscripción y usabilidad pendiente. No se declara listo el producto por el CI.
+- Diez tests de DX y smoke del paquete; PR #57 integrado, CI verde (47324073066). Validación real de onboarding, credenciales, Windows/Linux, catálogo de suscripción y usabilidad pendiente. No se declara listo el producto por el CI.
 
-## Diseño de TUI (9.B/9.C — propuesta, todavía no implementada)
+## Diseño objetivo de TUI (9.B/9.C — la base de 9.B está implementada; las vistas detalladas de 9.C son propuestas)
 
 ### 1. Mapa de pantalla principal y ubicación
 
@@ -274,3 +274,52 @@ En 9.B.3 extraer el límite mínimo necesario de cli.ts preservando tests de emp
 - 9.B.2 shell probado con fixtures deterministas, layout ancho/estrecho, componentes sin reglas del dominio, logo configurable sin secuencias de control externas, navegación por teclado, contraste/no-color, scroll estable y resize.
 - 9.B.3 conectar adapter a flujo real y asegurar paridad CLI/TUI (mismos tests de políticas, gates, cancelación y verificación); probar streaming fragmentado, eventos fuera de orden, EOF/desconexión, errores, abort y no-TTY. No usar child process scraping de texto como contrato definitivo de autoridad.
 - 9.C.1–3 validar recorrido: setup → task simple → task compleja con plan → rechazo/aprobación de tool → tests/verificación → cancelar → reconciliar/recuperar → consultar métricas; comparar journal y resultados del harness, sin bypass. Probar teclado completo, redimensionado y plataformas reales con al menos desarrolladores piloto. Aceptación funcional y experiencia de uso no se sustituyen por tests unitarios.
+
+## 9.B — TUI Foundation (implementación)
+
+### 9.B.1 — Decisión de librería y spike
+
+Se evaluaron las API y el coste de adopción. Fuentes: [Pi TUI 1.6.0, README y código de la versión fijada](https://github.com/earendil-works/pi/tree/v1.6.0/packages/tui), [Ink](https://github.com/vadimdemedes/ink), [Node readline](https://nodejs.org/api/readline.html).
+
+| Criterio | Pi TUI 1.6.0 | Ink | Node readline/ANSI propio |
+|---|---|---|---|
+| Integración | ESM/TS, ya transitiva de Pi | React/reconciliación y layout Yoga | Sin librería externa |
+| Render/resize | TuiAltScreen y render diferencial; Component.render(width), Terminal | Layout flex, hooks de tamaño y foco | Implementación manual de viewport/redibujado |
+| Interacción | ProcessTerminal, Input, addInputListener, matchesKey, paste, foco | useInput/useFocus, componentes React | Raw mode, escape sequences, paste/resize manual |
+| Gate | Shell propio con puerto exclusivo; no usar telemetría como respuesta | Modal/estado React, mismo puerto de aplicación necesario | Responsabilidad completa del proyecto |
+| Distribución | Dependencia directa fijada al 1.6.0 ya presente en lock | Añadir React/Ink y dependencias; verificar compatibilidad | Menor dependencia, mayor mantenimiento |
+| Evidencia en este corte | Spike de renderer real con terminal virtual y layout; tests/smoke preparados | Revisión de API, no spike comparativo ejecutado | Revisión de API, no spike comparativo ejecutado |
+
+**Decisión provisional:** usar @earendil-works/pi-tui 1.6.0 de manera directa (ya estaba resuelta en package-lock); no depender de import transitive ni añadir React. TuiAltScreen, ProcessTerminal, Input, matchesKey, visibleWidth/truncateToWidth/wrapTextWithAnsi son API comprobadas contra fuente de la versión exacta. UI se concentra en src/tui/ y se puede reemplazar sin modificar core. Sin promesa de rendimiento comparativo o compatibilidad real todavía. El test del renderer usa Terminal virtual; no sustituye prueba en Windows Terminal, PowerShell, VS Code integrado, bash/Linux o macOS. npm run eval:tui genera mediciones reproducibles sintéticas de p50/p95 de layout, CPU y delta RSS/heap; no mide latencia de terminal, proveedor, ni rendimiento Ink. No se ejecutó benchmark ni se inventaron resultados. Registrar cifras y decisión definitiva tras piloto.
+
+### 9.B.2 — Shell visual
+
+- Entrada explícita `your-gear tui`; `tui --preview` renderiza fixture estático sin modelo, TTY, archivos ni ANSI. `tui --auto`, `tui --plan --context ARCHIVO`, `tui --run-task --context ARCHIVO --verify-test ARCHIVO` (task registra journal); direct permite --mcp y --skill explícitos. Prefijo fijo elegido al arrancar, prompt se pasa como un único argumento literal después de --, no shell/parseo de texto de agente. No cambiar a modo simple si auto bloquea; task exige pruebas. Para otros flags/rutas usar CLI.
+- Header con título configurable (YOUR_GEAR_TUI_TITLE, texto seguro acotado), workspace y ruta; ancho >=100 columnas con nav izquierda, cuerpo central e inspector derecho; narrow 40–99 con tabs y resumen en vista sesión; al reducir por debajo de 40x12 se muestra aviso y se bloquean nuevas decisiones hasta ampliar (Ctrl+C permanece). Inicio no-TTY/TERM=dumb o tamaño insuficiente falla explícitamente con alternativa CLI/preview, no ejecuta solicitud automáticamente. NO_COLOR o YOUR_GEAR_TUI_COLOR=0 deshabilitan colores decorativos. Pi puede emitir secuencias necesarias de posicionamiento/cursor. Texto externo con C0/C1, bidi y format controls se representa de manera visible, nunca se interpreta como ANSI, incluso si llega fragmentado. Se rechaza PI_TUI_WRITE_LOG para evitar logs de pantalla del SDK. TUI no es sandbox ante bibliotecas/terminal host comprometidos ni garantía contra capturas/scrollback externo.
+- Navegación Tab entre Sesión, Plan, Historial, Métricas, Config. PgUp/PgDn para scroll; seguimiento al final por defecto, offset local mientras se lee, truncado indicado al superar límites (64 Ki caracteres por canal y consulta). Composer Input en sesión sin trabajo activo, edición de una línea, Enter envía; paste explícito de composer acotado, saltos de línea convertidos a espacios, nunca pega una decisión en gate. F5 consulta local de la vista Historial (workflows), Métricas (telemetry report --days 7), Config (config show); no iniciar por simple navegación. Plan muestra la salida del último run sin interpretar plan/evidencia todavía. F10/Ctrl+C idle salen, Ctrl+C activo cancela cooperativamente. EOF/error/SIGTERM cancela y espera cleanup antes de soltar pantalla. No iniciar trabajo adicional mientras cleanup pendiente. La UI no implementa conversación persistente: cada envío es una nueva invocación, historial de sesión visual actual solamente.
+- Observación básica de fase, rol/modelo, intentos/retries, subtotal de tokens/unknown, herramientas y gates en inspector; distinguir eventos incompletos. No representa consumo completo ni porcentaje de progreso. Layout y teclado base, sin mouse, no logo gráfico, filtros avanzados, vistas semánticas de plan/criterios/recovery/config o paneles de métricas detallados hasta 9.C.
+- Gate usa vista de pantalla completa con ID efímero, preview escapado reversible (barra invertida duplicada, controles como código visible), líneas y espacios sin recorte, paginación y campo separado inicialmente vacío. Si no cabe el preview por límite fijo 128 KiB o si hay gate simultáneo, cancelar sin aprobar; tamaño pequeño bloquea respuesta; Escape rechaza, Enter solo transmite respuesta escrita al gate vigente tras render, Ctrl+C aborta. No pegar respuestas, no replay, no responder desde observación/diagnóstico. El dominio conserva exactamente sus validaciones y decisión final. Esto es el puerto funcional mínimo de 9.B.3; affordances más ricos y revisión especializada en 9.C.2.
+
+### 9.B.3 — Application boundary
+
+```mermaid
+flowchart LR
+  CLI["cli.ts: readline / stdio / signals"] --> APP["runApplication(args, ports, controller)"]
+  UI["TuiSession + Pi renderer"] --> APP
+  APP --> CORE["Misma orquestación: direct / auto / task / SDD / recovery / comandos"]
+  CORE --> OBS["ApplicationEvent: text, observation, settled"]
+  CORE --> HUMAN["approve / ask / askSetup"]
+  OBS --> UI
+  HUMAN --> UI
+  HUMAN --> CLI
+  OBS --> TEL["Telemetry opt-in: persistencia local; CLI stderr"]
+```
+
+- Extraer orquestación existente de cli.ts a application.ts (no duplicar rutas/approval/policy) y contratos ApplicationPorts/ApplicationResult/ApplicationEvent en application-ports.ts. CLI queda como adapter de stdout/stderr/readline/signal y asigna exitCode del resultado; core no cambia process.exitCode ni instala listeners globales de SIGINT. Una instancia de estado, presupuesto y controlador por invocación; auto handoff mantiene identidad y estado. Cleanup, journal, memoria, locks, failure codes, recovery y revalidación conservan reglas. El host in-process es confiable y su TTY es una capacidad local, no una API remota. Puerto rechaza approvals no interactivos; UI solo declara TTY tras verificar las tres streams.
+- ApplicationEvent distingue texto output/diagnostic (local, potencialmente sensible, no guardar como telemetría), observation (schema 3 sanitizado y correlacionado), settled (resultado después del cleanup). Los eventos de observación están disponibles en memoria de TUI aun sin opt-in; solo si se activa telemetría/storage se conserva el sink existente. En TUI no volcar stderr prefijado sobre pantalla; storage opt-in conserva las mismas trazas. CLI mantiene prefijo/formatos existentes. Observer exceptions aisladas; resultado congelado; texto nunca se convierte en gate ni ruta; no scrape de logs ni spawn de otra CLI. Modelo SDK directo conserva streaming de deltas; el resto conserva salida existente. TuiSession ignora eventos de invocaciones antiguas, marca gaps/duplicados y no suma duplicados, mantiene un único run activo y no confunde settled observado con promesa realmente cerrada.
+- Approval de UI liga respuesta exacta a un ID efímero creciente y señal del run. Un ID obsoleto/duplicado, señal abortada o sesión cerrada no se acepta. Gate se abre solo mediante puertos del dominio; no a partir de eventos de telemetría. El runner conserva policy checks y límites aunque cambie la vista.
+- once settled: no iniciar tarea hasta que el runner devuelve outcome después del cierre, no liberar lock desde UI ni simular rollback. Errores de cleanup se muestran y el usuario debe reconciliar manualmente. El proceso TUI espera cancelación cooperativa; no hard kill, no promesa de rollback ni de cierre de terceros.
+
+### Validación y aceptación de 9.B
+
+Once tests nuevos en test/tui-foundation.test.ts (prefijos, runner/CLI, config error, gates, cancelación y cleanup, preview acotado, streams y control chars, orden, vistas locales, ancho/Unicode, renderer real con terminal virtual); smoke instalado verifica distribución, preview/no-TTY y fallos de argumentos. CI pendiente. Suite local, medición de rendimiento y prueba de terminal/SDK con suscripción real no ejecutadas por el asistente. Verificar en Windows/Linux/macOS y VS Code: `your-gear tui --preview`, `your-gear tui` → prompt simple, Tab/PgUp/PgDn/F5, resize, Ctrl+C idle/activo; gate real sobre una modificación descartable y rechazo/consentimiento por separado; task con pruebas seleccionadas y journal; `npm run eval:tui` en checkout. Contrastar CLI y TUI con los mismos permisos/resultado/cleanup. No certificar 9.B como aceptado operativamente sin esta evidencia. El siguiente bloque es 9.C.1–3.
