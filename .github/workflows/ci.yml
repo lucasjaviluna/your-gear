@@ -12,6 +12,7 @@ jobs:
   validate:
     name: TypeScript and policy tests
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
@@ -29,6 +30,12 @@ jobs:
         run: npm test
       - name: Build, pack, install and smoke CLI
         run: npm run pack:check
+      - name: Readiness evidence contracts and lock inventory
+        run: |
+          npm run test:readiness
+          npm run security:inventory
+      - name: Synthetic readiness baseline and resource stress
+        run: node scripts/eval-readiness.mjs
 
   release-candidate:
     name: Candidate reproducibility and upgrade/rollback (Linux)

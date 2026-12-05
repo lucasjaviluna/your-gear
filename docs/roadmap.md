@@ -66,7 +66,7 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 | 7    | Advanced Context & Memory  | 7.A–B y 7.C laboratorio integrados; RAG productivo y aceptación pendientes |
 | 8    | Telemetry & Observability  | 8.A–C integrados; piloto pendiente |
 | 9    | Developer Experience & TUI | 9.A–C integrados; aceptación real pendiente |
-| 10   | Production Readiness       | 10.A.1–4 integrados; 10.B.1–4 en revisión; 10.C pendiente |
+| 10   | Production Readiness       | 10.A/B integrados; 10.C.1–4 en revisión; aceptación real y release pendientes |
 
 Los siguientes cortes son una descomposición inicial de la visión acordada. El alcance exacto y las pruebas se detallarán antes de implementar cada uno; no implican una API, dependencia o biblioteca elegida.
 
@@ -138,8 +138,8 @@ Ver [Hito 9 — detalle y diagramas TUI](milestones/milestone-9.md). Se avanza p
 
 Ver [Hito 10 — 12 incrementos](milestones/milestone-10.md). Inicio acordado tras PR #59; aceptación real de hitos previos pendiente.
 - 10.A.1 versionado/licencias/changelog; 10.A.2 packaging npm y reproducibilidad; 10.A.3 instalación/update/migración/rollback; 10.A.4 guía de instalación y operación (los cuatro integrados, CI verde; candidato privado 0.1.0-rc.1).
-- 10.B.1 auditoría y amenazas; 10.B.2 aislamiento, permisos y concurrencia; 10.B.3 protección de datos y retención; 10.B.4 compatibilidad y vulnerabilidades (en revisión; ver [auditoría](operations/security-review.md), CI y evidencia externa pendientes).
-- 10.C.1 E2E y cierre de pruebas anteriores; 10.C.2 rendimiento/estrés; 10.C.3 piloto real; 10.C.4 soporte, mantenimiento y criterios de release.
+- 10.B.1 auditoría y amenazas; 10.B.2 aislamiento, permisos y concurrencia; 10.B.3 protección de datos y retención; 10.B.4 compatibilidad y vulnerabilidades (integrados, PR #61, CI 47550835877 verde; [auditoría](operations/security-review.md), evidencia externa pendiente).
+- 10.C.1 E2E y cierre de pruebas anteriores; 10.C.2 rendimiento/estrés; 10.C.3 piloto real; 10.C.4 soporte, mantenimiento y criterios de release (entrega en revisión; [validación y piloto](operations/readiness.md), [soporte](operations/support.md)). No equivale a cierre operativo: faltan pruebas con sistemas reales y decisión humana.
 
 **Criterio:** instalación y actualización verificadas, evidencia de aceptación real, límites de seguridad explícitos, recuperación y observabilidad probadas, guía de operación y soporte. No declarar producción por el éxito del CI ni publicar sin decisión de release.
 

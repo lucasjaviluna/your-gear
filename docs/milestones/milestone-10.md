@@ -10,14 +10,14 @@ Consolidar Your Gear como herramienta instalable y mantenible por cada desarroll
 | 10.A.2 | Packaging npm, distribución controlada, builds reproducibles | Integrado; CI verde |
 | 10.A.3 | Instalación, actualización, migraciones y rollback | Integrado; CI verde, piloto pendiente |
 | 10.A.4 | Guía de instalación, configuración y operación | Integrado; CI verde |
-| 10.B.1 | Auditoría de seguridad y modelo de amenazas | En revisión; aceptación pendiente |
-| 10.B.2 | Aislamiento, permisos y concurrencia | En revisión; aceptación pendiente |
-| 10.B.3 | Protección de datos, credenciales y retención | En revisión; aceptación pendiente |
-| 10.B.4 | Compatibilidad, dependencias y vulnerabilidades | En revisión; aceptación pendiente |
-| 10.C.1 | E2E y aceptación de funcionalidades de hitos previos | Pendiente |
-| 10.C.2 | Rendimiento, recursos y estrés | Pendiente |
-| 10.C.3 | Piloto con desarrolladores, plataformas, modelos y conectores reales | Pendiente |
-| 10.C.4 | Soporte, mantenimiento y decisión de release | Pendiente |
+| 10.B.1 | Auditoría de seguridad y modelo de amenazas | Integrado; aceptación pendiente |
+| 10.B.2 | Aislamiento, permisos y concurrencia | Integrado; aceptación pendiente |
+| 10.B.3 | Protección de datos, credenciales y retención | Integrado; aceptación pendiente |
+| 10.B.4 | Compatibilidad, dependencias y vulnerabilidades | Integrado; aceptación pendiente |
+| 10.C.1 | E2E y aceptación de funcionalidades de hitos previos | Entrega en revisión; evidencia real pendiente |
+| 10.C.2 | Rendimiento, recursos y estrés | Entrega en revisión; evidencia real pendiente |
+| 10.C.3 | Piloto con desarrolladores, plataformas, modelos y conectores reales | Entrega en revisión; evidencia real pendiente |
+| 10.C.4 | Soporte, mantenimiento y decisión de release | Entrega en revisión; evidencia real pendiente |
 
 ## 10.A — Distribution & Release Management
 
@@ -57,14 +57,14 @@ flowchart LR
 
 [Guía de release e instalación](../operations/release.md): build local, verificar candidato, instalación en prefijo de usuario/checkout aislado, upgrade y rollback, diagnóstico, datos y compatibilidad. README enlaza la guía. Cinco tests de contrato adicionales; CI y pruebas reales pendientes en el PR. No elegir licencia, registro corporativo ni publicación sin aprobación.
 
-## 10.B — Security & Hardening (en revisión)
+## 10.B — Security & Hardening (integrado)
 
 - B.1: inventario de activos/flujos/trust boundaries, amenazas y bypass por prompt injection, symlink/TOCTOU, shell, procesos/SDK y conectores, ejecución local confiable vs código no confiable; pruebas negativas y riesgos residuales priorizados. No afirmar sandbox OS si no existe.
 - B.2: revisar límites, política de paths, scopes MCP, secretos, grants humanos, concurrencia y recuperación; corregir bypass reproducible con pruebas. Evaluar aislamiento OS con evidencia y compatibilidad; no ampliar permisos.
 - B.3: matriz de datos (local/proveedor/terceros), default deny, almacenamiento/retención, permisos y limpieza, logs/error y export; auditoría de filtraciones con fixtures sintéticos. No cambiar auth de Pi ni enviar datos reales sin decisión.
 - B.4: inventario de licencias y dependencias, npm audit y revisión de avisos fechada, actualización pinneada con CI/rollback, plataformas/Node/npm y dependencias opcionales. No equiparar ausencia de alertas a seguridad.
 
-Entrega B: [modelo de amenazas, evidencia, matriz de datos, dependencias y controles](../operations/security-review.md). PR #60 integrado y CI 47522035736 verde en main. Los nuevos controles y tests no certifican sandbox ni cierran riesgos residuales. CI del incremento, auditoría externa de advisories y piloto pendientes.
+Entrega B: [modelo de amenazas, evidencia, matriz de datos, dependencias y controles](../operations/security-review.md). PR #60 integrado y CI 47522035736 verde en main. Los nuevos controles y tests no certifican sandbox ni cierran riesgos residuales. PR #61 integrado, CI de PR 47550835877 exitoso; auditoría externa de advisories y piloto pendientes.
 
 ## 10.C — Validation & Production Readiness
 
@@ -72,3 +72,7 @@ Entrega B: [modelo de amenazas, evidencia, matriz de datos, dependencias y contr
 - C.2: baseline de latencia/CPU/RSS y límites de recursos, tamaños y cuotas, stress/concurrencia y larga sesión con cancelación; reproducibilidad de medición, umbrales acordados tras observar datos, no cifras ficticias.
 - C.3: piloto opt-in con desarrolladores y workspaces descartables, Windows/Linux/macOS/VS Code, suscripción/credenciales autorizadas, conectores y Collector real; recopilar evidencia mínima sin prompts ni secretos. Usabilidad, instalación/update/rollback real, privacidad y recuperación. No lanzar a toda la organización por aprobar el CI.
 - C.4: guía de soporte, triage, diagnóstico y recuperación, responsables, compatibilidad, changelog/seguridad, checklist release con decisión humana de licencia, registro y distribución. Gate de release explícito; CI verde necesario, no suficiente. Si hay bloqueo crítico o piloto no ejecutado, no declarar listo para producción.
+
+### Entrega 10.C
+
+[Validación y piloto](../operations/readiness.md) reúne la matriz de hitos, comandos, criterios, evidencia mínima y bloqueos. `npm run eval:readiness` mide y comprueba límites funcionales de contexto, gates, exclusión entre procesos, almacenamiento y sesión TUI sintética. `npm run test:readiness` verifica el checklist cerrado por defecto, y `npm run release:readiness -- --template` genera un registro vinculado al commit y versión. [Runbook de soporte](../operations/support.md) establece triage, recuperación y decisión de release. No ejecutar modelos, instalar conectores reales, elegir responsables/licencia ni distribuir automáticamente. Aceptación de 10.C y producción siguen pendientes hasta evidencia real.
