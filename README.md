@@ -545,4 +545,20 @@ your-gear tui --plan --context src/config.ts
 your-gear tui --run-task --context src/config.ts --verify-test test/example.test.cjs
 ```
 
-Reemplazá test/example.test.cjs por una prueba Node .test.js/.mjs/.cjs o .spec.js/.mjs/.cjs existente y seleccionada explícitamente. Preview estático sin modelo. La TUI interactiva usa Pi TUI 1.6.0 y el mismo runner que la CLI. Requiere TTY y al menos 40x12; a partir de 100 columnas muestra navegación/inspector lateral. Cada envío inicia una nueva invocación; no hay memoria conversacional automática. En modo task el journal queda registrado. Tab cambia vista; PgUp/PgDn desplazan; F5 consulta historial/métricas/config locales; Enter envía o responde al gate exclusivo (escribir s para aprobar cuando el dominio lo pide); Esc rechaza gate y Ctrl+C cancela la ejecución esperando cleanup. F10 o Ctrl+C en reposo salen. No se ejecutan comandos pegados ni se concede permiso por navegar. El título se personaliza con YOUR_GEAR_TUI_TITLE, colores decorativos se pueden desactivar con NO_COLOR o YOUR_GEAR_TUI_COLOR=0. No usar PI_TUI_WRITE_LOG. El contenido se mantiene local en memoria, no se escribe como telemetría; storage sanitizado solo opt-in. Vistas avanzadas y piloto real quedan para 9.C. Consultá [Hito 9](docs/milestones/milestone-9.md) y ejecutá npm run eval:tui para medir layout sintético en checkout.
+Reemplazá test/example.test.cjs por una prueba Node .test.js/.mjs/.cjs o .spec.js/.mjs/.cjs existente y seleccionada explícitamente. Preview estático sin modelo. La TUI interactiva usa Pi TUI 1.6.0 y el mismo runner que la CLI. Requiere TTY y al menos 40x12; a partir de 100 columnas muestra navegación/inspector lateral. Cada envío inicia una nueva invocación; no hay memoria conversacional automática. En modo task el journal queda registrado. Tab cambia vista; PgUp/PgDn desplazan; F5 consulta historial/métricas/config locales; Enter envía; en gate exclusivo se elige con flechas y se confirma explícitamente tras revisar el preview; Esc rechaza gate y Ctrl+C cancela la ejecución esperando cleanup. F10 o Ctrl+C en reposo salen. No se ejecutan comandos pegados ni se concede permiso por navegar. El título se personaliza con YOUR_GEAR_TUI_TITLE, colores decorativos se pueden desactivar con NO_COLOR o YOUR_GEAR_TUI_COLOR=0. No usar PI_TUI_WRITE_LOG. El contenido se mantiene local en memoria, no se escribe como telemetría; storage sanitizado solo opt-in. Vistas avanzadas disponibles en 9.C; piloto real pendiente. Consultá [Hito 9](docs/milestones/milestone-9.md) y ejecutá npm run eval:tui para medir layout sintético en checkout.
+
+### TUI interactiva (9.C)
+
+En la interfaz `your-gear tui`, Tab/Shift+Tab cambia de vista:
+
+| Vista | Acciones |
+|---|---|
+| Sesión | Enter: nueva solicitud; F6: timeline/diagnóstico; Ctrl+C: cancelar |
+| Plan | PgUp/PgDn: objetivo, criterios, evidencia y estado |
+| Historial | F5: listar; ↑/↓: seleccionar; F6: detalle; F7: recuperación manual; F8: iniciar tras reconciliación |
+| Métricas | F5: informe; F6: ventana 7/30/90/todo; F7: JSON; F8: OTLP local; F9: destino y aprobación de export |
+| Config | F5: doctor; F6: catálogo Pi; F7: edición de preferencias |
+
+Los gates muestran preview completo con scroll. Rechazo por defecto; flechas ←/→ seleccionan, una elección no negativa exige llegar al final y confirmar con Enter dos veces (la segunda tras render de confirmación). Esc rechaza; Ctrl+C cancela y espera cleanup. La TUI no revalida por su cuenta permisos o evidencia: lo hace el harness.
+
+Recuperación manual: en Historial, seleccioná un workflow, F7, ingresá cada ruta de contexto (Enter vacío continúa), cada test (Enter vacío continúa), trabajo pendiente. Revisá reconciliación antes de F8; se inicia una nueva solicitud con todos sus gates. No es rollback/replay. Config F7 admite ["model","planner","MODEL_ID"] o ["connector","mcp","off"], con revisión antes/después. Métricas exportadas localmente se visualizan con límite; para guardar a archivo usar CLI. Envío F9 usa exportador existente, no automático. Para una ruta SDD desde auto se requieren los flags --openspec-script, --change, --context, --write-file y --verify-test explícitos al iniciar. Ver [Hito 9](docs/milestones/milestone-9.md) para diagramas, límites y checklist de piloto; la aceptación real sigue pendiente.
