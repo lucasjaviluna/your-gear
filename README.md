@@ -534,3 +534,15 @@ your-gear config connector rag off
 ```
 
 Reemplazá MODEL_ID por un ID compatible del catálogo y fixture por un nombre registrado. Doctor es offline por defecto; --models consulta explícitamente el catálogo Pi de suscripción sin generar texto. config model/provider modifica preferencias de usuario (env/proyecto pueden prevalecer), config connector cambia elegibilidad (no registra, inicia ni concede permisos). El flag global mcp off prevalece sobre flags individuales. Para configurar otro proveedor se exige modo API explícito y no se guarda authMode ni key. Los cambios muestran antes/después exactos y exigen TTY/aprobación; no reparan JSON inválido ni modifican el proyecto. Si el archivo cambia durante confirmación se rechaza. Consultá [Hito 9](docs/milestones/milestone-9.md) para arquitectura, precedencia, recuperación de lock y wireframes de la futura TUI.
+
+### TUI base (9.B)
+
+```powershell
+your-gear tui --preview
+your-gear tui
+your-gear tui --auto
+your-gear tui --plan --context src/config.ts
+your-gear tui --run-task --context src/config.ts --verify-test test/example.test.cjs
+```
+
+Reemplazá test/example.test.cjs por una prueba Node .test.js/.mjs/.cjs o .spec.js/.mjs/.cjs existente y seleccionada explícitamente. Preview estático sin modelo. La TUI interactiva usa Pi TUI 1.6.0 y el mismo runner que la CLI. Requiere TTY y al menos 40x12; a partir de 100 columnas muestra navegación/inspector lateral. Cada envío inicia una nueva invocación; no hay memoria conversacional automática. En modo task el journal queda registrado. Tab cambia vista; PgUp/PgDn desplazan; F5 consulta historial/métricas/config locales; Enter envía o responde al gate exclusivo (escribir s para aprobar cuando el dominio lo pide); Esc rechaza gate y Ctrl+C cancela la ejecución esperando cleanup. F10 o Ctrl+C en reposo salen. No se ejecutan comandos pegados ni se concede permiso por navegar. El título se personaliza con YOUR_GEAR_TUI_TITLE, colores decorativos se pueden desactivar con NO_COLOR o YOUR_GEAR_TUI_COLOR=0. No usar PI_TUI_WRITE_LOG. El contenido se mantiene local en memoria, no se escribe como telemetría; storage sanitizado solo opt-in. Vistas avanzadas y piloto real quedan para 9.C. Consultá [Hito 9](docs/milestones/milestone-9.md) y ejecutá npm run eval:tui para medir layout sintético en checkout.
