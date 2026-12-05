@@ -28,10 +28,11 @@ const pad=(text:string,width:number)=>{const x=fit(text,width);return x+' '.repe
 const labels={session:'Sesión',plan:'Plan',history:'Historial',metrics:'Métricas',settings:'Config'};
 export function shellContent(session:TuiSession,width:number){
   const o=session.observation,wide=width>=100,nav=wide?16:0,inspector=wide?26:0;
-  const center=wide?width-nav-inspector-4:width;
+  const center=wide?width-nav-inspector-6:width;
   const lines:string[]=[];
   if(session.view==='session'){
     lines.push('FASE: '+(o.phase??'sin solicitud')+(session.cancelling?' / cancelando':''),'');
+    if(!wide)lines.push('Rol: '+(o.role??'-')+' | intentos: '+o.attempts,'Tokens reportados: '+(o.reportedTokens??'?')+' | uso desconocido: '+o.unknownUsage,'');
     if(session.lastPrompt)lines.push('TÚ: '+session.lastPrompt,'');
     lines.push('RESPUESTA',session.output.truncated?'[Inicio omitido por límite local]':'',session.output.text||'(sin respuesta)');
     if(session.diagnostic.text)lines.push('','DIAGNÓSTICO',session.diagnostic.truncated?'[Inicio omitido por límite local]':'',session.diagnostic.text);
@@ -70,5 +71,5 @@ export function renderShell(session:TuiSession,columns:number,rows:number,option
   const status=(session.active?'ACTIVO':'LISTO')+' · '+session.notice+(o.gap?' · eventos incompletos':'');
   return {lines:[paint(header,36),fit(navLine,width),sep,...body,fit(status,width),
     fit(session.active?'Trabajo activo: Ctrl+C solicita cancelación.':session.view==='session'?options.inputLine:'F5: consulta local (Historial/Métricas/Config)',width),
-    fit('Tab: vistas | PgUp/PgDn | F5: consultar | Ctrl+C: cancelar/salir',width)],offset,maxOffset};
+    fit('Tab: vistas | PgUp/PgDn | F5: consulta | F10: salir | Ctrl+C: cancelar',width)],offset,maxOffset};
 }
