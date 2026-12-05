@@ -38,7 +38,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
   const answer=new Input({prompt:'Respuesta > ',placeholder:'(sin aprobación)'});
   composer.focused=true;answer.focused=true;
   let offset:number|undefined,gateOffset=0,gateId:number|undefined,lastView='session',closing=false,discardPaste=false;
-  let previousLayout={offset:0,maxOffset:0};
+  let previousLayout={offset:0,maxOffset:0},renderedGateId:number|undefined;
   let finish:()=>void=()=>{};
   const ended=new Promise<void>(resolve=>{finish=resolve;});
   const session=new TuiSession(launch,runApplication,()=>{
@@ -55,6 +55,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
       const inputLine=field.render(fieldWidth)[0]??'';
       const rendered=renderShell(session,width,terminal.rows,{title,workspace,inputLine,offset,gateOffset,color});
       previousLayout={offset:rendered.offset,maxOffset:rendered.maxOffset};
+      renderedGateId=usableViewport(width,terminal.rows)?session.gate?.id:undefined;
       return rendered.lines;
     },
     invalidate(){},
@@ -69,6 +70,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
   const interrupt=()=>{if(session.active)session.cancel();else close();};
   const offInput=tui.addInputListener(data=>{
     if(closing||isKeyRelease(data))return {consume:true};
+    if(matchesKey(data,'ctrl+c')){if(!isKeyRepeat(data))interrupt();return {consume:true};}
     if(discardPaste){
       if(data.includes('\x1b[201~'))discardPaste=false;
       return {consume:true};
@@ -85,7 +87,6 @@ export async function runTui(args:readonly string[]):Promise<number>{
       }
       tui.requestRender();return {consume:true};
     }
-    if(matchesKey(data,'ctrl+c')){if(!isKeyRepeat(data))interrupt();return {consume:true};}
     if(!usableViewport(terminal.columns,terminal.rows))return {consume:true};
     const gate=session.gate;
     if(matchesKey(data,'pageUp')||matchesKey(data,'pageDown')){
@@ -94,7 +95,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
       if(gate)gateOffset=next;else offset=next===previousLayout.maxOffset?undefined:next;
     }else if(gate){
       if(matchesKey(data,'escape')&&!isKeyRepeat(data)){if(gate.kind==='setup')session.cancel();else session.answer(gate.id,'');}
-      else if(matchesKey(data,'enter')&&!isKeyRepeat(data)){
+      else if(matchesKey(data,'enter')&&!isKeyRepeat(data)&&renderedGateId===gate.id){
         // Empty or arbitrary text is passed to the existing domain parser.
         // Only an explicit typed 's' is affirmative for boolean gates.
         const value=answer.getValue();answer.setValue('');
