@@ -32,7 +32,8 @@
     "eval:tui": "npm run build && node scripts/eval-tui.mjs",
     "release:pack": "node scripts/release-pack.mjs",
     "release:check": "node scripts/release-verify.mjs",
-    "release:upgrade-check": "node scripts/release-upgrade.mjs"
+    "release:upgrade-check": "node scripts/release-upgrade.mjs",
+    "test:release": "node --test test/release.test.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.6.0",
