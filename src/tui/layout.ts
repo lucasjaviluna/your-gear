@@ -66,7 +66,7 @@ export function renderShell(session:TuiSession,columns:number,rows:number,option
     const content=Array.from({length:page},(_,i)=>'| '+pad(lines[offset+i]??'',width-4)+' |');
     return {lines:[paint(header,36),paint(fit(gateTitle(session),width),33),
       sep,...content,sep,fit('Vista '+(offset+1)+'-'+Math.min(lines.length,offset+page)+' / '+lines.length+' · PgUp/PgDn',width),
-      fit(gateChoiceLine(session)??options.inputLine,width),fit(width<65?'PgUp/Dn | ←→ | Enter | Esc: no | Ctrl+C':'PgUp/PgDn: revisar | ←/→: elegir | Enter: confirmar | Esc: no | Ctrl+C',width)],offset,maxOffset};
+      fit((gateChoiceLine(session)??options.inputLine)+(offset<maxOffset?' · revisar hasta final':''),width),fit(width<65?'PgUp/Dn | ←→ | Enter | Esc: no | Ctrl+C':'PgUp/PgDn: revisar | ←/→: elegir | Enter: confirmar | Esc: no | Ctrl+C',width)],offset,maxOffset};
   }
   const content=shellContent(session,width),o=session.observation;
   const page=height-6,maxOffset=Math.max(0,content.lines.length-page),offset=Math.max(0,Math.min(maxOffset,options.offset??maxOffset));
