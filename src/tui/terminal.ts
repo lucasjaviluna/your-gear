@@ -29,6 +29,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
   if(!stdin.isTTY||!stdout.isTTY||!stderr.isTTY||process.env.TERM==='dumb'){
     stderr.write('Your Gear TUI requiere terminal interactiva compatible. Usá la CLI o your-gear tui --preview.\n');return 1;
   }
+  if(process.env.PI_TUI_WRITE_LOG){stderr.write('Desactivá PI_TUI_WRITE_LOG para evitar guardar contenido de la sesión TUI.\n');return 1;}
   const terminal=new ProcessTerminal();
   if(!usableViewport(terminal.columns,terminal.rows)){
     stderr.write('Your Gear TUI requiere al menos '+MIN_COLS+' columnas y '+MIN_ROWS+' filas. Ampliá la terminal o usá la CLI.\n');return 1;
