@@ -110,7 +110,8 @@ test('servidor MCP local conecta, respeta el gate y cierra al terminar', async t
   assert.equal(extraResults[0].isError, true, 'extra debe ser rechazada');
   assert.match(JSON.stringify(extraResults[0].result), /not found|no autorizada/i);
   assert.deepEqual(await authorize({ toolName: requested, input: {} }), {
-    block: true, reason: 'Herramienta no autorizada: mcp__fixture__extra',
+    // Never reflect the untrusted tool name in the policy denial.
+    block: true, reason: 'Herramienta no autorizada',
   });
   assert.doesNotMatch(readFileSync(marker, 'utf8'), /tool:extra/);
   requested = 'mcp__fixture__effect';
