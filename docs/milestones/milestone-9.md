@@ -16,9 +16,9 @@ Se avanza en Hito 9 tras integración del Hito 8 (PR #56, CI 47320463143), por d
 | 9.B.1 | Evaluar librerías TUI y spike real con terminales objetivo; decisión registrada | Integrado (PR #58) |
 | 9.B.2 | Shell visual, componentes, navegación, layout adaptable y personalización | Integrado (PR #58) |
 | 9.B.3 | Límite de aplicación reutilizable, estado y eventos de interacción/streaming; CLI preservada | Integrado (PR #58) |
-| 9.C.1 | Progreso, agentes, planes, herramientas y evidencia en tiempo real | En revisión |
-| 9.C.2 | Revisiones, approvals, rutas alternativas, errores y cancelación | En revisión |
-| 9.C.3 | Historial, recuperación, métricas, accesibilidad y compatibilidad de terminales | En revisión |
+| 9.C.1 | Progreso, agentes, planes, herramientas y evidencia en tiempo real | Integrado (PR #59) |
+| 9.C.2 | Revisiones, approvals, rutas alternativas, errores y cancelación | Integrado (PR #59) |
+| 9.C.3 | Historial, recuperación, métricas, accesibilidad y compatibilidad de terminales | Integrado (PR #59) |
 
 ## 9.A — Developer Experience (implementación)
 
@@ -403,4 +403,4 @@ flowchart TB
 
 ### Validación y próximos pasos
 
-Diez tests nuevos en test/tui-interactive.test.ts: snapshots semánticos, timeline/linkage, confirmación, parsers originales, recuperación/invalidaciones, ventanas/export, preferencias, aislamiento de snapshot del runner real, layouts y control chars. Smoke de paquete incluye módulos nuevos. CI pendiente; suite local y piloto real no ejecutados por el asistente. Verificar además todos los escenarios de 9.B con usuarios piloto en Windows Terminal/PowerShell, VS Code integrado, macOS y Linux: no-color, teclado, resize en gate, rechazo y confirmación, Ctrl+C y EOF, historial de tarea no aceptada, revisión de reconciliación, nuevas aprobaciones, export local y rechazo/envío controlado a colector loopback, doctor y cambios de preferencia. Registrar evidencia real (incluyendo benchmark) y corregir UX antes de certificar. El Hito 9 cubre los nueve incrementos de implementación tras merge y CI; aceptación operativa y pilotos previos siguen abiertos. Siguiente Hito 10 — Production Readiness, no se considera producción validada.
+Diez tests nuevos en test/tui-interactive.test.ts: snapshots semánticos, timeline/linkage, confirmación, parsers originales, recuperación/invalidaciones, ventanas/export, preferencias, aislamiento de snapshot del runner real, layouts y control chars. Smoke de paquete incluye módulos nuevos. PR #59 integrado, CI #143 (47469270955) verde; suite local y piloto real no ejecutados por el asistente. Verificar además todos los escenarios de 9.B con usuarios piloto en Windows Terminal/PowerShell, VS Code integrado, macOS y Linux: no-color, teclado, resize en gate, rechazo y confirmación, Ctrl+C y EOF, historial de tarea no aceptada, revisión de reconciliación, nuevas aprobaciones, export local y rechazo/envío controlado a colector loopback, doctor y cambios de preferencia. Registrar evidencia real (incluyendo benchmark) y corregir UX antes de certificar. El Hito 9 cubre los nueve incrementos de implementación integrados; aceptación operativa y pilotos previos siguen abiertos. Se inicia [Hito 10 — Production Readiness](milestone-10.md) por decisión expresa; no se considera producción validada.

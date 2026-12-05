@@ -29,3 +29,41 @@ jobs:
         run: npm test
       - name: Build, pack, install and smoke CLI
         run: npm run pack:check
+
+  release-candidate:
+    name: Candidate reproducibility and upgrade/rollback (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: candidate
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1fe48d9df3b3c27c0f97cc33ab23ca2943916ea5
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - name: Install candidate dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Candidate metadata and integrity tests
+        run: npm run test:release
+      - name: Build two independent candidate tarballs and verify
+        run: |
+          npm run release:pack
+          npm run release:check -- release-artifacts/0.1.0-rc.1
+      - name: Build exact pre-release baseline
+        working-directory: baseline
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm pack --ignore-scripts
+      - name: Install baseline, update and rollback in isolated workspace
+        run: npm run release:upgrade-check -- ../baseline/your-gear-0.0.0.tgz release-artifacts/0.1.0-rc.1
+      # Do not upload/distribute artifacts, tag, sign or publish from CI.

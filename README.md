@@ -34,7 +34,7 @@ El proyecto prevalece sobre el usuario y las variables `YOUR_GEAR_PROVIDER` y `Y
 
 ### Paquete local
 
-Con las dependencias de desarrollo instaladas, `npm pack` compila el CLI y genera un tarball. Para probarlo, instalá ese archivo con `npm install -g ./your-gear-0.0.0.tgz` y ejecutá `your-gear` en una terminal. En Windows, macOS y Linux se requiere Node.js 22.19 o superior. `your-gear --help` y `your-gear --version` permiten comprobar la instalación sin credenciales. Para generar e instalar el paquete en un prefijo temporal y verificar su ejecutable sin publicar ni modificar instalaciones globales, ejecutar `npm run pack:check`. El paquete sigue marcado como privado; su publicación y licencia están pendientes.
+Con las dependencias de desarrollo instaladas, `npm pack` compila el CLI y genera un tarball. Para probarlo, instalá ese archivo con `npm install -g --ignore-scripts --omit=dev ./your-gear-0.1.0-rc.1.tgz` y ejecutá `your-gear` en una terminal. En Windows, macOS y Linux se requiere Node.js 22.19 o superior. `your-gear --help` y `your-gear --version` permiten comprobar la instalación sin credenciales. Para generar e instalar el paquete en un prefijo temporal y verificar su ejecutable sin publicar ni modificar instalaciones globales, ejecutar `npm run pack:check`. El paquete sigue marcado como privado (UNLICENSED); publicación y decisión de licencia pendientes. Para generar el candidato verificable, seguir la [guía de release](docs/operations/release.md); npm pack de desarrollo no equivale a un release.
 
 ### Analizar una tarea sin ejecutarla
 
@@ -511,7 +511,7 @@ Desde el checkout, Node.js >=22.19.0:
 npm ci
 npm run build
 npm pack
-npm install -g ./your-gear-0.0.0.tgz
+npm install -g ./your-gear-0.1.0-rc.1.tgz
 your-gear --version
 your-gear setup --preview
 your-gear setup
@@ -562,3 +562,15 @@ En la interfaz `your-gear tui`, Tab/Shift+Tab cambia de vista:
 Los gates muestran preview completo con scroll. Rechazo por defecto; flechas ←/→ seleccionan, una elección no negativa exige llegar al final y confirmar con Enter dos veces (la segunda tras render de confirmación). Esc rechaza; Ctrl+C cancela y espera cleanup. La TUI no revalida por su cuenta permisos o evidencia: lo hace el harness.
 
 Recuperación manual: en Historial, seleccioná un workflow, F7, ingresá cada ruta de contexto (Enter vacío continúa), cada test (Enter vacío continúa), trabajo pendiente. Revisá reconciliación antes de F8; se inicia una nueva solicitud con todos sus gates. No es rollback/replay. Config F7 admite ["model","planner","MODEL_ID"] o ["connector","mcp","off"], con revisión antes/después. Métricas exportadas localmente se visualizan con límite; para guardar a archivo usar CLI. Envío F9 usa exportador existente, no automático. Para una ruta SDD desde auto se requieren los flags --openspec-script, --change, --context, --write-file y --verify-test explícitos al iniciar. Ver [Hito 9](docs/milestones/milestone-9.md) para diagramas, límites y checklist de piloto; la aceptación real sigue pendiente.
+
+## Distribución candidata (10.A)
+
+Versión candidata privada: 0.1.0-rc.1. No publicada ni autorizada para distribución a terceros. Ver [changelog](CHANGELOG.md), [aviso de distribución](NOTICE.md), [Hito 10](docs/milestones/milestone-10.md) y [guía de release](docs/operations/release.md).
+
+Desde checkout limpio con Node 22.19.0 y npm 10/11:
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm run release:pack
+npm run release:check -- release-artifacts/0.1.0-rc.1
+```
+Dos builds independientes, comparación SHA-256 y manifest local. No constituye firma ni autorización de producción. El CI prueba actualización y rollback del baseline 0.0.0 en Linux aislado; instalación global real, seguridad y pilotos pendientes. No instalar por nombre desde un registro público. No publicar ni distribuir automáticamente.
