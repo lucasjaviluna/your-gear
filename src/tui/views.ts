@@ -1,0 +1,129 @@
+import {safeText,windows,choices,type TuiSession} from './session.ts';
+
+const shown=(value:unknown)=>value===null||value===undefined?'desconocido':safeText(String(value));
+const list=(label:string,items:readonly string[])=>[label,...(items.length?items.map((v,i)=>'  '+(i+1)+'. '+safeText(v)):['  (ninguno)'])];
+export function planLines(s:TuiSession):string[]{
+  const lines=['PLAN Y VERIFICACIÓN'];
+  if(s.assessment)lines.push('Ruta recomendada: '+s.assessment.recommendedRoute+' | confianza: '+s.assessment.confidence,
+    ...list('Razones',s.assessment.reasons),...list('Áreas',s.assessment.affectedAreas),...list('Incógnitas de clasificación',s.assessment.unknowns));
+  if(s.route)lines.push('Decisión de ruta: '+s.route.status+('route' in s.route?' / '+s.route.route:''));
+  const p=s.plan;
+  if(p){
+    lines.push('', 'Plan v'+p.version+' · '+shown(s.planDecision?.status??'propuesto, no aprobado'),'Digest: '+p.digest,
+      'Objetivo: '+safeText(p.objective),'Alcance: '+safeText(p.scope),...list('Pasos',p.steps),...list('Criterios de aceptación',p.acceptanceCriteria),
+      ...list('Riesgos',p.risks),...list('Supuestos',p.assumptions),...list('Incógnitas',p.unknowns));
+    if(p.evidenceRequirements)for(const [i,e] of p.evidenceRequirements.entries())lines.push('Criterio '+(i+1)+' · fuentes requeridas:',
+      ...e.files.map(v=>'  Archivo: '+safeText(v)),...e.tests.map(v=>'  Test: '+safeText(v)));
+    if(p.verificationTests)lines.push(...list('Pruebas seleccionadas',p.verificationTests));
+  }else lines.push('Todavía no hay plan observado. Usá tui --plan o --run-task.');
+  if(s.execution){lines.push('', 'Ejecución: '+s.execution.status);
+    if(s.execution.status==='awaiting-verification')lines.push('Resumen del ejecutor (afirmación, no evidencia): '+safeText(s.execution.report.summary),
+      'Bloqueos: '+s.execution.report.blockedCalls+' | errores de tools: '+s.execution.report.toolErrors);
+    else lines.push(safeText(s.execution.reason));}
+  if(s.tests.length)lines.push('', 'PRUEBAS OBSERVADAS',...s.tests.map(t=>safeText(t.path)+' · '+t.status+' · exit '+shown(t.exitCode)+(t.outputTruncated?' · salida truncada':'')));
+  const v=s.verification;
+  if(v){
+    lines.push('', 'VERIFICACIÓN: '+v.status,'Alcance limitado a evidencia seleccionada; no certifica el repositorio.');
+    if(v.reason)lines.push(safeText(v.reason));
+    for(const c of v.criteria)lines.push('Criterio '+(c.index+1)+' · '+c.status+': '+safeText(p?.acceptanceCriteria[c.index]??'(sin plan observado)'),
+      '  '+safeText(c.reason),'  Evidencia citada: '+c.evidenceIds.map(safeText).join(', '));
+    for(const e of v.evidence)lines.push('  '+e.id+' '+e.kind+' '+safeText(e.path)+(e.status?' · '+e.status:''));
+  }
+  return lines;
+}
+export function historyLines(s:TuiSession):string[]{
+  const lines=['HISTORIAL · workspace actual','F5 actualizar | ↑↓ seleccionar | F6 detalle | F7 recuperar'];
+  if(!s.history.length)lines.push('Sin workflows observados. F5 para consultar.');
+  else{
+    const start=Math.max(0,Math.min(s.historyIndex-3,s.history.length-7));
+    lines.push('Selección '+(s.historyIndex+1)+' de '+s.history.length);
+    for(let i=start;i<Math.min(start+7,s.history.length);i++){
+      const row=s.history[i];lines.push((i===s.historyIndex?'> ':'  ')+row.stage+' · '+row.id+('effectsMayHaveOccurred' in row&&row.effectsMayHaveOccurred?' · posibles efectos':''));
+    }
+  }
+  const record=s.workflow;
+  if(record){
+    lines.push('', 'DETALLE '+record.id,'Fase '+record.stage+' | cierre '+(record.complete?'registrado':'no registrado'),
+      'Posibles efectos: '+(record.effectsMayHaveOccurred?'sí':'no registrados')+' · no prueba ausencia de cambios.',
+      ...record.events.map(e=>e.seq+' '+('stage' in e?e.stage:e.metadata.kind+' '+safeText(JSON.stringify(e.metadata)))));
+  }
+  const d=s.draft;
+  if(d){
+    lines.push('', 'RECUPERACIÓN MANUAL '+d.id,
+      'Seleccioná fuentes actuales. No se recuperan permisos ni comandos.',
+      ...list('Contexto',d.context),...list('Pruebas',d.tests));
+    if(d.step==='context')lines.push('Contexto: ingresar una ruta por vez; Enter vacío continúa.');
+    if(d.step==='tests')lines.push('Pruebas: ingresar 1–3 archivos Node; Enter vacío continúa.');
+    if(d.step==='remaining')lines.push('Describí solo el trabajo pendiente; Enter consulta reconciliación.');
+    if(d.step==='ready'){
+      lines.push('Pendiente: '+safeText(d.remaining),'Revisá reconciliación y efectos antes de iniciar.');
+      if(s.reconciliation){
+        const r=s.reconciliation;lines.push('Fase '+r.stage+' | posibles efectos '+(r.effectsMayHaveOccurred?'sí':'no registrados'),
+          'Baseline: '+(r.baselineAvailable?'disponible':'ausente')+' | archivos no revisados: '+r.unreviewedBaselineFiles,
+          ...r.files.map(f=>safeText(f.path)+' · '+f.status),
+          'F8 inicia recuperación con nuevas aprobaciones; no es rollback ni replay.');
+      }else lines.push('Sin reconciliación válida. Esc para volver a seleccionar.');
+    }
+  }else if(!record&&s.queries.history?.text&&!s.history.length)lines.push(s.queries.history.text);
+  if(s.active)lines.push('Consulta activa…');
+  return lines;
+}
+export function metricLines(s:TuiSession):string[]{
+  const days=windows[s.windowIndex],lines=['MÉTRICAS · historial local del usuario','Ventana: '+(days===null?'todos los archivos':days+' días'),
+    'F5 actualizar | F6 ventana | F7 JSON | F8 OTLP local | F9 enviar OTLP'];
+  if(s.exportEditing)lines.push('Ingresá endpoint explícito /v1/metrics; el dominio pedirá aprobación.');
+  const h=s.metrics;
+  if(!h){lines.push(s.queries.metrics?.truncated?'[Inicio omitido por límite local]':'',s.queries.metrics?.text??'Sin consulta. F5 para cargar.');return lines;}
+  const r=h.report;
+  lines.push('Archivos: '+h.files.length+' | pendientes: '+h.pending+' | ilegibles: '+h.unreadable);
+  if(!r){lines.push('Sin trazas legibles; no hay consumo observado.');return lines;}
+  lines.push('Runs completos '+r.totals.complete+' | incompletos '+r.totals.incomplete+' | inválidos '+r.totals.invalid);
+  const m=r.modelMetrics;
+  lines.push('', 'MODELOS · cobertura '+m.includedRuns+' incluidos / '+m.excludedRuns+' excluidos');
+  if(m.includedRuns){
+    lines.push('Intentos '+m.total.attempts+' | tokens reportados '+shown(m.total.reportedTokens)+' | total '+shown(m.total.totalTokens),
+      'Uso desconocido '+shown(m.total.unknownUsage)+' | intentos sin uso '+m.total.missingUsageAttempts);
+    for(const row of m.byRoleAndModel)lines.push(row.operation+' · '+(row.model?safeText(row.model.provider+'/'+row.model.modelId):'modelo desconocido')+
+      ' · '+row.attempts+' intentos · tokens '+shown(row.totalTokens));
+  }else lines.push('Sin cobertura de modelos.');
+  const w=r.workflowMetrics;
+  lines.push('', 'WORKFLOWS · cobertura '+w.coveredRuns+' | legacy '+w.legacyRuns+' | excluidos '+w.excludedRuns);
+  if(w.coveredRuns){
+    lines.push('Resultados: '+Object.entries(w.requests).map(([k,v])=>k+' '+v).join(' | '),
+      'Sin estado de solicitud '+w.noRequestRuns+' | exit no cero '+w.nonzeroExit,
+      'Cleanup fallido '+w.cleanupFailed+' | incierto '+w.cleanupUncertain);
+    for(const [k,row] of Object.entries(w.gates))lines.push('Gate '+k+' · '+row.count+' · '+shown(row.durationMs)+' ms · '+Object.entries(row.outcomes).map(([a,b])=>a+' '+b).join(' | '));
+    for(const [k,row] of Object.entries(w.tools))lines.push('Tool '+k+' · '+Object.entries(row).map(([a,b])=>a+' '+b).join(' | '));
+    for(const row of w.connectors.operations)lines.push(row.connector+' '+row.operation+' · '+row.count+' · '+shown(row.durationMs)+' ms · '+Object.entries(row.outcomes).filter(([,v])=>v).map(([k,v])=>k+' '+v).join(' | '));
+    lines.push('Tests: '+Object.entries(w.tests).map(([k,v])=>k+' '+v).join(' | '),
+      'Verificación: '+shown(w.verification.supported)+'/'+shown(w.verification.total)+' criterios respaldados (muestra).');
+  }else lines.push('Sin cobertura schema 3.');
+  lines.push('Muestras históricas; no sumar períodos superpuestos ni inferir costes.');
+  return lines;
+}
+export function settingsLines(s:TuiSession):string[]{
+  const lines=['CONFIGURACIÓN · usuario y entorno','F5 doctor offline | F6 catálogo Pi | F7 editar preferencias'];
+  if(s.preferencesEditing)lines.push('Ingresá array JSON: ["model","planner","MODEL_ID"], ["provider","openai"],',
+    '["connector","mcp","off"] o ["model","planner","--inherit"]. Se pedirá aprobación.');
+  const d=s.doctor;
+  if(d){
+    lines.push('Errores '+d.summary.errors+' | avisos '+d.summary.warnings+' | no verificados '+d.summary.notChecked);
+    for(const row of d.checks)lines.push('['+row.status+'] '+row.id+' · '+safeText(row.message),...(row.action?['  '+safeText(row.action)]:[]));
+    for(const role of d.settings?.roles??[])lines.push(role.role+' · '+role.status+' · '+shown(role.provider)+'/'+shown(role.model)+' · origen '+shown(role.modelSource));
+    if(d.availableModels)lines.push(...list('Catálogo compatible observado',d.availableModels));
+  }else if(s.queries.settings?.text)lines.push(s.queries.settings.truncated?'[Inicio omitido por límite local]':'',s.queries.settings.text);
+  else lines.push('F5 para consultar preferencias y diagnóstico.');
+  return lines;
+}
+export function gateTitle(s:TuiSession){
+  const g=s.gate;if(!g)return '';
+  const titles={route:'Elegir estrategia',context:'Revisar contexto',plan:'Revisar plan',execution:'Autorizar ejecución',tool:'Autorizar operación',test:'Ejecutar prueba',
+    disclosure:'Revisar envío de evidencia', 'final-review':'Aceptación final',recovery:'Recuperación vinculada',connector:'Autorizar conector',
+    preference:'Cambiar preferencias',export:'Exportar al colector',generic:'Revisar operación'};
+  return 'REVISIÓN #'+g.id+' · '+(g.spec?titles[g.spec.kind]:g.kind);
+}
+export function gateChoiceLine(s:TuiSession){
+  const opts=s.gate&&choices(s.gate);
+  if(!opts)return undefined;
+  return (s.gateArmed?'Confirmar: ':'Elegir ←/→: ')+opts[s.gateChoice].label+' ('+(s.gateChoice+1)+'/'+opts.length+')';
+}
