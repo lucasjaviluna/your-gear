@@ -20,7 +20,7 @@ const waitGate=async(session:TuiSession)=>{
 test('launch prefixes are explicit and every prompt is a single literal argument',()=>{
   assert.deepEqual(promptArgs(parseLaunch([]),'config model default evil'),['--','config model default evil']);
   assert.deepEqual(promptArgs(parseLaunch(['--auto','--context','src/a file.ts']),'--mcp unexpected'),['--auto','--context','src/a file.ts','--','--mcp unexpected']);
-  assert.deepEqual(promptArgs(parseLaunch(['--run-task','--verify-test','test/a.test.ts']),'task'),['--run-task','--record','--verify-test','test/a.test.ts','--','task']);
+  assert.deepEqual(promptArgs(parseLaunch(['--run-task','--verify-test','test/a.test.cjs']),'task'),['--run-task','--record','--verify-test','test/a.test.cjs','--','task']);
   for(const args of [['--run-task'],['--preview','--auto'],['--auto','--mcp','x'],['--mcp','x','--mcp','y'],['--','hello'],['--auto','--context','--mcp']])assert.throws(()=>parseLaunch(args),/Uso/);
 });
 test('application owns outcome and preserves CLI output, independent of host process exitCode',async()=>{
@@ -111,7 +111,7 @@ test('stream fragments, control sequences and bounded memory are rendered as dat
     const t=createTelemetry('direct',e=>p.observe?.({kind:'observation',event:e}));
     p.observe?.({kind:'text',channel:'output',text:'hello \x1b'});
     p.observe?.({kind:'text',channel:'output',text:']52;c;PRIVATE\x07'});
-    t.operation({operation:'direct',status:'started',attempt:1,model:null as never});
+    t.operation({operation:'direct',status:'started',attempt:1});
     t.operation({operation:'direct',status:'completed',attempt:1,durationMs:1,usage:{reportedTokens:5,unknownUsage:0,messages:1}});
     t.finish({...done,abortedDuringWork:false});
     return done;
