@@ -307,7 +307,7 @@ El CLI informa en stderr el modo de sesión, el resultado de cada solicitud de a
 
 ## Objetivos
 
-Núcleo pequeño, interfaces justificadas, herramientas con human-in-the-loop, CLI primero, sesiones recuperables y providers autorizados. Skills, MCP, workflow task, journal y memoria YTK optativa tienen implementación inicial. El siguiente incremento es 3.E (SDD/OpenSpec opcional). El [roadmap acordado](docs/roadmap.md) amplía los hitos futuros: entrada unificada (4), gestión de conectores (5), resiliencia y recuperación (6), contexto/memoria avanzada y RAG (7), observabilidad (8), experiencia y TUI (9), producción y distribución (10). Son objetivos, no capacidades ya disponibles. El paquete sigue privado; no se ofrece todavía un setup asistido ni un gestor general de conectores. Sin sobreingeniería. [Your Harness v0](https://github.com/lucasjaviluna/your-harness-v0) y [agent-harness-lab](https://github.com/lucasjaviluna/agent-harness-lab) son referencias técnicas; no se copia su arquitectura automáticamente.
+Núcleo pequeño, interfaces justificadas, herramientas con human-in-the-loop, CLI primero, sesiones recuperables y providers autorizados. Skills, MCP, workflow task, journal y memoria YTK optativa tienen implementación inicial. SDD/OpenSpec sigue opcional y experimental. El [roadmap acordado](docs/roadmap.md) amplía los hitos futuros: entrada unificada (4), gestión de conectores (5), resiliencia y recuperación (6), contexto/memoria avanzada y RAG (7), observabilidad (8), experiencia y TUI (9), producción y distribución (10). Consultar el estado por hito; las capacidades integradas no implican aceptación operativa. El paquete sigue privado; setup, doctor y gestión acotada de conectores están disponibles. Sin sobreingeniería. [Your Harness v0](https://github.com/lucasjaviluna/your-harness-v0) y [agent-harness-lab](https://github.com/lucasjaviluna/agent-harness-lab) son referencias técnicas; no se copia su arquitectura automáticamente.
 
 ## Licencia
 
@@ -574,3 +574,7 @@ npm run release:pack
 npm run release:check -- release-artifacts/0.1.0-rc.1
 ```
 Dos builds independientes, comparación SHA-256 y manifest local. No constituye firma ni autorización de producción. El CI prueba actualización y rollback del baseline 0.0.0 en Linux aislado; instalación global real, seguridad y pilotos pendientes. No instalar por nombre desde un registro público. No publicar ni distribuir automáticamente.
+
+## Production readiness
+
+Ver [validación, piloto y criterios de release](docs/operations/readiness.md) y [soporte y recuperación](docs/operations/support.md). `npm run test:readiness`, `npm run eval:readiness` y `npm run security:inventory` son locales y sintéticos, sin credenciales. `npm run release:readiness -- --template` produce un checklist vacío asociado al commit actual; guardarlo fuera del repo. `npm run release:readiness -- --check EVIDENCIA.json` devuelve hold (2) si falta una prueba o decisión, inválido (1) para datos incorrectos/checkout sucio, o elegible para revisión autorizada (0). No publica, firma ni verifica de manera independiente las referencias declaradas. No declarar producción por CI verde.
