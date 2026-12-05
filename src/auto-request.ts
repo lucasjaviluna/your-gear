@@ -1,3 +1,4 @@
+import type {Ask} from './presentation.ts';
 import { analysisPrompt, type Assessment } from './assessment.ts';
 import type { DirectRequest } from './direct-request.ts';
 import type { Request } from './request.ts';
@@ -53,7 +54,7 @@ export type AutoHandoff = {
 type AutoPorts = {
   signal: AbortSignal;
   classify: (prompt: string) => Promise<Assessment>;
-  ask: (description: string) => Promise<string>;
+  ask: Ask;
   executeDirect: (request: DirectRequest) => Promise<void>;
   executeWorkflow: (handoff: AutoHandoff) => Promise<void>;
 };
