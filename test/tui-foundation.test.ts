@@ -145,7 +145,7 @@ test('local views dispatch only explicit read-only queries, navigation does not 
 });
 test('wide/narrow layouts and Unicode never overflow, gate text is reachable without trimming whitespace',async()=>{
   const s=new TuiSession(parseLaunch([]),async(_a,p,c)=>{
-    await p.ask('first  spaces\n'+('中😀  end '.repeat(100))+'\nLAST',c.signal,()=>c.abort());return done;
+    await p.ask('first  spaces\n'+Array.from({length:40},(_,i)=>'Line '+i+' '+('中😀  end '.repeat(12))).join('\n')+'\nLAST',c.signal,()=>c.abort());return done;
   });
   assert.equal(terminalTitle('\x1b[31munsafe'),'YOUR GEAR');
   const options={title:'YOUR GEAR',workspace:'工作区',inputLine:'> prueba',color:false};
@@ -156,6 +156,10 @@ test('wide/narrow layouts and Unicode never overflow, gate text is reachable wit
   }
   const run=s.submit('task')!;const gate=await waitGate(s);
   assert.equal(gateLines('abc  def  ',5).join(''),'abc  def  ');
+  const wrapped=gateLines('中😀  end '.repeat(12),12);
+  assert.ok(wrapped.length>1);
+  assert.equal(wrapped.join(''),'中😀  end '.repeat(12));
+  assert.ok(wrapped.every(line=>visibleWidth(line)<=12));
   const top=renderShell(s,80,24,{...options,gateOffset:0});assert.ok(top.maxOffset>0);
   assert.match(top.lines.join('\n'),/first  spaces/);
   const bottom=renderShell(s,80,24,{...options,gateOffset:top.maxOffset});
