@@ -65,7 +65,7 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 | 6    | Reliability & Resilience   | 6.A–C integrados; CI verde; aceptación real pendiente |
 | 7    | Advanced Context & Memory  | 7.A–B y 7.C laboratorio integrados; RAG productivo y aceptación pendientes |
 | 8    | Telemetry & Observability  | 8.A–C integrados; piloto pendiente |
-| 9    | Developer Experience & TUI | 9.A integrado; 9.B.1–3 en revisión; 9.C pendiente |
+| 9    | Developer Experience & TUI | 9.A–B integrados; 9.C.1–3 en revisión; aceptación real pendiente |
 | 10   | Production Readiness       | Pendiente |
 
 Los siguientes cortes son una descomposición inicial de la visión acordada. El alcance exacto y las pruebas se detallarán antes de implementar cada uno; no implican una API, dependencia o biblioteca elegida.
@@ -127,8 +127,8 @@ Los siguientes cortes son una descomposición inicial de la visión acordada. El
 
 Ver [Hito 9 — detalle y diagramas TUI](milestones/milestone-9.md). Se avanza por decisión de continuar tras PR #56; pilotos reales de Hitos anteriores no se dan por cerrados.
 - 9.A.1 setup inicial e instalación local; 9.A.2 doctor/diagnóstico y catálogo Pi explícito; 9.A.3 selección de modelos por rol/proveedor y flags de conectores (integrados, PR #57 CI 47324073066).
-- 9.B.1 evaluación y spike con Pi TUI 1.6.0; 9.B.2 shell visual, componentes y navegación; 9.B.3 límite de aplicación, streaming, eventos e interacción compartida CLI/TUI (los tres en revisión, elección provisional hasta piloto de terminales reales).
-- 9.C.1 timeline, progreso, agentes/tools/planes; 9.C.2 revisiones, gates, errores y cancelación; 9.C.3 historial, recovery, métricas, accesibilidad y terminales reales.
+- 9.B.1 evaluación y spike con Pi TUI 1.6.0; 9.B.2 shell visual, componentes y navegación; 9.B.3 límite de aplicación, streaming, eventos e interacción compartida CLI/TUI (integrados, PR #58 CI 47467395671; elección provisional hasta piloto de terminales reales).
+- 9.C.1 timeline, fases observadas, streaming directo/ejecutor y vistas semánticas de plan/evidencia; 9.C.2 revisiones tipadas con opciones y confirmación, errores y cancelación; 9.C.3 historial seleccionado, recuperación manual con reconciliación, métricas/ventanas/export y preferencias desde TUI (los tres en revisión). Piloto real de terminales, accesibilidad y modelos/SDK pendiente; no declarar aceptación por CI.
 
 **Criterio:** desarrollador configura y realiza/recupera una tarea mediante una sesión amigable, sin aprender comandos internos; las mismas políticas rigen CLI/TUI y no hay bypass headless. Validar usabilidad y compatibilidad con personas y terminales reales.
 
