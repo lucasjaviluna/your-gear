@@ -169,7 +169,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       journal.record({kind:'route',recommended:handoff?.assessment.recommendedRoute ?? 'sdd',decision:'sdd'});
       journal.transition('context-review');
       const approval=approve;
-      const ask=async(description:string,spec?:GateSpec)=>{
+      const ask=async(description:string,spec:GateSpec=binary('generic'))=>{
         const answer=(await approval(description,spec))?'s':'n';
         if(description.startsWith('Revisar código y pruebas seleccionados') && answer==='s') {
           const {collectContext}=await import('./context-engine.ts');
@@ -314,7 +314,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       ensureWorkspace(state,controller.signal);
       const result = await reviewOpenSpec({cwd:process.cwd(), script:args[2], change:args[3], files:args.slice(4), interactive:true,
         signal:controller.signal, approve:approveSddProcess,observeWorkflow:observer,
-        ask:async description => (await approve(description)) ? 's' : 'n'});
+        ask:async (description,spec) => (await approve(description,spec)) ? 's' : 'n'});
       ports.output(safePreview({status:result.status, ...(result.context ? {paths:result.context.entries.map(e=>e.path), digest:result.context.digest} : {})}) + '\n');
       if (result.status !== 'reviewed') state.exitCode = 1;
       return;
@@ -419,7 +419,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
   let request = autoInput?.prompt ?? (classify && !assisted ? analysisPrompt(planningArgs?.promptArgs ?? args.slice(1)) : undefined);
   const autoRequest = auto && request !== undefined ? createRequest('auto', request) : undefined;
   if (autoRequest) beginRequest(state, autoRequest,controller.signal);
-  const ask = (description:string,spec?:GateSpec):Promise<string>=>measureGate('review',()=>ports.ask(description,controller.signal,()=>controller.abort(),spec),controller.signal,observer);
+  const ask = (description:string,spec:GateSpec=binary('generic')):Promise<string>=>measureGate('review',()=>ports.ask(description,controller.signal,()=>controller.abort(),spec),controller.signal,observer);
 
   let assistedDigest: string | undefined;
   const memoryOptions = { observeWorkflow:observer,cwd: process.cwd(), agentDir: join(homedir(), '.your-gear'), ask, signal: controller.signal, warn: (message:string) => ports.diagnostic(message) };
