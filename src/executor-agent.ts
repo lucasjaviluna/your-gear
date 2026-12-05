@@ -77,9 +77,9 @@ export async function createExecutorSession(options: Pick<Options, 'cwd' | 'agen
   return { session, blockedCalls: () => blockedCalls };
 }
 
-export async function executeWithSession(executor: Awaited<ReturnType<typeof createExecutorSession>>, message: string, signal: AbortSignal, budget?: OperationBudget, model?:SelectedModel,observeWorkflow?:WorkflowObserver): Promise<ExecutionReport> {
+export async function executeWithSession(executor: Awaited<ReturnType<typeof createExecutorSession>>, message: string, signal: AbortSignal, budget?: OperationBudget, model?:SelectedModel,observeWorkflow?:WorkflowObserver,onText?:(text:string)=>void): Promise<ExecutionReport> {
   const { session } = executor;
-  const output = createResponseOutput(() => {});
+  const output = createResponseOutput(text => {try{onText?.(text);}catch{/* presentation only */}});
   let toolErrors = 0;
   const unsubscribe = session.subscribe(event => {
     budget?.observe(event);
