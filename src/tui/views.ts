@@ -98,6 +98,8 @@ export function metricLines(s:TuiSession):string[]{
     lines.push('Tests: '+Object.entries(w.tests).map(([k,v])=>k+' '+v).join(' | '),
       'Verificación: '+shown(w.verification.supported)+'/'+shown(w.verification.total)+' criterios respaldados (muestra).');
   }else lines.push('Sin cobertura schema 3.');
+  lines.push('', 'TRAZAS DE LA MUESTRA');
+  for(const row of r.traces)lines.push(row.integrity+' · '+row.runId+' · '+(row.mode??'?')+' · '+(row.requestStatus??'sin estado')+(row.failureCode?' · '+row.failureCode:''));
   lines.push('Muestras históricas; no sumar períodos superpuestos ni inferir costes.');
   return lines;
 }
