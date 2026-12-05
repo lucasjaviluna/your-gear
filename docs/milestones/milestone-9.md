@@ -13,12 +13,12 @@ Se avanza en Hito 9 tras integración del Hito 8 (PR #56, CI 47320463143), por d
 | 9.A.1 | Setup inicial, instalación local documentada y configuración guiada | Integrado (PR #57) |
 | 9.A.2 | Doctor, diagnóstico accionable offline y chequeo explícito de catálogo Pi | Integrado (PR #57) |
 | 9.A.3 | Preferencias de modelos por rol, proveedor y elegibilidad de conectores | Integrado (PR #57) |
-| 9.B.1 | Evaluar librerías TUI y spike real con terminales objetivo; decisión registrada | En revisión |
-| 9.B.2 | Shell visual, componentes, navegación, layout adaptable y personalización | En revisión |
-| 9.B.3 | Límite de aplicación reutilizable, estado y eventos de interacción/streaming; CLI preservada | En revisión |
-| 9.C.1 | Progreso, agentes, planes, herramientas y evidencia en tiempo real | Pendiente |
-| 9.C.2 | Revisiones, approvals, rutas alternativas, errores y cancelación | Pendiente |
-| 9.C.3 | Historial, recuperación, métricas, accesibilidad y compatibilidad de terminales | Pendiente |
+| 9.B.1 | Evaluar librerías TUI y spike real con terminales objetivo; decisión registrada | Integrado (PR #58) |
+| 9.B.2 | Shell visual, componentes, navegación, layout adaptable y personalización | Integrado (PR #58) |
+| 9.B.3 | Límite de aplicación reutilizable, estado y eventos de interacción/streaming; CLI preservada | Integrado (PR #58) |
+| 9.C.1 | Progreso, agentes, planes, herramientas y evidencia en tiempo real | En revisión |
+| 9.C.2 | Revisiones, approvals, rutas alternativas, errores y cancelación | En revisión |
+| 9.C.3 | Historial, recuperación, métricas, accesibilidad y compatibilidad de terminales | En revisión |
 
 ## 9.A — Developer Experience (implementación)
 
@@ -43,7 +43,7 @@ Se avanza en Hito 9 tras integración del Hito 8 (PR #56, CI 47320463143), por d
 - Setup/doctor/config son subcomandos reservados. No pasan por presupuesto/modelo/telemetría de ejecución. No cambian el CLI existente de prompts, --auto, --run-task, SDD, etc.; para una tarea que empieza por nombre reservado usar --auto con el prompt explícito. Los diagnósticos pueden fallar con configuración rota sin impedir acceso a help/version.
 - Diez tests de DX y smoke del paquete; PR #57 integrado, CI verde (47324073066). Validación real de onboarding, credenciales, Windows/Linux, catálogo de suscripción y usabilidad pendiente. No se declara listo el producto por el CI.
 
-## Diseño objetivo de TUI (9.B/9.C — la base de 9.B está implementada; las vistas detalladas de 9.C son propuestas)
+## Diseño objetivo de TUI (9.B integrado; 9.C en revisión, refinamientos visuales sujetos al piloto)
 
 ### 1. Mapa de pantalla principal y ubicación
 
@@ -322,4 +322,85 @@ flowchart LR
 
 ### Validación y aceptación de 9.B
 
-Once tests nuevos en test/tui-foundation.test.ts (prefijos, runner/CLI, config error, gates, cancelación y cleanup, preview acotado, streams y control chars, orden, vistas locales, ancho/Unicode, renderer real con terminal virtual); smoke instalado verifica distribución, preview/no-TTY y fallos de argumentos. CI pendiente. Suite local, medición de rendimiento y prueba de terminal/SDK con suscripción real no ejecutadas por el asistente. Verificar en Windows/Linux/macOS y VS Code: `your-gear tui --preview`, `your-gear tui` → prompt simple, Tab/PgUp/PgDn/F5, resize, Ctrl+C idle/activo; gate real sobre una modificación descartable y rechazo/consentimiento por separado; task con pruebas seleccionadas y journal; `npm run eval:tui` en checkout. Contrastar CLI y TUI con los mismos permisos/resultado/cleanup. No certificar 9.B como aceptado operativamente sin esta evidencia. El siguiente bloque es 9.C.1–3.
+Once tests nuevos en test/tui-foundation.test.ts (prefijos, runner/CLI, config error, gates, cancelación y cleanup, preview acotado, streams y control chars, orden, vistas locales, ancho/Unicode, renderer real con terminal virtual); smoke instalado verifica distribución, preview/no-TTY y fallos de argumentos. PR #58 integrado; CI #141 (47467395671) verde. Suite local, medición de rendimiento y prueba de terminal/SDK con suscripción real no ejecutadas por el asistente. Verificar en Windows/Linux/macOS y VS Code: `your-gear tui --preview`, `your-gear tui` → prompt simple, Tab/PgUp/PgDn/F5, resize, Ctrl+C idle/activo; gate real sobre una modificación descartable y rechazo/consentimiento por separado; task con pruebas seleccionadas y journal; `npm run eval:tui` en checkout. Contrastar CLI y TUI con los mismos permisos/resultado/cleanup. No certificar 9.B como aceptado operativamente sin esta evidencia. El siguiente bloque es 9.C.1–3.
+
+## 9.C — Interactive Experience (implementación)
+
+### 9.C.1 — Vistas de ejecución y evidencia
+
+- La vista Sesión muestra fases realmente observadas, rol/modelo, intentos, reintentos, subtotal de tokens y uso desconocido, herramientas, gates y conectores. Timeline acotado a las últimas 120 observaciones (orden/duplicados controlados por runId/seq), sin porcentaje ni ETA inventados. F6 alterna diagnóstico crudo local y timeline/respuesta. El executor tiene un stream local de texto separado, además del direct; los resultados estructurados de agentes tool-free se muestran una vez validados, no como JSON parcial interpretado. No guardar texto del stream en telemetría.
+- ApplicationEvent.presentation transporta snapshots tipados de Assessment, RouteDecision, Plan, PlanDecision, ExecutionOutcome, TestSummary y VerificationResult. Los clones aíslan la UI de los objetos del dominio; un observer no puede modificar plan, permisos ni salida CLI. onDecision de auto y onPlan de SDD publican en el momento de revisión, no solo al terminar. No interpretar stdout/diagnostic como estructura o autoridad. La vista Plan muestra objetivo, scope, pasos, riesgos, supuestos, incógnitas, versión/digest, estado de revisión, contrato de evidencia, tests y criterios respaldados/no respaldados/insuficientes. Resumen del ejecutor se identifica como afirmación, no prueba. Test exit-zero no implica aceptación. El resultado final y failureCode/cleanup provienen del runner.
+- Modo auto admite flags SDD explícitos --openspec-script, --change, --context, --write-file, --verify-test antes de la solicitud. No se descartan opciones para degradar a direct. Para opciones avanzadas no expuestas y ejecución SDD explícita se conserva la CLI. Cada envío sigue siendo un run independiente.
+
+```mermaid
+flowchart LR
+  CORE["Runner compartido"] --> OBS["Observation: schema 3"]
+  CORE --> SEM["Presentation: snapshots tipados"]
+  CORE --> TEXT["Texto local: direct / executor / diagnóstico"]
+  OBS --> STATE["TuiSession: fase, timeline, métricas observadas"]
+  SEM --> STATE
+  TEXT --> STATE
+  STATE --> SESSION["Sesión + inspector"]
+  STATE --> PLAN["Plan + pruebas + criterios"]
+  OBS --> STORE["Storage opt-in existente"]
+```
+
+### 9.C.2 — Revisiones interactivas
+
+- GateSpec opcional se produce en el dominio (ruta/contexto/plan/ejecución/tool/test/disclosure/final-review/recovery/conector/preferencias/export, generic para otros gates binarios). No deducir tipo desde texto del modelo. Ask y Approve conservan description exacta y parsers de respuesta existentes; CLI ignora metadata visual. SDD, task, memoria, RAG y recuperación pasan los tipos explícitos donde corresponde. Setup sigue campo de texto separado. El gate no es un evento de observación.
+- Modal de pantalla completa con vista exacta escapada, ID efímero, navegación PgUp/PgDn y opciones con flechas izquierda/derecha. Rechazar/cancelar seleccionado por defecto; Enter en rechazo resuelve negativo, cualquier otra elección requiere llegar al final del preview, Enter para preparar confirmación y otro Enter después de renderizar estado de confirmación. Cambio de elección desarma confirmación, gate nuevo restaura rechazo, key repeat se ignora para confirmar. Si el viewport está pequeño o cambió sin render se bloquea respuesta. No pegar respuestas ni inferir s. Esc rechaza y Ctrl+C aborta; no liberar owner hasta cleanup. Alternativas simple/task/sdd/clarify se traducen a los tokens que ya admite reviewRoute; no cambian el invariante auto de coincidencia recomendación/decisión. El dominio revalida hashes, contexto, scope y permisos tras el gate.
+- Los mensajes de error, status terminal y cleanup se muestran en sesión; recuperación es una intención nueva. No hay edición in-place del plan aprobado ni replay de aprobaciones. La revisión alternativa cambia únicamente la selección presentada, antes de confirmar.
+
+```mermaid
+sequenceDiagram
+  participant D as Dominio
+  participant S as TuiSession
+  participant U as Usuario
+  D->>S: Preview exacto + GateSpec
+  S->>U: Modal, rechazo por defecto
+  U->>S: Scroll / elegir opción
+  U->>S: Enter prepara confirmación
+  S->>U: Mostrar opción a confirmar
+  U->>S: Enter explícito o Esc
+  S->>D: Respuesta ligada al gate vigente
+  D->>D: Revalidar y decidir
+  D-->>S: Evento de resultado observado
+```
+
+### 9.C.3 — Historial, recuperación, métricas, configuración y accesibilidad
+
+- Historial usa listWorkflows del workspace actual (hasta 50) y selección ↑/↓, F6 inspecciona registro mediante workflow ID. F7 inicia formulario de recuperación manual: hasta 8 rutas actuales, una a tres pruebas Node explícitas, descripción del trabajo pendiente. Una ruta por Enter, Enter vacío avanza contexto/tests. No iniciar sin reconciliación local de la selección. F8 solicita ejecución nueva usando --recover con argumentos literales, revalidación y gate del dominio; no restaura permisos/plan ni ejecuta comandos históricos. Posibles efectos requieren contexto; workflows cerrados aceptados/ilegibles/SDD explícito no se ofrecen como recuperables (el dominio revalida también SDD auto y cambios de journal). La vista muestra baseline, changed/unchanged/not-recorded/unavailable y archivos no revisados; no certifica que procesos previos terminaron ni que se completó trabajo. Esc cancela borrador. Recovery asistido YTK continúa por CLI.
+- Métricas usa TelemetryHistory del inspector ya existente; vista de toda la historia local del usuario, no solo workspace. F5 consulta, F6 alterna 7/30/90 días/todos, muestra cobertura e integridad, desconocidos, roles/modelos, gates, herramientas, operaciones de conectores, tests, resultados y trazas. Sin cobertura no fabricar cero actividad. F7 muestra JSON agregado y F8 OTLP local (no red, resultado en pantalla con límite/truncado indicado); F9 introduce endpoint y llama al exportador existente, que exige muestra completa, destino permitido y aprobación exacta. Para guardar salida local a archivo usar CLI y redirección. No exportar IDs/modelos ni datos crudos. No sumar muestras superpuestas ni confundir conteos SDK con autoridad.
+- Config: F5 doctor offline estructurado, F6 catálogo Pi explícito y F7 edición de preferencias por argumentos JSON limitados a model/provider/connector. Se reutiliza editor 9.A con confirmación y validación, no se escriben archivos desde la UI. No guardar claves. No se cambia modelo de un run activo. Ejemplos: ["model","planner","MODEL_ID"], ["model","planner","--inherit"], ["connector","mcp","off"]. Los comandos de configuración avanzados y setup permanecen en CLI.
+- Tab/Shift+Tab entre vistas, PgUp/PgDn para desplazamiento, flechas para selección, F5/F6/F7/F8/F9 según vista, Esc para cancelar gate o formulario, Ctrl+C para abortar/salir y F10 para salir en reposo. Estados textuales, no depender solo de color; NO_COLOR o YOUR_GEAR_TUI_COLOR=0; navegación sin mouse, layout ancho/estrecho y bloqueo si <40x12. No afirmar certificación de accesibilidad ni soporte de lectores de pantalla, IME, todas las secuencias de terminal o teclados reales. Con terminal no compatible usar CLI.
+
+```mermaid
+flowchart TB
+  U["Usuario elige workflow"] --> L["Historial actual + detalle"]
+  L --> F["Formulario: contexto, tests, pendiente"]
+  F --> R["Reconciliación local (solo lectura)"]
+  R --> K["F8: nueva intención de recuperación"]
+  K --> H["--recover: gate, validación, plan, ejecución y verificación"]
+  S["Historial de telemetría validado"] --> M["Métricas por ventana"]
+  M --> O["Export JSON/OTLP local"]
+  M --> E["F9: endpoint explícito"]
+  E --> G["Gate destino + payload exacto"]
+  G --> X["Exportador OTLP existente"]
+  C["Doctor + preferencias"] --> P["Intención limitada config"]
+  P --> A["Editor 9.A + gate antes/después"]
+```
+
+### Manual rápido
+
+| Vista | Acción |
+|---|---|
+| Sesión | Enter envía, F6 alterna diagnóstico/timeline |
+| Plan | PgUp/PgDn revisa propuesta, contrato, pruebas, verificación |
+| Historial | F5 carga, ↑↓ selecciona, F6 detalle, F7 formulario, F8 recuperación tras reconciliación |
+| Métricas | F5 carga, F6 ventana, F7 JSON, F8 OTLP local, F9 envío explícito |
+| Config | F5 diagnóstico offline, F6 catálogo, F7 preferencia |
+| Gate | PgUp/PgDn revisa; ←→ selecciona; Enter prepara/confirma; Esc rechaza |
+
+### Validación y próximos pasos
+
+Diez tests nuevos en test/tui-interactive.test.ts: snapshots semánticos, timeline/linkage, confirmación, parsers originales, recuperación/invalidaciones, ventanas/export, preferencias, aislamiento de snapshot del runner real, layouts y control chars. Smoke de paquete incluye módulos nuevos. CI pendiente; suite local y piloto real no ejecutados por el asistente. Verificar además todos los escenarios de 9.B con usuarios piloto en Windows Terminal/PowerShell, VS Code integrado, macOS y Linux: no-color, teclado, resize en gate, rechazo y confirmación, Ctrl+C y EOF, historial de tarea no aceptada, revisión de reconciliación, nuevas aprobaciones, export local y rechazo/envío controlado a colector loopback, doctor y cambios de preferencia. Registrar evidencia real (incluyendo benchmark) y corregir UX antes de certificar. El Hito 9 cubre los nueve incrementos de implementación tras merge y CI; aceptación operativa y pilotos previos siguen abiertos. Siguiente Hito 10 — Production Readiness, no se considera producción validada.
