@@ -1,3 +1,4 @@
+import {binary,type Ask} from './presentation.ts';
 import type { ContextSnapshot } from './context-engine.ts';
 import type { Plan } from './plan.ts';
 import type { ExecutionReport } from './task-orchestrator.ts';
@@ -52,7 +53,7 @@ export function parseVerification(output: string, count: number, evidence: reado
 }
 
 export async function verifyTask(input: { request: string; plan: Plan; report: ExecutionReport; before: ContextSnapshot; after: ContextSnapshot; tests: TestEvidence[] },
-  options: { ask: (description: string) => Promise<string>; complete: (message: string) => Promise<string>; signal?: AbortSignal; refreshDigest: () => string; onDecision?: (gate: 'disclosure'|'final-review', approved: boolean) => void }): Promise<VerificationResult> {
+  options: { ask: Ask; complete: (message: string) => Promise<string>; signal?: AbortSignal; refreshDigest: () => string; onDecision?: (gate: 'disclosure'|'final-review', approved: boolean) => void }): Promise<VerificationResult> {
   const check = () => { if (options.signal?.aborted) throw new Error('La ejecución fue cancelada.'); };
   check();
   const evidence: Evidence[] = [
@@ -97,7 +98,7 @@ export async function verifyTask(input: { request: string; plan: Plan; report: E
   const review = { criteria: criteria.map(row => ({ criterion: input.plan.acceptanceCriteria[row.index], ...row })), evidence: metadata };
   if (!eligible) return { status: 'inconclusive', criteria, evidence: metadata, reason: 'Evidencia insuficiente, pruebas no exitosas/completas, cambios de contexto o errores de ejecución.' };
   const answer = await options.ask('Revisión final limitada a la evidencia seleccionada; no certifica todo el repositorio.\n' +
-    safePreview(review) + '\n¿Aceptar el resultado de esta tarea? [s/N] ');
+    safePreview(review) + '\n¿Aceptar el resultado de esta tarea? [s/N] ',binary('final-review'));
   check();
   options.onDecision?.('final-review', answer.trim().toLowerCase() === 's');
   if (options.refreshDigest() !== input.after.digest) return { status: 'inconclusive', criteria, evidence: metadata, reason: 'El contexto observado cambió durante la revisión.' };
