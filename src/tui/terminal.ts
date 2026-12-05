@@ -111,7 +111,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
           else session.answer(gate.id,value);
         }
       }else if(!opts&&!matchesKey(data,'enter'))edit(answer,data);
-    }else if(matchesKey(data,'tab'))session.selectNext();
+    }else if(matchesKey(data,'tab')||matchesKey(data,'shift+tab'))session.selectNext(matchesKey(data,'shift+tab')?-1:1);
     else if(session.view==='session'&&matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=undefined;session.toggleDiagnostics();}
     else if(!session.active){
       if(matchesKey(data,'f10')&&!isKeyRepeat(data))close();
