@@ -29,6 +29,7 @@ import { createRequest, requestOutcome, formatRequestOutcome, taskRouteStatus, w
 import {measureGate,measureConnector,observe,type WorkflowObserver} from './telemetry/workflow-observation.ts';
 import {selectedModelIdentity} from './telemetry/model-identity.ts';
 import type { createTelemetryStorage } from './telemetry/storage.ts';
+import {binary,testSummary,type GateSpec,type Presentation} from './presentation.ts';
 import { createTelemetry,invocationKind,TELEMETRY_PREFIX,type Telemetry } from './telemetry/events.ts';
 import type { FailureCode } from './reliability/failure.ts';
 
@@ -54,8 +55,9 @@ function reason<T>(state:CliState,operation:ReasoningOperation,action:()=>Promis
 
 async function main(controller: AbortController, state: CliState, args: readonly string[], handoff?: AutoHandoff): Promise<void> {
   const ports=state.ports;
+  const present=(data:Presentation)=>{if(ports.observe)try{observeApplication(ports.observe,{kind:'presentation',data:structuredClone(data)});}catch{/* presentation only */}};
   const observer:WorkflowObserver|undefined=state.telemetry?event=>state.telemetry?.workflow(event):undefined;
-  const approve=(description:string)=>measureGate('approval',()=>ports.approve(description,controller.signal,()=>controller.abort()),controller.signal,observer);
+  const approve=(description:string,spec:GateSpec=binary('generic'))=>measureGate('approval',()=>ports.approve(description,controller.signal,()=>controller.abort(),spec),controller.signal,observer);
   if (Number(process.versions.node.split('.')[0]) < 22 ||
       (Number(process.versions.node.split('.')[0]) === 22 && Number(process.versions.node.split('.')[1]) < 19)) {
     throw new Error('Se requiere Node.js >=22.19.0 (requisito de Pi SDK 1.6.0).');
@@ -77,7 +79,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
     const result=await runDeveloperCommand(args,{
       cwd:process.cwd(),agentDir:join(homedir(),'.your-gear'),env:process.env,
       signal:controller.signal,interactive:Boolean(ports.inputTTY&&ports.outputTTY&&ports.diagnosticTTY),
-      approve:description=>ports.approve(description,controller.signal,()=>controller.abort()),
+      approve:description=>ports.approve(description,controller.signal,()=>controller.abort(),binary('preference')),
       ask:description=>ports.askSetup(description,controller.signal,()=>controller.abort()),
       catalog:async()=>{const {ModelRuntime}=await import('@earendil-works/pi-coding-agent');return ModelRuntime.create();},
     });
@@ -88,7 +90,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
   if(args[0]==='telemetry'){
     const {runTelemetryCommand}=await import('./telemetry/commands.ts');
     const result=await runTelemetryCommand(args.slice(1),{agentDir:join(homedir(),'.your-gear'),signal:controller.signal,
-      interactive:Boolean(ports.inputTTY&&ports.outputTTY&&ports.diagnosticTTY),approve:description=>ports.approve(description,controller.signal,()=>controller.abort())});
+      interactive:Boolean(ports.inputTTY&&ports.outputTTY&&ports.diagnosticTTY),approve:description=>ports.approve(description,controller.signal,()=>controller.abort(),binary('export'))});
+    if(args[1]==='report'||args[1]==='show')present({kind:'metrics',value:result.output as import('./telemetry/storage.ts').TelemetryHistory});
     ports.output(JSON.stringify(result.output,null,2)+'\n');
     state.exitCode=result.exitCode;
     return;
@@ -133,7 +136,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         {kind:'sdd',requirement:'required',script:args[2],change:args[3]});
     };
     const approveSddProcess = async (description:string) => {
-      const accepted=await approve(description);
+      const accepted=await approve(description,binary('connector'));
       if (accepted) requireConnectorEnabled(join(homedir(),'.your-gear'),'sdd');
       return accepted;
     };
@@ -165,8 +168,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
       journal.record({kind:'route',recommended:handoff?.assessment.recommendedRoute ?? 'sdd',decision:'sdd'});
       journal.transition('context-review');
       const approval=approve;
-      const ask=async(description:string)=>{
-        const answer=(await approval(description))?'s':'n';
+      const ask=async(description:string,spec?:GateSpec)=>{
+        const answer=(await approval(description,spec))?'s':'n';
         if(description.startsWith('Revisar código y pruebas seleccionados') && answer==='s') {
           const {collectContext}=await import('./context-engine.ts');
           const reviewed=collectContext(cwd,[...files,...run.contextFiles,...run.verificationTests],controller.signal);
@@ -203,6 +206,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
             return runToolFreeSession(session,complete=>complete(message),controller.signal,state.budget,'planner',selectedModelIdentity(model,plannerConfig.authMode));
           });
         }});
+      if('plan' in result&&result.plan)present({kind:'plan',value:result.plan});
+      if('planDecision' in result&&result.planDecision)present({kind:'plan-decision',value:result.planDecision});
       if(result.status!=='planned'){
         journal.finish(result.status==='cancelled'?'cancelled':'blocked');
         state.status = result.status;
@@ -223,7 +228,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
           journal.transition('executing'); state.lifecycle?.enter('executing');
           const {createExecutorSession,executeWithSession,SDD_EXECUTOR_SYSTEM_PROMPT}=await import('./executor-agent.ts');
           const session=await createExecutorSession({cwd,agentDir,modelRuntime:runtime,model},async description=>{
-            const accepted=(await ask('¿Autorizar '+description+'? [s/N] ')).trim().toLowerCase()==='s';
+            const accepted=(await ask('¿Autorizar '+description+'? [s/N] ',binary('tool'))).trim().toLowerCase()==='s';
             journal.record({kind:'tool-approval',approved:accepted}); return accepted;
           },controller.signal,writeScope,SDD_EXECUTOR_SYSTEM_PROMPT,observer);
           try {
@@ -232,6 +237,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
           } catch(error) { session.session.dispose(); throw error; }
           return executeWithSession(session,message,controller.signal,state.budget,selectedModelIdentity(model,executorConfig.authMode),observer);
         }});
+      present({kind:'execution',value:execution});
       if(execution.status!=='awaiting-verification'){
         journal.finish(execution.status); state.status = execution.status; ports.output(safePreview({workflowId:journal.id,...execution})+'\n'); state.exitCode=1; return;
       }
@@ -239,11 +245,11 @@ async function main(controller: AbortController, state: CliState, args: readonly
       journal.transition('verifying'); state.lifecycle?.enter('verifying');
       const tests:TestEvidence[]=[];
       if(!execution.report.blockedCalls&&!execution.report.toolErrors) for(const path of run.verificationTests){
-        const evidence=await runSelectedTest(cwd,path,async description=>{
-          const answer=await ask(description);
+        const evidence=await runSelectedTest(cwd,path,async (description,spec)=>{
+          const answer=await ask(description,spec);
           journal.record({kind:'verification-gate',gate:'test',approved:answer.trim().toLowerCase()==='s'});
           return answer;
-        },controller.signal); tests.push(evidence);
+        },controller.signal); tests.push(evidence);present({kind:'test',value:testSummary(evidence)});
         observe(observer,{kind:'test-result',status:evidence.status});
         journal.record({kind:'test',status:evidence.status,exitCode:evidence.exitCode,outputTruncated:evidence.outputTruncated});
         if(evidence.status!=='exit-zero')break;
@@ -258,6 +264,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
           const {createVerifierSession,verifyWithSession}=await import('./verifier-agent.ts');
           return reason(state,'verifier',async()=>verifyWithSession(await createVerifierSession({cwd,agentDir,modelRuntime:runtime,model}),message,controller.signal,state.budget,selectedModelIdentity(model,verifierConfig.authMode)));
         }});
+      present({kind:'verification',value:verification});
       observe(observer,{kind:'verification-result',status:verification.status,supported:verification.criteria.filter(row=>row.status==='supported').length,total:result.plan.acceptanceCriteria.length});
       journal.record({kind:'verification',status:verification.status,supported:verification.criteria.filter(row=>row.status==='supported').length,total:result.plan.acceptanceCriteria.length});
       journal.finish(verification.status);
@@ -359,15 +366,21 @@ async function main(controller: AbortController, state: CliState, args: readonly
     const selection=parsePlanningArgs(args.slice(3));
     if(selection.promptArgs.length)throw new Error('Uso: your-gear workflow reconcile ID [--context archivo]');
     const {safePreview}=await import('./verification-evidence.ts');
-    ports.output(safePreview(inspectReconciliation(process.cwd(),join(homedir(),'.your-gear'),args[2],selection.files,controller.signal))+'\n');
+    const result=inspectReconciliation(process.cwd(),join(homedir(),'.your-gear'),args[2],selection.files,controller.signal);
+    present({kind:'reconciliation',value:result});
+    ports.output(safePreview(result)+'\n');
     return;
   }
   if (args[0] === 'workflows' && args.length === 1) {
-    ports.output(JSON.stringify(listWorkflows(process.cwd(), join(homedir(), '.your-gear')), null, 2) + '\n');
+    const rows=listWorkflows(process.cwd(),join(homedir(),'.your-gear'));
+    present({kind:'history',value:rows});
+    ports.output(JSON.stringify(rows,null,2)+'\n');
     return;
   }
   if (args[0] === 'workflow' && args.length === 2) {
-    ports.output(JSON.stringify(inspectWorkflow(process.cwd(), join(homedir(), '.your-gear'), args[1]), null, 2) + '\n');
+    const record=inspectWorkflow(process.cwd(),join(homedir(),'.your-gear'),args[1]);
+    present({kind:'workflow',value:record});
+    ports.output(JSON.stringify(record,null,2)+'\n');
     return;
   }
   if (args[0] === 'workflows' || args[0] === 'workflow') throw new Error('Uso: your-gear workflows | your-gear workflow ID');
@@ -404,7 +417,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
   let request = autoInput?.prompt ?? (classify && !assisted ? analysisPrompt(planningArgs?.promptArgs ?? args.slice(1)) : undefined);
   const autoRequest = auto && request !== undefined ? createRequest('auto', request) : undefined;
   if (autoRequest) beginRequest(state, autoRequest,controller.signal);
-  const ask = (description:string):Promise<string>=>measureGate('review',()=>ports.ask(description,controller.signal,()=>controller.abort()),controller.signal,observer);
+  const ask = (description:string,spec?:GateSpec):Promise<string>=>measureGate('review',()=>ports.ask(description,controller.signal,()=>controller.abort(),spec),controller.signal,observer);
 
   let assistedDigest: string | undefined;
   const memoryOptions = { observeWorkflow:observer,cwd: process.cwd(), agentDir: join(homedir(), '.your-gear'), ask, signal: controller.signal, warn: (message:string) => ports.diagnostic(message) };
@@ -527,13 +540,14 @@ async function main(controller: AbortController, state: CliState, args: readonly
     const { runAutoRequest } = await import('./auto-request.ts');
     const { createClassifierSession, classifyWithSession } = await import('./assessment-agent.ts');
     const result = await runAutoRequest(autoRequest, autoInput, {
-      signal: controller.signal, ask: description => {
+      signal: controller.signal, ask: (description,spec) => {
         state.lifecycle?.enter('route-review');
-        return ask(description);
+        return ask(description,spec);
       },
       classify: async prompt => {
         state.lifecycle?.enter('classifying');
-        return reason(state,'classifier',async()=>classifyWithSession(await createClassifierSession({ cwd, agentDir, modelRuntime, model }),prompt,controller.signal,state.budget,selectedModelIdentity(model,config.authMode)));
+        const assessment=await reason(state,'classifier',async()=>classifyWithSession(await createClassifierSession({ cwd, agentDir, modelRuntime, model }),prompt,controller.signal,state.budget,selectedModelIdentity(model,config.authMode)));
+        present({kind:'assessment',value:assessment});return assessment;
       },
       executeDirect: async directRequest => {
         const { runDirectRequest } = await import('./direct-request.ts');
@@ -543,7 +557,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         state.lifecycle?.enter('executing');
         const directResult = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model: directModel }, {
           interactive: Boolean(ports.inputTTY && ports.outputTTY && ports.diagnosticTTY), signal: controller.signal, budget:state.budget,selectedModel:selectedModelIdentity(directModel,directConfig.authMode),observeWorkflow:observer,
-          approve: description => approve(description),
+          approve: description => approve(description,binary('tool')),
           output: text => { state.lifecycle?.markResponse(text); ports.output(text); },
           diagnostic: text => { ports.diagnostic(text); },
         });
@@ -551,6 +565,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       },
       executeWorkflow: next => main(controller, state, next.args, next),
     });
+    present({kind:'route',value:result.decision});
     if (result.status === 'dispatched') return;
     state.status = result.status;
     if (result.status !== 'completed') {
@@ -567,6 +582,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       state.lifecycle?.enter('classifying');
       return reason(state,'classifier',async()=>classifyWithSession(await createClassifierSession({ cwd, agentDir, modelRuntime, model }),classificationRequest,controller.signal,state.budget,selectedModelIdentity(model,config.authMode)));
     })();
+    present({kind:'assessment',value:assessment});
     if (!review) {
       ports.output(JSON.stringify(assessment, null, 2) + '\n');
       return;
@@ -574,6 +590,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
     const { reviewRoute } = await import('./route-review.ts');
     journal?.transition('route-review'); state.lifecycle?.enter('route-review');
     const decision = handoff?.decision ?? await reviewRoute(assessment, ask, controller.signal);
+    present({kind:'route',value:decision});
     journal?.record({ kind: 'route', recommended: assessment.recommendedRoute, decision: decision.status === 'selected' ? decision.route : decision.status });
     if (executing && (decision.status !== 'selected' || decision.route !== 'task')) {
       ports.output(JSON.stringify({ workflowId: journal?.id, assessment, decision, execution: { status: 'blocked', reason: 'La ejecución experimental requiere selección explícita de task.' } }, null, 2) + '\n');
@@ -661,6 +678,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         }catch(error){session.dispose();throw error;}
         return planWithSession(session,classificationRequest,assessment,controller.signal,context,verificationTests,state.budget,recall,documents,selectedModelIdentity(plannerModel,plannerConfig.authMode));
       });
+      present({kind:'plan',value:plan});
       if(args[0]==='--plan'&&!ragOptions.query&&beforePlanning&&state.budget&&plan.inputDigest){
         try{
         const {planningEvaluation,PLANNING_EVAL_PREFIX}=await import('./context-evaluation.ts');
@@ -678,6 +696,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       }
       journal?.transition('plan-review'); state.lifecycle?.enter('plan-review');
       const planDecision = await reviewPlan(plan, ask, controller.signal);
+      present({kind:'plan-decision',value:planDecision});
       journal?.record({ kind: 'plan', digest: plan.digest, version: plan.version, criteria: plan.acceptanceCriteria.length, decision: planDecision.status });
       if (useMemory && journal && planDecision.status === 'approved') {
         const { openWorkflowMemory } = await import('./memory/workflow-memory.ts');
@@ -704,7 +723,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
             ports.diagnostic(`Your Gear executor: ${executorModel.provider}/${executorModel.id}\n`);
             const executor = await createExecutorSession({ cwd, agentDir, modelRuntime, model: executorModel },
               async description => {
-                const approved = (await ask('¿Autorizar ' + description + '? [s/N] ')).trim().toLowerCase() === 's';
+                const approved = (await ask('¿Autorizar ' + description + '? [s/N] ',binary('tool'))).trim().toLowerCase() === 's';
                 if (approved && recovery) assertRecoverySource(cwd, agentDir, recovery);
                 journal?.record({ kind: 'tool-approval', approved });
                 return approved;
@@ -723,6 +742,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
             return executeWithSession(executor, message, controller.signal,state.budget,selectedModelIdentity(executorModel,executorConfig.authMode),observer);
           },
         });
+        present({kind:'execution',value:execution});
         const tests: TestEvidence[] = [];
         let verification: VerificationResult | undefined;
         if (execution.status === 'awaiting-verification' && verifierConfig) {
@@ -732,13 +752,13 @@ async function main(controller: AbortController, state: CliState, args: readonly
           try {
             if (!execution.report.blockedCalls && !execution.report.toolErrors) {
               for (const path of plan.verificationTests ?? []) {
-                const test = await runSelectedTest(cwd, path, async description => {
-                  const answer = await ask(description);
+                const test = await runSelectedTest(cwd, path, async (description,spec) => {
+                  const answer = await ask(description,spec);
                   if (answer.trim().toLowerCase() === 's' && recovery) assertRecoverySource(cwd, agentDir, recovery);
                   journal?.record({ kind: 'verification-gate', gate: 'test', approved: answer.trim().toLowerCase() === 's' });
                   return answer;
                 }, controller.signal);
-                tests.push(test);
+                tests.push(test);present({kind:'test',value:testSummary(test)});
                 observe(observer,{kind:'test-result',status:test.status});
                 journal?.record({ kind: 'test', status: test.status, exitCode: test.exitCode, outputTruncated: test.outputTruncated });
                 if (test.status !== 'exit-zero') break;
@@ -765,6 +785,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
           }
         }
         if (verification) {
+          present({kind:'verification',value:verification});
           observe(observer,{kind:'verification-result',status:verification.status,supported:verification.criteria.filter(c=>c.status==='supported').length,total:plan.acceptanceCriteria.length});
           journal?.record({ kind: 'verification', status: verification.status, supported: verification.criteria.filter(c => c.status === 'supported').length, total: plan.acceptanceCriteria.length });
           await state.memory?.checkpoint('verification','Resultado histórico de revisión: '+verification.status+'; criterios respaldados: '+verification.criteria.filter(c=>c.status==='supported').length+'/'+plan.acceptanceCriteria.length+'. No certifica el estado actual.');
@@ -795,7 +816,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
   state.lifecycle?.enter('executing');
   const result = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model }, {
     interactive: Boolean(ports.inputTTY && ports.outputTTY), signal: controller.signal, budget:state.budget,selectedModel:selectedModelIdentity(model,config.authMode),observeWorkflow:observer,
-    approve: description => approve(description),
+    approve: description => approve(description,binary('tool')),
     output: text => { state.lifecycle?.markResponse(text); ports.output(text); },
     diagnostic: text => { ports.diagnostic(text); },
   });
@@ -808,8 +829,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
  * CLI and TUI use the identical routing, gates, model runtime, journal and cleanup. */
 export async function runApplication(args:readonly string[],host:ApplicationPorts,controller=new AbortController()):Promise<ApplicationResult>{
   const ports:ApplicationPorts={...host,
-    approve:async(description,signal,cancel)=>!!host.inputTTY&&!!host.outputTTY&&!signal.aborted&&await host.approve(description,signal,cancel)&&!signal.aborted,
-    ask:async(description,signal,cancel)=>host.inputTTY&&host.diagnosticTTY&&!signal.aborted?await host.ask(description,signal,cancel):'',
+    approve:async(description,signal,cancel,spec)=>!!host.inputTTY&&!!host.outputTTY&&!signal.aborted&&await host.approve(description,signal,cancel,spec)&&!signal.aborted,
+    ask:async(description,signal,cancel,spec)=>host.inputTTY&&host.diagnosticTTY&&!signal.aborted?await host.ask(description,signal,cancel,spec):'',
     askSetup:async(description,signal,cancel)=>{if(!host.inputTTY||!host.outputTTY||!host.diagnosticTTY||signal.aborted)throw new Error('Setup requiere terminal interactiva.');return host.askSetup(description,signal,cancel);},
     output:text=>{host.output(text);observeApplication(host.observe,{kind:'text',channel:'output',text});},
     diagnostic:text=>{host.diagnostic(text);observeApplication(host.observe,{kind:'text',channel:'diagnostic',text});},
