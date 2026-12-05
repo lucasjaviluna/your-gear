@@ -90,8 +90,12 @@ export class TuiSession{
   private controller?:AbortController;
   private settleGate?: (answer:string)=>void;
   private pending?:Promise<ApplicationResult|undefined>;
-  constructor(readonly launch:Launch,private readonly run:Run,private readonly changed:()=>void=()=>{}){
+  readonly launch:Launch;
+  private readonly run:Run;
+  private readonly changed:()=>void;
+  constructor(launch:Launch,run:Run,changed:()=>void=()=>{}){
     this.launch=Object.freeze({...launch,prefix:Object.freeze([...launch.prefix])});
+    this.run=run;this.changed=changed;
   }
   private notify(){try{this.changed();}catch{/* presentation only */}}
   selectNext(){
