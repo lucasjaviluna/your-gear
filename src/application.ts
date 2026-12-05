@@ -808,6 +808,9 @@ async function main(controller: AbortController, state: CliState, args: readonly
  * CLI and TUI use the identical routing, gates, model runtime, journal and cleanup. */
 export async function runApplication(args:readonly string[],host:ApplicationPorts,controller=new AbortController()):Promise<ApplicationResult>{
   const ports:ApplicationPorts={...host,
+    approve:async(description,signal,cancel)=>!!host.inputTTY&&!!host.outputTTY&&!signal.aborted&&await host.approve(description,signal,cancel)&&!signal.aborted,
+    ask:async(description,signal,cancel)=>host.inputTTY&&host.diagnosticTTY&&!signal.aborted?await host.ask(description,signal,cancel):'',
+    askSetup:async(description,signal,cancel)=>{if(!host.inputTTY||!host.outputTTY||!host.diagnosticTTY||signal.aborted)throw new Error('Setup requiere terminal interactiva.');return host.askSetup(description,signal,cancel);},
     output:text=>{host.output(text);observeApplication(host.observe,{kind:'text',channel:'output',text});},
     diagnostic:text=>{host.diagnostic(text);observeApplication(host.observe,{kind:'text',channel:'diagnostic',text});},
   };
@@ -889,8 +892,8 @@ export async function runApplication(args:readonly string[],host:ApplicationPort
     failureCode:telemetryFailure,cleanupUncertain,cleanupFailed:cleanupFailed||workflowState.lifecycle?.summary(status).cleanupFailed===true,abortedDuringWork});
   workflowState.telemetryStorage?.close();
 
-    result={exitCode:workflowState.exitCode,requestStatus:workflowState.request?status:undefined,cleanupUncertain,
-      cleanupFailed:cleanupFailed||workflowState.lifecycle?.summary(status).cleanupFailed===true};
+    result=Object.freeze({exitCode:workflowState.exitCode,requestStatus:workflowState.request?status:undefined,cleanupUncertain,
+      cleanupFailed:cleanupFailed||workflowState.lifecycle?.summary(status).cleanupFailed===true});
   }
   observeApplication(host.observe,{kind:'settled',result});
   return result;
