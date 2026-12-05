@@ -1,0 +1,74 @@
+import {truncateToWidth,visibleWidth,wrapTextWithAnsi} from '@earendil-works/pi-tui';
+import {safeText,views,type TuiSession} from './session.ts';
+
+export const MIN_COLS=40,MIN_ROWS=12;
+const graphemes=new Intl.Segmenter(undefined,{granularity:'grapheme'});
+export function terminalTitle(value:string|undefined){
+  return value&&value.length<=40&&safeText(value)===value&&!value.includes('\n')?value:'YOUR GEAR';
+}
+export function usableViewport(width:number,height:number){return width>=MIN_COLS&&height>=MIN_ROWS;}
+/** Gate lines never use word wrapping that drops whitespace. Preserve all
+ * characters in escaped form, including line breaks, until explicit scrolling. */
+export function gateLines(text:string,width:number){
+  const lines:string[]=[];
+  for(const line of safeText(text).split('\n')){
+    let row='',used=0;
+    for(const {segment} of graphemes.segment(line)){
+      const n=visibleWidth(segment);
+      if(used+n>width&&row){lines.push(row);row='';used=0;}
+      row+=segment;used+=n;
+    }
+    lines.push(row);
+  }
+  return lines;
+}
+type Options={title:string;workspace:string;inputLine:string;offset?:number;gateOffset?:number;color?:boolean};
+const fit=(text:string,width:number)=>truncateToWidth(text,Math.max(0,width),'');
+const pad=(text:string,width:number)=>{const x=fit(text,width);return x+' '.repeat(Math.max(0,width-visibleWidth(x)));};
+const labels={session:'Sesión',plan:'Plan',history:'Historial',metrics:'Métricas',settings:'Config'};
+export function shellContent(session:TuiSession,width:number){
+  const o=session.observation,wide=width>=100,nav=wide?16:0,inspector=wide?26:0;
+  const center=wide?width-nav-inspector-4:width;
+  const lines:string[]=[];
+  if(session.view==='session'){
+    lines.push('FASE: '+(o.phase??'sin solicitud')+(session.cancelling?' / cancelando':''),'');
+    if(session.lastPrompt)lines.push('TÚ: '+session.lastPrompt,'');
+    lines.push('RESPUESTA',session.output.truncated?'[Inicio omitido por límite local]':'',session.output.text||'(sin respuesta)');
+    if(session.diagnostic.text)lines.push('','DIAGNÓSTICO',session.diagnostic.truncated?'[Inicio omitido por límite local]':'',session.diagnostic.text);
+  }else if(session.view==='plan'){
+    lines.push('PLAN / RESULTADO','Vista base: salida del último run, sin interpretación automática.','',
+      session.output.truncated?'[Inicio omitido por límite local]':'',session.output.text||'Iniciá tui --plan o --run-task para generar un plan.');
+  }else{
+    const q=session.queries[session.view];
+    lines.push(labels[session.view].toUpperCase()+' · consulta local','F5: consultar sin iniciar modelos','',q?.truncated?'[Inicio omitido por límite local]':'',q?.text||'(sin consulta)');
+  }
+  return {wide,nav,inspector,center,lines:wrapTextWithAnsi(lines.join('\n'),Math.max(1,center))};
+}
+export function renderShell(session:TuiSession,columns:number,rows:number,options:Options){
+  const width=Math.max(1,Math.min(240,Math.floor(columns))),height=Math.max(1,Math.min(100,Math.floor(rows)));
+  const paint=(s:string,code:number)=>options.color?'\x1b['+code+'m'+s+'\x1b[0m':s;
+  if(!usableViewport(width,height))return {lines:[fit('Terminal pequeña. Ampliá o Ctrl+C.',width),...(height>1?[fit('No se aceptan decisiones en este tamaño.',width)]:[])],offset:0,maxOffset:0};
+  const header=fit(terminalTitle(options.title)+' | '+safeText(options.workspace)+' | '+session.launch.mode,width);
+  const sep='-'.repeat(width);
+  if(session.gate){
+    const lines=gateLines(session.gate.description,width-4),page=height-7;
+    const maxOffset=Math.max(0,lines.length-page),offset=Math.max(0,Math.min(maxOffset,options.gateOffset??0));
+    const content=Array.from({length:page},(_,i)=>'| '+pad(lines[offset+i]??'',width-4)+' |');
+    return {lines:[paint(header,36),paint(fit('REVISIÓN HUMANA #' + session.gate.id+' · '+session.gate.kind, width),33),
+      sep,...content,sep,fit('Vista '+(offset+1)+'-'+Math.min(lines.length,offset+page)+' / '+lines.length+' · PgUp/PgDn',width),
+      fit(options.inputLine,width),fit('Enter: responder | Esc: rechazar | Ctrl+C: cancelar',width)],offset,maxOffset};
+  }
+  const content=shellContent(session,width),o=session.observation;
+  const page=height-6,maxOffset=Math.max(0,content.lines.length-page),offset=Math.max(0,Math.min(maxOffset,options.offset??maxOffset));
+  const current=Array.from({length:page},(_,i)=>content.lines[offset+i]??'');
+  const nav=views.map(v=>(v===session.view?'> ':'  ')+labels[v]);
+  const metrics=['INSPECTOR','Fase: '+(o.phase??'-'),'Rol: '+(o.role??'-'),'Modelo: '+(o.model??'-'),'Intentos: '+o.attempts,'Retries: '+o.retries,
+    'Tokens reportados: '+(o.reportedTokens??'?'),'Uso desconocido: '+o.unknownUsage,'Sin dato: '+o.missingUsage,'Tools start: '+o.toolsStarted,
+    'Tools blocked: '+o.toolsBlocked,'Gates: '+o.gates,...(o.gap?['Eventos incompletos']:[]),...(session.result?['Exit: '+session.result.exitCode]:[])];
+  const body=content.wide?current.map((line,i)=>pad(nav[i]??'',content.nav)+' | '+pad(line,content.center)+' | '+pad(metrics[i]??'',content.inspector)):current;
+  const navLine=views.map(v=>v===session.view?'['+labels[v]+']':labels[v]).join(' ');
+  const status=(session.active?'ACTIVO':'LISTO')+' · '+session.notice+(o.gap?' · eventos incompletos':'');
+  return {lines:[paint(header,36),fit(navLine,width),sep,...body,fit(status,width),
+    fit(session.active?'Trabajo activo: Ctrl+C solicita cancelación.':session.view==='session'?options.inputLine:'F5: consulta local (Historial/Métricas/Config)',width),
+    fit('Tab: vistas | PgUp/PgDn | F5: consultar | Ctrl+C: cancelar/salir',width)],offset,maxOffset};
+}
