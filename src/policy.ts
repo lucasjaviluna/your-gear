@@ -29,11 +29,14 @@ function workspaceSnapshot(cwd: string, requested: string): { path: string; stam
     if (components.includes('..') || components.some(part => part !== '.' && /[ .]$/.test(part))) return undefined;
     if (process.platform === 'win32' && (
         /^(?:\\\\|\/\/)/.test(requested) || /:/.test(requested.replace(/^[A-Za-z]:[\\/]/, '')) ||
-        components.some(part => /~|[<>|"*?]/.test(part) || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part)))) return undefined;
+        components.some(part => /[<>|"*?]/.test(part) || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part)))) return undefined;
     const root = realpathSync(cwd);
     const rel = relative(resolve(cwd), resolve(cwd, requested));
     if (!rel || isAbsolute(rel) || rel === '..' || rel.startsWith('..' + sep) || isProtected(resolve(root, rel), root)) return undefined;
     const parts = rel.split(sep);
+    // Windows may expose the trusted workspace root via an 8.3 path (e.g.
+    // RUNNER~1). Reject aliases in the untrusted suffix, not the root prefix.
+    if (process.platform === 'win32' && parts.some(part => part.includes('~'))) return undefined;
     const rootStat = lstatSync(root);
     if (!rootStat.isDirectory()) return undefined;
     const stamps: unknown[] = [[rootStat.dev, rootStat.ino]];

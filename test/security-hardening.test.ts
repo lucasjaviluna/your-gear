@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import {mkdtempSync,mkdirSync,linkSync,symlinkSync,writeFileSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {collectContext} from '../src/context-engine.ts';
 import {authorizeTool,decideTool} from '../src/policy.ts';
 import {terminalText} from '../src/terminal-safety.ts';
 import {redactError} from '../src/response-output.ts';
@@ -57,4 +58,25 @@ test('continuar no abre archivos de sesión con hardlink',async t=>{
   session.appendMessage({role:'user',content:'synthetic',timestamp:Date.now()});
   linkSync(session.getSessionFile()!,join(root,'alias.jsonl'));
   await assert.rejects(createSessionManager(cwd,agent,'continue'),/sesión más reciente está dañada/);
+});
+
+test('trusted workspace root with tilde permits relative and absolute file paths, including context',async t=>{
+  const {root}=fixture(t);
+  // Reproduce Windows temp paths even when the runner uses long directory names.
+  const cwd=join(root,'trusted~1');mkdirSync(cwd);
+  mkdirSync(join(cwd,'src'));
+  const absolute=join(cwd,'src','safe.ts');
+  writeFileSync(absolute,'export const safe = true;');
+  for(const path of ['src/safe.ts',absolute]){
+    assert.equal(decideTool({cwd,toolName:'read',input:{path}}).type,'allow',path);
+    assert.equal(await authorizeTool({cwd,toolName:'write',input:{path,content:'updated'}},async()=>true),undefined,path);
+  }
+  assert.equal(collectContext(cwd,['src/safe.ts']).entries[0]?.content,'export const safe = true;');
+  assert.equal(decideTool({cwd,toolName:'read',input:{path:join(root,'outside.ts')}}).type,'deny');
+  if(process.platform==='win32'){
+    const alias=join(cwd,'untrusted~1.txt');writeFileSync(alias,'synthetic');
+    for(const path of ['untrusted~1.txt',alias,'src/safe.ts:stream','src/safe.ts.','src/safe.ts ','C:relative.txt','\\\\?\\'+absolute]){
+      assert.equal(decideTool({cwd,toolName:'read',input:{path}}).type,'deny',path);
+    }
+  }
 });
