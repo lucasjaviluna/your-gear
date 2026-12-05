@@ -1,3 +1,4 @@
+import type {Ask} from './presentation.ts';
 import type { Assessment, TaskRoute } from './assessment.ts';
 
 export type RouteDecision =
@@ -6,7 +7,7 @@ export type RouteDecision =
   | { status: 'cancelled' };
 
 /** Review selects a strategy only. It never grants execution or tool permissions. */
-export async function reviewRoute(assessment: Assessment, ask: (description: string) => Promise<string>, signal?: AbortSignal): Promise<RouteDecision> {
+export async function reviewRoute(assessment: Assessment, ask: Ask, signal?: AbortSignal): Promise<RouteDecision> {
   if (signal?.aborted) throw new Error('La ejecución fue cancelada.');
   const description = [
     'Recomendación: ' + assessment.recommendedRoute,
@@ -19,7 +20,7 @@ export async function reviewRoute(assessment: Assessment, ask: (description: str
       ? 'Falta información. [s] confirmar aclaración; cualquier otra respuesta cancela: '
       : '[s] aceptar; [simple|task|sdd|clarify] elegir otra ruta; [N] cancelar: ',
   ].join('\n');
-  const answer = (await ask(description)).trim().toLowerCase();
+  const answer = (await ask(description,{kind:'route',choices:assessment.recommendedRoute==='clarify'?'clarify':'route'})).trim().toLowerCase();
   if (signal?.aborted) throw new Error('La ejecución fue cancelada.');
   if (assessment.recommendedRoute === 'clarify') {
     return answer === 's' || answer === 'clarify' ? { status: 'needs-clarification' } : { status: 'cancelled' };
