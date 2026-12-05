@@ -6,6 +6,7 @@ export type ApplicationResult=Readonly<{exitCode:number;requestStatus?:RequestSt
 export type ApplicationEvent=
   | Readonly<{kind:'text';channel:'output'|'diagnostic';text:string}>
   | Readonly<{kind:'observation';event:TelemetryEvent}>
+  | Readonly<{kind:'agent-text';role:'executor';text:string}>
   | Readonly<{kind:'presentation';data:Presentation}>
   | Readonly<{kind:'settled';result:ApplicationResult}>;
 export type ApplicationPorts={
