@@ -30,7 +30,8 @@
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.6.0",
-    "@earendil-works/pi-mcp": "1.6.0"
+    "@earendil-works/pi-mcp": "1.6.0",
+    "@earendil-works/pi-tui": "1.6.0"
   },
   "devDependencies": {
     "typescript": "^5.8.3",
