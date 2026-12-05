@@ -132,7 +132,7 @@ export class TuiSession{
   assessment?:Payload<'assessment'>;route?:Payload<'route'>;plan?:Payload<'plan'>;planDecision?:Payload<'plan-decision'>;
   execution?:Payload<'execution'>;tests:Payload<'test'>[]=[];verification?:Payload<'verification'>;
   history:Payload<'history'>=[];historyIndex=0;workflow?:Payload<'workflow'>;reconciliation?:Payload<'reconciliation'>;
-  metrics?:Payload<'metrics'>;windowIndex=0;doctor?:Payload<'doctor'>;draft?:RecoveryDraft;preferencesEditing=false;
+  metrics?:Payload<'metrics'>;windowIndex=0;doctor?:Payload<'doctor'>;draft?:RecoveryDraft;preferencesEditing=false;exportEditing=false;showDiagnostics=false;
   gateChoice=0;gateArmed=false;
   gate?:Gate;
   active=false;cancelling=false;closed=false;
@@ -149,7 +149,7 @@ export class TuiSession{
   }
   private notify(){try{this.changed();}catch{/* presentation only */}}
   selectNext(){
-    if(this.gate||this.closed||this.draft||this.preferencesEditing)return;
+    if(this.gate||this.closed||this.draft||this.preferencesEditing||this.exportEditing)return;
     this.view=views[(views.indexOf(this.view)+1)%views.length];this.notify();
   }
   setNotice(message:string){this.notice=message;this.notify();}
@@ -206,7 +206,7 @@ export class TuiSession{
   }
   private resetRun(prompt:string){
     this.view='session';this.lastPrompt=safeText(prompt);this.output=empty();this.diagnostic=empty();this.observation=blankObservation();this.result=undefined;
-    this.assessment=undefined;this.route=undefined;this.plan=undefined;this.planDecision=undefined;this.execution=undefined;this.tests=[];this.verification=undefined;
+    this.showDiagnostics=false;this.assessment=undefined;this.route=undefined;this.plan=undefined;this.planDecision=undefined;this.execution=undefined;this.tests=[];this.verification=undefined;
   }
   submit(prompt:string){
     if(this.active||this.gate||this.closed||this.view!=='session')return;
@@ -230,6 +230,13 @@ export class TuiSession{
     if(this.active||this.gate||this.view!=='metrics')return;
     this.metrics=undefined;return this.query(['telemetry','export',format,...this.windowArgs()],'metrics');
   }
+  editEndpoint(){if(!this.active&&!this.gate&&this.view==='metrics'){this.exportEditing=true;this.notify();}}
+  sendMetrics(endpoint:string){
+    if(this.active||!this.exportEditing)return;
+    if(!endpoint.trim()||endpoint.length>512||safeText(endpoint)!==endpoint){this.setNotice('Destino OTLP inválido.');return;}
+    this.exportEditing=false;this.metrics=undefined;return this.query(['telemetry','export','otlp',...this.windowArgs(),'--endpoint',endpoint],'metrics');
+  }
+  toggleDiagnostics(){if(this.view==='session'&&!this.gate){this.showDiagnostics=!this.showDiagnostics;this.notify();}}
   catalog(){if(this.active||this.gate||this.view!=='settings'||this.preferencesEditing)return;this.doctor=undefined;return this.query(['doctor','--json','--models'],'settings');}
   editPreferences(){if(!this.active&&!this.gate&&this.view==='settings'){this.preferencesEditing=true;this.notify();}}
   savePreferences(text:string){
@@ -247,12 +254,12 @@ export class TuiSession{
   startRecovery(){
     if(this.active||this.gate||this.draft||this.view!=='history')return;
     const row=this.history[this.historyIndex];
-    if(!row||!uuid(row.id)||row.stage==='unreadable'||row.stage==='accepted'||row.requestRoute==='sdd'||row.complete&&!row.effectsMayHaveOccurred){
+    if(!row||!uuid(row.id)||row.stage==='unreadable'||row.stage==='accepted'||('requestRoute' in row&&row.requestRoute==='sdd')||row.complete&&(!('effectsMayHaveOccurred' in row)||!row.effectsMayHaveOccurred)){
       this.setNotice('Workflow no elegible para recuperación guiada; revisá su estado.');return;
     }
     this.reconciliation=undefined;this.draft={id:row.id,step:'context',context:[],tests:[],remaining:''};this.notify();
   }
-  cancelDraft(){if(this.active||this.gate)return;this.draft=undefined;this.preferencesEditing=false;this.notify();}
+  cancelDraft(){if(this.active||this.gate)return;this.draft=undefined;this.preferencesEditing=false;this.exportEditing=false;this.notify();}
   advanceRecovery(value:string){
     const d=this.draft;if(!d||this.active||this.gate||d.step==='ready')return;
     if(d.step==='context'||d.step==='tests'){
@@ -266,7 +273,8 @@ export class TuiSession{
     }
     d.remaining=value;
     try{recoveryArgs(d);}catch{this.setNotice('Trabajo pendiente o selección inválida.');return;}
-    if(this.history[this.historyIndex]?.effectsMayHaveOccurred&&!d.context.length){d.step='context';this.setNotice('Posibles efectos: seleccioná contexto actual.');return;}
+    const row=this.history[this.historyIndex];
+    if(row&&'effectsMayHaveOccurred' in row&&row.effectsMayHaveOccurred&&!d.context.length){d.step='context';this.setNotice('Posibles efectos: seleccioná contexto actual.');return;}
     d.step='ready';
     return this.query(['workflow','reconcile',d.id,...d.context.flatMap(p=>['--context',p])],'history');
   }
@@ -317,6 +325,7 @@ export class TuiSession{
     }).catch(()=>{
       this.notice='Falló la invocación o su cierre. Revisá workspace status antes de reintentar.';
       if(view==='session')this.result={exitCode:1,cleanupFailed:true,cleanupUncertain:true};
+      if(view==='history'&&this.draft?.step==='ready')this.reconciliation=undefined;
       return undefined;
     }).finally(()=>{
       if(this.controller===controller){
