@@ -55,6 +55,7 @@ function reason<T>(state:CliState,operation:ReasoningOperation,action:()=>Promis
 
 async function main(controller: AbortController, state: CliState, args: readonly string[], handoff?: AutoHandoff): Promise<void> {
   const ports=state.ports;
+  const executorText=(text:string)=>observeApplication(ports.observe,{kind:'agent-text',role:'executor',text});
   const present=(data:Presentation)=>{if(ports.observe)try{observeApplication(ports.observe,{kind:'presentation',data:structuredClone(data)});}catch{/* presentation only */}};
   const observer:WorkflowObserver|undefined=state.telemetry?event=>state.telemetry?.workflow(event):undefined;
   const approve=(description:string,spec:GateSpec=binary('generic'))=>measureGate('approval',()=>ports.approve(description,controller.signal,()=>controller.abort(),spec),controller.signal,observer);
@@ -236,7 +237,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
             if(refreshSddContext(cwd,result.source,controller.signal).digest!==context.digest)
               throw new Error('El contexto cambió antes de iniciar el ejecutor SDD.');
           } catch(error) { session.session.dispose(); throw error; }
-          return executeWithSession(session,message,controller.signal,state.budget,selectedModelIdentity(model,executorConfig.authMode),observer);
+          return executeWithSession(session,message,controller.signal,state.budget,selectedModelIdentity(model,executorConfig.authMode),observer,executorText);
         }});
       present({kind:'execution',value:execution});
       if(execution.status!=='awaiting-verification'){
@@ -303,6 +304,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
           });
         }});
       ports.output(safePreview(result) + '\n');
+      if('planDecision' in result&&result.planDecision)present({kind:'plan-decision',value:result.planDecision});
       if (result.status !== 'planned') state.exitCode = 1;
       return;
     }
@@ -566,8 +568,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
         if (directResult.status !== 'completed') throw directResult.error;
       },
       executeWorkflow: next => main(controller, state, next.args, next),
+      onDecision:decision=>present({kind:'route',value:decision}),
     });
-    present({kind:'route',value:result.decision});
     if (result.status === 'dispatched') return;
     state.status = result.status;
     if (result.status !== 'completed') {
@@ -741,7 +743,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
               executor.session.dispose();
               throw error;
             }
-            return executeWithSession(executor, message, controller.signal,state.budget,selectedModelIdentity(executorModel,executorConfig.authMode),observer);
+            return executeWithSession(executor, message, controller.signal,state.budget,selectedModelIdentity(executorModel,executorConfig.authMode),observer,executorText);
           },
         });
         present({kind:'execution',value:execution});
