@@ -71,17 +71,26 @@ try{
   });
   assert.equal(record(),1,'quota must preserve pending runs');
   await measure('tui-long-stream-cancel',5,async()=>{
-    let finish;const hold=new Promise(resolve=>{finish=resolve;});
+    let finish,streamed;
+    const hold=new Promise(resolve=>{finish=resolve;});
+    const ready=new Promise(resolve=>{streamed=resolve;});
     const session=new TuiSession(parseLaunch([]),async(_args,p,c)=>{
       for(let i=0;i<1024;i++)p.observe?.({kind:'text',channel:'output',text:'x'.repeat(1024)});
+      streamed(true);
       await hold;assert.equal(c.signal.aborted,true);return {...done,exitCode:130};
     });
     const run=session.submit('synthetic');assert.ok(run);
     try{
-      assert.equal(session.output.truncated,true);assert.equal(session.output.text.length,MAX_TEXT);
+      // submit schedules the runner asynchronously. Wait for the producer,
+      // not a timer or a guess about scheduling; fail if it settles early.
+      assert.equal(await Promise.race([ready,run.then(()=>false)]),true,'stream producer must reach its cleanup barrier');
+      assert.equal(session.output.truncated,true,'stream must exceed the output cap');
+      assert.equal(session.output.text.length,MAX_TEXT);
       session.cancel();assert.equal(session.active,true);assert.equal(session.submit('blocked'),undefined);
-    }finally{finish();}
-    await run;assert.equal(session.active,false);assert.equal(session.result?.exitCode,130);
+    }finally{
+      session.cancel();finish();await run;
+    }
+    assert.equal(session.active,false);assert.equal(session.result?.exitCode,130);
   });
   console.log(JSON.stringify({schema:1,kind:'synthetic-local-baseline',date:new Date().toISOString(),platform:process.platform,arch:process.arch,node:process.versions.node,
     cases,limits:{telemetryRuns:MAX_STORED_RUNS,telemetryEvents:MAX_RUN_EVENTS,telemetryBytes:MAX_RUN_BYTES,tuiTextChars:MAX_TEXT},
