@@ -34,7 +34,8 @@
     "release:pack": "node scripts/release-pack.mjs",
     "release:check": "node scripts/release-verify.mjs",
     "release:upgrade-check": "node scripts/release-upgrade.mjs",
-    "test:release": "node --test test/release.test.mjs"
+    "test:release": "node --test test/release.test.mjs",
+    "security:inventory": "node scripts/security-inventory.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.6.0",

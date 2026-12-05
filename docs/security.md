@@ -1,6 +1,6 @@
 # Seguridad y ejecución — política vigente y límites
 
-**Corte:** implementación hasta PR #22. El prototipo NO es un sandbox ni un sistema DLP. Usar workspaces descartables y código confiable mientras estén pendientes las pruebas reales del Hito 3. CI multiplataforma verifica contratos, fixtures y paquete, no aislamiento de OS ni inferencia real.
+**Corte:** Hito 10.B en revisión; ver [auditoría de hardening](operations/security-review.md). Las evidencias históricas se conservan. El prototipo NO es un sandbox ni un sistema DLP. Usar workspaces descartables y código confiable mientras estén pendientes las pruebas reales del Hito 3. CI multiplataforma verifica contratos, fixtures y paquete, no aislamiento de OS ni inferencia real.
 
 ## Fronteras de autorización
 
@@ -32,7 +32,7 @@ El gate debe ocurrir antes de efectos. Una recomendación, un hash, una memoria 
 
 ## Fallos y cancelación
 
-Se usan señales de cancelación, aprobaciones serializadas y bloqueos después de rechazo/cancelación. Código 130 cuando se procesa cancelación, no se garantiza detener todos los descendientes o revertir efectos. Sin rollback. No se acepta una tarea sin evidencia respaldada y revisión humana. Un workflow sin cierre puede estar activo o haber fallado su registro: comprobar procesos antes de recuperar. Los archivos dañados no se reparan automáticamente. Sin lock del workspace, otras ejecuciones podrían intervenir.
+Se usan señales de cancelación, aprobaciones serializadas y bloqueos después de rechazo/cancelación. Código 130 cuando se procesa cancelación, no se garantiza detener todos los descendientes o revertir efectos. Sin rollback. No se acepta una tarea sin evidencia respaldada y revisión humana. Un workflow sin cierre puede estar activo o haber fallado su registro: comprobar procesos antes de recuperar. Los archivos dañados no se reparan automáticamente. El lock cooperativo del workspace protege invocaciones participantes con el mismo directorio de usuario; no protege procesos externos ni es un lock global.
 
 ## Evidencia y deuda de validación
 

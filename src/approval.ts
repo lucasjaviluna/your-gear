@@ -1,3 +1,4 @@
+import { terminalText } from './terminal-safety.ts';
 import { stdin, stdout } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 
@@ -7,7 +8,7 @@ export async function requestApproval(operation: string, signal?: AbortSignal, c
   const onInterrupt = () => { cancel?.(); rl.close(); };
   rl.on('SIGINT', onInterrupt);
   try {
-    const answer = await rl.question(`\n¿Autorizar ${operation}? [s/N] `, { signal });
+    const answer = await rl.question(`\n¿Autorizar ${terminalText(operation)}? [s/N] `, { signal });
     return !signal?.aborted && answer.trim().toLowerCase() === 's';
   } catch {
     return false;
