@@ -58,7 +58,7 @@ export function renderShell(session:TuiSession,columns:number,rows:number,option
     const content=Array.from({length:page},(_,i)=>'| '+pad(lines[offset+i]??'',width-4)+' |');
     return {lines:[paint(header,36),paint(fit('REVISIÓN HUMANA #' + session.gate.id+' · '+session.gate.kind, width),33),
       sep,...content,sep,fit('Vista '+(offset+1)+'-'+Math.min(lines.length,offset+page)+' / '+lines.length+' · PgUp/PgDn',width),
-      fit(options.inputLine,width),fit('Enter: responder | Esc: rechazar | Ctrl+C: cancelar',width)],offset,maxOffset};
+      fit(options.inputLine,width),fit(width<65?'Ctrl+C: cancelar | Esc: no | Enter: resp.':'Enter: responder | Esc: rechazar | Ctrl+C: cancelar',width)],offset,maxOffset};
   }
   const content=shellContent(session,width),o=session.observation;
   const page=height-6,maxOffset=Math.max(0,content.lines.length-page),offset=Math.max(0,Math.min(maxOffset,options.offset??maxOffset));
@@ -72,5 +72,5 @@ export function renderShell(session:TuiSession,columns:number,rows:number,option
   const status=(session.active?'ACTIVO':'LISTO')+' · '+session.notice+(o.gap?' · eventos incompletos':'');
   return {lines:[paint(header,36),fit(navLine,width),sep,...body,fit(status,width),
     fit(session.active?'Trabajo activo: Ctrl+C solicita cancelación.':session.view==='session'?options.inputLine:'F5: consulta local (Historial/Métricas/Config)',width),
-    fit('Tab: vistas | PgUp/PgDn | F5: consulta | F10: salir | Ctrl+C: cancelar',width)],offset,maxOffset};
+    fit(width<70?'Ctrl+C: cancelar/salir | Tab | PgUp/PgDn':'Tab: vistas | PgUp/PgDn | F5: consulta | F10: salir | Ctrl+C: cancelar',width)],offset,maxOffset};
 }
