@@ -1,3 +1,4 @@
+import {binary,type Ask} from './presentation.ts';
 import { collectContext, type ContextSnapshot } from './context-engine.ts';
 import { snapshotOpenSpec } from './openspec-inspect.ts';
 import { hasVerificationContract, isPlanApproved, type Plan, type PlanDecision } from './plan.ts';
@@ -55,7 +56,7 @@ function valid(input:SddExecutionInput):boolean {
 
 /** SDD has its own fresh-source check and explicit start gate; the approved plan is not execution authority. */
 export async function executeApprovedOpenSpec(input:SddExecutionInput, options:{
-  ask:(description:string)=>Promise<string>;
+  ask:Ask;
   refreshContext:()=>ContextSnapshot;
   execute:(message:string,writePaths:readonly string[])=>Promise<{summary:string;blockedCalls:number;toolErrors:number}>;
   signal?:AbortSignal;
@@ -67,7 +68,7 @@ export async function executeApprovedOpenSpec(input:SddExecutionInput, options:{
   if(!valid(input) || !fresh())return {status:'blocked',reason:'El plan, el change, el contexto, las pruebas o el scope SDD no están vigentes y aprobados.'};
   const answer=await options.ask('Iniciar ejecución SDD? El plan revisado no concede permiso por sí solo. Alcance de escritura y pruebas:\n'+
     safePreview({change:input.source.change,planDigest:input.plan.digest,writePaths:input.source.writePaths,verificationTests:input.verificationTests})+
-    '\nCada operación requiere aprobación independiente. No hay rollback. [s/N] ');
+    '\nCada operación requiere aprobación independiente. No hay rollback. [s/N] ',binary('execution'));
   check();
   if(answer.trim().toLowerCase()!=='s')return {status:'cancelled',reason:'Ejecución SDD no autorizada.'};
   if(!valid(input) || !fresh())return {status:'blocked',reason:'El plan, el change o el contexto cambió durante la aprobación; revisá todo de nuevo.'};
