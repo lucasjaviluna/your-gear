@@ -1,4 +1,5 @@
 import {truncateToWidth,visibleWidth,wrapTextWithAnsi} from '@earendil-works/pi-tui';
+import {planLines,historyLines,metricLines,settingsLines,gateTitle,gateChoiceLine} from './views.ts';
 import {safeText,views,type TuiSession} from './session.ts';
 
 export const MIN_COLS=40,MIN_ROWS=12;
@@ -31,19 +32,26 @@ export function shellContent(session:TuiSession,width:number){
   const center=wide?width-nav-inspector-6:width;
   const lines:string[]=[];
   if(session.view==='session'){
-    lines.push('FASE: '+(o.phase??'sin solicitud')+(session.cancelling?' / cancelando':''),'');
+    lines.push('FASE: '+(o.phase??'sin solicitud')+(session.cancelling?' / cancelando':''),
+      'Fases observadas: '+(o.phases.join(' > ')||'ninguna'),
+      'F6 alterna diagnóstico / timeline','');
     if(!wide)lines.push('Rol: '+(o.role??'-')+' | intentos: '+o.attempts,'Tokens reportados: '+(o.reportedTokens??'?')+' | uso desconocido: '+o.unknownUsage,'');
     if(session.launch.prefix.length)lines.push('Opciones de inicio: '+safeText(session.launch.prefix.join(' ')),'');
+    if(o.workflowId)lines.push('Workflow: '+o.workflowId);
+    if(o.parentWorkflowId)lines.push('Recupera: '+o.parentWorkflowId);
     if(session.lastPrompt)lines.push('TÚ: '+session.lastPrompt,'');
-    lines.push('RESPUESTA',session.output.truncated?'[Inicio omitido por límite local]':'',session.output.text||'(sin respuesta)');
-    if(session.diagnostic.text)lines.push('','DIAGNÓSTICO',session.diagnostic.truncated?'[Inicio omitido por límite local]':'',session.diagnostic.text);
-  }else if(session.view==='plan'){
-    lines.push('PLAN / RESULTADO','Vista base: salida del último run, sin interpretación automática.','',
-      session.output.truncated?'[Inicio omitido por límite local]':'',session.output.text||'Iniciá tui --plan o --run-task para generar un plan.');
-  }else{
-    const q=session.queries[session.view];
-    lines.push(labels[session.view].toUpperCase()+' · consulta local','F5: consultar sin iniciar modelos','',q?.truncated?'[Inicio omitido por límite local]':'',q?.text||'(sin consulta)');
-  }
+    if(session.showDiagnostics){
+      lines.push('DIAGNÓSTICO',session.diagnostic.truncated?'[Inicio omitido por límite local]':'',session.diagnostic.text||'(sin diagnóstico)');
+    }else{
+      lines.push('TIMELINE · últimas 120 observaciones',...o.timeline,'','RESPUESTA',
+        session.output.truncated?'[Inicio omitido por límite local]':'',session.output.text||'(sin respuesta)');
+    }
+    if(session.result)lines.push('', 'RESULTADO: '+(session.result.requestStatus??'sin estado de solicitud')+' · exit '+session.result.exitCode,
+      ...(o.failureCode?['Fallo: '+o.failureCode]:[]),...(session.result.cleanupFailed||session.result.cleanupUncertain?['Revisar cleanup y workspace status antes de retomar.']:[]));
+  }else if(session.view==='plan')lines.push(...planLines(session));
+  else if(session.view==='history')lines.push(...historyLines(session));
+  else if(session.view==='metrics')lines.push(...metricLines(session));
+  else lines.push(...settingsLines(session));
   return {wide,nav,inspector,center,lines:wrapTextWithAnsi(lines.join('\n'),Math.max(1,center))};
 }
 export function renderShell(session:TuiSession,columns:number,rows:number,options:Options){
@@ -56,9 +64,9 @@ export function renderShell(session:TuiSession,columns:number,rows:number,option
     const lines=gateLines(session.gate.description,width-4),page=height-7;
     const maxOffset=Math.max(0,lines.length-page),offset=Math.max(0,Math.min(maxOffset,options.gateOffset??0));
     const content=Array.from({length:page},(_,i)=>'| '+pad(lines[offset+i]??'',width-4)+' |');
-    return {lines:[paint(header,36),paint(fit('REVISIÓN HUMANA #' + session.gate.id+' · '+session.gate.kind, width),33),
+    return {lines:[paint(header,36),paint(fit(gateTitle(session),width),33),
       sep,...content,sep,fit('Vista '+(offset+1)+'-'+Math.min(lines.length,offset+page)+' / '+lines.length+' · PgUp/PgDn',width),
-      fit(options.inputLine,width),fit(width<65?'Ctrl+C: cancelar | Esc: no | Enter: resp.':'Enter: responder | Esc: rechazar | Ctrl+C: cancelar',width)],offset,maxOffset};
+      fit(gateChoiceLine(session)??options.inputLine,width),fit(width<65?'PgUp/Dn | ←→ | Enter | Esc: no | Ctrl+C':'PgUp/PgDn: revisar | ←/→: elegir | Enter: confirmar | Esc: no | Ctrl+C',width)],offset,maxOffset};
   }
   const content=shellContent(session,width),o=session.observation;
   const page=height-6,maxOffset=Math.max(0,content.lines.length-page),offset=Math.max(0,Math.min(maxOffset,options.offset??maxOffset));
@@ -71,6 +79,6 @@ export function renderShell(session:TuiSession,columns:number,rows:number,option
   const navLine=views.map(v=>v===session.view?'['+labels[v]+']':labels[v]).join(' ');
   const status=(session.active?'ACTIVO':'LISTO')+' · '+session.notice+(o.gap?' · eventos incompletos':'');
   return {lines:[paint(header,36),fit(navLine,width),sep,...body,fit(status,width),
-    fit(session.active?'Trabajo activo: Ctrl+C solicita cancelación.':session.view==='session'?options.inputLine:'F5: consulta local (Historial/Métricas/Config)',width),
+    fit(session.active?'Trabajo activo: Ctrl+C solicita cancelación.':session.view==='session'||session.preferencesEditing||session.exportEditing||session.draft&&session.draft.step!=='ready'?options.inputLine:session.view==='history'?'↑↓ selección | F6 detalle | F7 recuperar | F8 iniciar':session.view==='metrics'?'F6 ventana | F7 JSON | F8 OTLP | F9 enviar':session.view==='settings'?'F6 catálogo | F7 editar preferencias':'PgUp/PgDn: revisar plan y evidencia',width),
     fit(width<70?'Ctrl+C: cancelar/salir | Tab | PgUp/PgDn':'Tab: vistas | PgUp/PgDn | F5: consulta | F10: salir | Ctrl+C: cancelar',width)],offset,maxOffset};
 }
