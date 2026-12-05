@@ -27,7 +27,7 @@ export function parseLaunch(args:readonly string[]):Launch{
       seen.add(flag);
     }else{
       if(flag==='--context'){if(++files>8)throw usage();}
-      else if(flag==='--verify-test'&&mode!=='plan'){if(++tests>3)throw usage();}
+      else if(flag==='--verify-test'&&mode!=='plan'){if(++tests>3||!/\.(?:test|spec)\.(?:js|mjs|cjs)$/i.test(value)||/[*?[\]{}]/.test(value))throw usage();}
       else throw usage();
     }
     prefix.push(flag,value);
