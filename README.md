@@ -577,4 +577,6 @@ Dos builds independientes, comparación SHA-256 y manifest local. No constituye 
 
 ## Production readiness
 
+**Piloto integral desde el ejecutable instalado:** [pre-production.md](docs/pre-production.md). Preparación del candidato, tareas reales en TUI/CLI, comparación con y sin SDD, métricas por run, evidencias y criterios de cierre.
+
 Ver [validación, piloto y criterios de release](docs/operations/readiness.md) y [soporte y recuperación](docs/operations/support.md). `npm run test:readiness`, `npm run eval:readiness` y `npm run security:inventory` son locales y sintéticos, sin credenciales. `npm run release:readiness -- --template` produce un checklist vacío asociado al commit actual; guardarlo fuera del repo. `npm run release:readiness -- --check EVIDENCIA.json` devuelve hold (2) si falta una prueba o decisión, inválido (1) para datos incorrectos/checkout sucio, o elegible para revisión autorizada (0). No publica, firma ni verifica de manera independiente las referencias declaradas. No declarar producción por CI verde.

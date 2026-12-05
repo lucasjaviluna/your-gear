@@ -14,10 +14,10 @@ Consolidar Your Gear como herramienta instalable y mantenible por cada desarroll
 | 10.B.2 | Aislamiento, permisos y concurrencia | Integrado; aceptación pendiente |
 | 10.B.3 | Protección de datos, credenciales y retención | Integrado; aceptación pendiente |
 | 10.B.4 | Compatibilidad, dependencias y vulnerabilidades | Integrado; aceptación pendiente |
-| 10.C.1 | E2E y aceptación de funcionalidades de hitos previos | Entrega en revisión; evidencia real pendiente |
-| 10.C.2 | Rendimiento, recursos y estrés | Entrega en revisión; evidencia real pendiente |
-| 10.C.3 | Piloto con desarrolladores, plataformas, modelos y conectores reales | Entrega en revisión; evidencia real pendiente |
-| 10.C.4 | Soporte, mantenimiento y decisión de release | Entrega en revisión; evidencia real pendiente |
+| 10.C.1 | E2E y aceptación de funcionalidades de hitos previos | Integrado; evidencia real pendiente |
+| 10.C.2 | Rendimiento, recursos y estrés | Integrado; evidencia real pendiente |
+| 10.C.3 | Piloto con desarrolladores, plataformas, modelos y conectores reales | Integrado; evidencia real pendiente |
+| 10.C.4 | Soporte, mantenimiento y decisión de release | Integrado; evidencia real pendiente |
 
 ## 10.A — Distribution & Release Management
 
@@ -75,4 +75,4 @@ Entrega B: [modelo de amenazas, evidencia, matriz de datos, dependencias y contr
 
 ### Entrega 10.C
 
-[Validación y piloto](../operations/readiness.md) reúne la matriz de hitos, comandos, criterios, evidencia mínima y bloqueos. `npm run eval:readiness` mide y comprueba límites funcionales de contexto, gates, exclusión entre procesos, almacenamiento y sesión TUI sintética. `npm run test:readiness` verifica el checklist cerrado por defecto, y `npm run release:readiness -- --template` genera un registro vinculado al commit y versión. [Runbook de soporte](../operations/support.md) establece triage, recuperación y decisión de release. No ejecutar modelos, instalar conectores reales, elegir responsables/licencia ni distribuir automáticamente. Aceptación de 10.C y producción siguen pendientes hasta evidencia real.
+[Validación y piloto](../operations/readiness.md) reúne la matriz de hitos, comandos, criterios, evidencia mínima y bloqueos. `npm run eval:readiness` mide y comprueba límites funcionales de contexto, gates, exclusión entre procesos, almacenamiento y sesión TUI sintética. `npm run test:readiness` verifica el checklist cerrado por defecto, y `npm run release:readiness -- --template` genera un registro vinculado al commit y versión. [Runbook de soporte](../operations/support.md) establece triage, recuperación y decisión de release. No ejecutar modelos, instalar conectores reales, elegir responsables/licencia ni distribuir automáticamente. PR #62 integrado, CI 47569792910 verde. Aceptación de 10.C y producción siguen pendientes hasta evidencia real. El protocolo de piloto desde el ejecutable instalado está en [pre-production.md](../pre-production.md).
