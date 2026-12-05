@@ -1,6 +1,6 @@
 {
   "name": "your-gear",
-  "version": "0.0.0",
+  "version": "0.1.0-rc.1",
   "private": true,
   "type": "module",
   "bin": {
@@ -9,7 +9,9 @@
   "files": [
     "dist",
     "docs",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md",
+    "NOTICE.md"
   ],
   "engines": {
     "node": ">=22.19.0"
@@ -27,7 +29,10 @@
     "eval:classifier": "npm run build && node scripts/eval-classifier.mjs",
     "test:resilience": "node --experimental-strip-types --test test/reliability.test.ts test/operation-budget.test.ts test/retry-consumption.test.ts test/resilience.test.ts test/workflow-recovery.test.ts",
     "eval:context": "node --experimental-strip-types scripts/eval-context.mjs",
-    "eval:tui": "npm run build && node scripts/eval-tui.mjs"
+    "eval:tui": "npm run build && node scripts/eval-tui.mjs",
+    "release:pack": "node scripts/release-pack.mjs",
+    "release:check": "node scripts/release-verify.mjs",
+    "release:upgrade-check": "node scripts/release-upgrade.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.6.0",
@@ -37,5 +42,11 @@
   "devDependencies": {
     "typescript": "^5.8.3",
     "@types/node": "^22.19.19"
+  },
+  "license": "UNLICENSED",
+  "description": "Harness local de ejecución y orquestación agéntica, terminal-first.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lucasjaviluna/your-gear.git"
   }
 }
