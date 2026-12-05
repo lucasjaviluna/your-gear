@@ -8,3 +8,5 @@ coverage/
 .your-gear/
 *.log
 .ytk-memory
+release-artifacts/
+*.tgz
