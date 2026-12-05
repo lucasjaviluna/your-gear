@@ -1,3 +1,4 @@
+import { terminalText } from './terminal-safety.ts';
 import { isTransientAssistantFailure } from './reliability/retry.ts';
 import { GearFailure } from './reliability/failure.ts';
 /** Report Pi's streamed text and final provider status without duplicating output.
@@ -18,11 +19,11 @@ function record(value: unknown): value is Record<string, unknown> {
 
 /** Redact likely credentials and URLs from external error messages. Not a DLP guarantee. */
 export function redactError(value: string): string {
-  return value
+  return terminalText(value)
     .replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED]')
     .replace(/\bsk-[A-Za-z0-9_-]+/g, '[REDACTED]')
     .replace(/\b[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b/g, '[REDACTED]')
-    .replace(/\b(access_token|refresh_token|id_token|token|api[_-]?key|authorization|password|secret)\s*[:=]\s*["']?[^"',\s}]+/gi, '$1=[REDACTED]')
+    .replace(/["']?\b(access_token|refresh_token|id_token|token|api[_-]?key|authorization|password|secret)\b["']?\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^"',;\s}]+)/gi, '$1=[REDACTED]')
     .replace(/https?:\/\/[^\s)]+/gi, '[URL REDACTED]')
     .slice(0, 700);
 }

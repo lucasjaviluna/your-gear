@@ -1,5 +1,5 @@
 import { lstatSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 export type Decision = { type: 'allow' | 'ask' | 'deny'; reason: string };
 export type ToolCall = { toolName: string; input: unknown; cwd: string };
@@ -17,30 +17,52 @@ function isProtected(path: string, cwd: string): boolean {
   );
 }
 
-function safeWorkspacePath(cwd: string, requested: string): string | undefined {
+/** Reject ambiguous SDK/OS aliases, every symlink/junction, special file and
+ * hardlink. Resolve only within the lexical workspace, then check canonical
+ * names as well. This is a best-effort check, not an OS confinement boundary. */
+function workspaceSnapshot(cwd: string, requested: string): { path: string; stamp: string } | undefined {
   try {
+    if (!requested || requested !== requested.trim() || /^[@~]/.test(requested) ||
+        /[\u0000-\u001f\u007f-\u009f\u00a0\u2000-\u200f\u2028-\u202f\u2060-\u206f\u3000\ufeff]/u.test(requested)) return undefined;
+    if (process.platform !== 'win32' && requested.includes('\\')) return undefined;
+    const components = requested.split(/[\\/]/);
+    if (components.includes('..') || components.some(part => part !== '.' && /[ .]$/.test(part))) return undefined;
+    if (process.platform === 'win32' && (
+        /^(?:\\\\|\/\/)/.test(requested) || /:/.test(requested.replace(/^[A-Za-z]:[\\/]/, '')) ||
+        components.some(part => /~|[<>|"*?]/.test(part) || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part)))) return undefined;
     const root = realpathSync(cwd);
-    const absolute = resolve(cwd, requested);
-    let existing = absolute;
-    while (true) {
-      try {
-        lstatSync(existing);
-        break;
-      } catch (error) {
+    const rel = relative(resolve(cwd), resolve(cwd, requested));
+    if (!rel || isAbsolute(rel) || rel === '..' || rel.startsWith('..' + sep) || isProtected(resolve(root, rel), root)) return undefined;
+    const parts = rel.split(sep);
+    const rootStat = lstatSync(root);
+    if (!rootStat.isDirectory()) return undefined;
+    const stamps: unknown[] = [[rootStat.dev, rootStat.ino]];
+    let current = root;
+    let missing = false;
+    for (const [i, part] of parts.entries()) {
+      current = resolve(current, part);
+      if (missing) continue;
+      let s;
+      try { s = lstatSync(current); }
+      catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return undefined;
-        const parent = dirname(existing);
-        if (parent === existing) return undefined;
-        existing = parent;
+        missing = true;
+        stamps.push(['missing', i]);
+        continue;
       }
+      const leaf = i === parts.length - 1;
+      if (s.isSymbolicLink() || (leaf ? !s.isFile() || s.nlink !== 1 : !s.isDirectory())) return undefined;
+      const canonical = realpathSync(current);
+      const canonicalRel = relative(root, canonical);
+      if (isAbsolute(canonicalRel) || canonicalRel === '..' || canonicalRel.startsWith('..' + sep) || isProtected(canonical, root)) return undefined;
+      stamps.push(leaf ? [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, s.mode, s.nlink] : [s.dev, s.ino, s.mode]);
     }
-    const candidate = resolve(realpathSync(existing), relative(existing, absolute));
-    const rel = relative(root, candidate);
-    if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) return undefined;
-    if (isProtected(candidate, root)) return undefined;
-    return candidate;
-  } catch {
-    return undefined;
-  }
+    return { path: current, stamp: JSON.stringify(stamps) };
+  } catch { return undefined; }
+}
+
+function safeWorkspacePath(cwd: string, requested: string): string | undefined {
+  return workspaceSnapshot(cwd, requested)?.path;
 }
 
 export function decideTool({ toolName, input, cwd }: ToolCall, allowedMcp: readonly string[] = []): Decision {
@@ -83,18 +105,28 @@ export function decideTool({ toolName, input, cwd }: ToolCall, allowedMcp: reado
   if (toolName.startsWith('mcp__') && allowedMcp.includes(toolName)) {
     return { type: 'ask', reason: `MCP ${toolName}: ${JSON.stringify(args)}` };
   }
-  return { type: 'deny', reason: `Herramienta no autorizada: ${toolName}` };
+  return { type: 'deny', reason: 'Herramienta no autorizada' };
 }
 
 export async function authorizeTool(call: ToolCall, approve: Approval, allowedMcp: readonly string[] = []): Promise<{ block: true; reason: string } | undefined> {
-  const decision = decideTool(call, allowedMcp);
-  if (decision.type === 'allow') return undefined;
-  if (decision.type === 'deny') return { block: true, reason: decision.reason };
   try {
-    return (await approve(decision.reason))
-      ? undefined
-      : { block: true, reason: 'El usuario rechazó la operación' };
+    const decision = decideTool(call, allowedMcp);
+    if (decision.type === 'allow') return undefined;
+    if (decision.type === 'deny') return { block: true, reason: decision.reason };
+    const input = JSON.stringify(call.input);
+    const requested = (call.input as Record<string, unknown>).path;
+    const fileTool = call.toolName === 'write' || call.toolName === 'edit';
+    const before = fileTool && typeof requested === 'string' ? workspaceSnapshot(call.cwd, requested) : undefined;
+    if (fileTool && !before) return { block: true, reason: 'Ruta no segura antes de la aprobación' };
+    if (!await approve(decision.reason)) return { block: true, reason: 'El usuario rechazó la operación' };
+    const current = decideTool(call, allowedMcp);
+    const after = fileTool && typeof requested === 'string' ? workspaceSnapshot(call.cwd, requested) : undefined;
+    if (current.type !== 'ask' || current.reason !== decision.reason || JSON.stringify(call.input) !== input ||
+        (fileTool && (!after || after.path !== before?.path || after.stamp !== before?.stamp))) {
+      return { block: true, reason: 'La operación cambió durante la aprobación' };
+    }
+    return undefined;
   } catch {
-    return { block: true, reason: 'No fue posible solicitar aprobación' };
+    return { block: true, reason: 'No fue posible solicitar o validar la aprobación' };
   }
 }

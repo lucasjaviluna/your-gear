@@ -6,14 +6,14 @@ Consolidar Your Gear como herramienta instalable y mantenible por cada desarroll
 
 | Incremento | Entrega | Estado |
 |---|---|---|
-| 10.A.1 | Versionado, licencias, changelog | En revisión |
-| 10.A.2 | Packaging npm, distribución controlada, builds reproducibles | En revisión |
-| 10.A.3 | Instalación, actualización, migraciones y rollback | En revisión (ensayo CI pendiente) |
-| 10.A.4 | Guía de instalación, configuración y operación | En revisión |
-| 10.B.1 | Auditoría de seguridad y modelo de amenazas | Pendiente |
-| 10.B.2 | Aislamiento, permisos y concurrencia | Pendiente |
-| 10.B.3 | Protección de datos, credenciales y retención | Pendiente |
-| 10.B.4 | Compatibilidad, dependencias y vulnerabilidades | Pendiente |
+| 10.A.1 | Versionado, licencias, changelog | Integrado; CI verde |
+| 10.A.2 | Packaging npm, distribución controlada, builds reproducibles | Integrado; CI verde |
+| 10.A.3 | Instalación, actualización, migraciones y rollback | Integrado; CI verde, piloto pendiente |
+| 10.A.4 | Guía de instalación, configuración y operación | Integrado; CI verde |
+| 10.B.1 | Auditoría de seguridad y modelo de amenazas | En revisión; aceptación pendiente |
+| 10.B.2 | Aislamiento, permisos y concurrencia | En revisión; aceptación pendiente |
+| 10.B.3 | Protección de datos, credenciales y retención | En revisión; aceptación pendiente |
+| 10.B.4 | Compatibilidad, dependencias y vulnerabilidades | En revisión; aceptación pendiente |
 | 10.C.1 | E2E y aceptación de funcionalidades de hitos previos | Pendiente |
 | 10.C.2 | Rendimiento, recursos y estrés | Pendiente |
 | 10.C.3 | Piloto con desarrolladores, plataformas, modelos y conectores reales | Pendiente |
@@ -57,12 +57,14 @@ flowchart LR
 
 [Guía de release e instalación](../operations/release.md): build local, verificar candidato, instalación en prefijo de usuario/checkout aislado, upgrade y rollback, diagnóstico, datos y compatibilidad. README enlaza la guía. Cinco tests de contrato adicionales; CI y pruebas reales pendientes en el PR. No elegir licencia, registro corporativo ni publicación sin aprobación.
 
-## 10.B — Security & Hardening (siguiente)
+## 10.B — Security & Hardening (en revisión)
 
 - B.1: inventario de activos/flujos/trust boundaries, amenazas y bypass por prompt injection, symlink/TOCTOU, shell, procesos/SDK y conectores, ejecución local confiable vs código no confiable; pruebas negativas y riesgos residuales priorizados. No afirmar sandbox OS si no existe.
 - B.2: revisar límites, política de paths, scopes MCP, secretos, grants humanos, concurrencia y recuperación; corregir bypass reproducible con pruebas. Evaluar aislamiento OS con evidencia y compatibilidad; no ampliar permisos.
 - B.3: matriz de datos (local/proveedor/terceros), default deny, almacenamiento/retención, permisos y limpieza, logs/error y export; auditoría de filtraciones con fixtures sintéticos. No cambiar auth de Pi ni enviar datos reales sin decisión.
 - B.4: inventario de licencias y dependencias, npm audit y revisión de avisos fechada, actualización pinneada con CI/rollback, plataformas/Node/npm y dependencias opcionales. No equiparar ausencia de alertas a seguridad.
+
+Entrega B: [modelo de amenazas, evidencia, matriz de datos, dependencias y controles](../operations/security-review.md). PR #60 integrado y CI 47522035736 verde en main. Los nuevos controles y tests no certifican sandbox ni cierran riesgos residuales. CI del incremento, auditoría externa de advisories y piloto pendientes.
 
 ## 10.C — Validation & Production Readiness
 
