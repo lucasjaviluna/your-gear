@@ -11,7 +11,8 @@
     "docs",
     "README.md",
     "CHANGELOG.md",
-    "NOTICE.md"
+    "NOTICE.md",
+    "npm-shrinkwrap.json"
   ],
   "engines": {
     "node": ">=22.19.0"
