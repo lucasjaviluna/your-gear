@@ -1,3 +1,4 @@
+import {binary,type Ask} from './presentation.ts';
 import { createHash } from 'node:crypto';
 import type { Assessment } from './assessment.ts';
 import type { ContextSnapshot } from './context-engine.ts';
@@ -28,7 +29,7 @@ export function executionInputDigest(input: ExecutionInput): string {
 /** Only in-process decisions from this run are supplied by the CLI. Never import approvals. */
 export async function executeApprovedTask(input: ExecutionInput, options: {
   refreshContext: () => ContextSnapshot;
-  ask: (description: string) => Promise<string>;
+  ask: Ask;
   execute: (message: string) => Promise<ExecutionReport>;
   signal?: AbortSignal;
 }): Promise<ExecutionOutcome> {
@@ -47,7 +48,7 @@ export async function executeApprovedTask(input: ExecutionInput, options: {
   if (!fresh()) return { status: 'blocked', reason: 'El contexto cambió; generá un nuevo plan.' };
   const message = JSON.stringify({ request: input.request, plan: input.plan, context: input.context.entries });
   const answer = await options.ask('Iniciar ejecución experimental del plan ' + approvedDigest +
-    '? Solo read/write/edit, con aprobación por operación. Puede modificar archivos; no hay rollback; la verificación es parcial y requiere aprobaciones adicionales. [s/N] ');
+    '? Solo read/write/edit, con aprobación por operación. Puede modificar archivos; no hay rollback; la verificación es parcial y requiere aprobaciones adicionales. [s/N] ',binary('execution'));
   checkCancelled();
   if (answer.trim().toLowerCase() !== 's') return { status: 'cancelled', reason: 'Ejecución no autorizada.' };
   if (!valid() || input.plan.digest !== approvedDigest || !fresh()) {
