@@ -55,6 +55,7 @@ type AutoPorts = {
   signal: AbortSignal;
   classify: (prompt: string) => Promise<Assessment>;
   ask: Ask;
+  onDecision?:(decision:RouteDecision)=>void;
   executeDirect: (request: DirectRequest) => Promise<void>;
   executeWorkflow: (handoff: AutoHandoff) => Promise<void>;
 };
@@ -71,6 +72,7 @@ export async function runAutoRequest(request: Request<'auto'>, input: AutoInput,
   check();
   const decision = await reviewRoute(assessment, ports.ask, ports.signal);
   check();
+  try{ports.onDecision?.(structuredClone(decision));}catch{/* presentation only */}
   if (decision.status !== 'selected') {
     return { status: decision.status, assessment, decision,
       reason: decision.status === 'cancelled' ? 'Ruta no autorizada.' : 'Aclaración necesaria; no se ejecutó la solicitud.' };
