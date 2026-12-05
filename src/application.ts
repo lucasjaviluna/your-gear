@@ -83,6 +83,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       ask:description=>ports.askSetup(description,controller.signal,()=>controller.abort()),
       catalog:async()=>{const {ModelRuntime}=await import('@earendil-works/pi-coding-agent');return ModelRuntime.create();},
     });
+    if(args[0]==='doctor'&&args.includes('--json'))present({kind:'doctor',value:result.output as import('./developer/doctor.ts').DoctorReport});
     ports.output((result.text?String(result.output):JSON.stringify(result.output,null,2))+'\n');
     state.exitCode=result.exitCode;
     return;
