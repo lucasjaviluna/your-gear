@@ -43,7 +43,9 @@ export function shellContent(session:TuiSession,width:number){
     if(session.showDiagnostics){
       lines.push('DIAGNÓSTICO',session.diagnostic.truncated?'[Inicio omitido por límite local]':'',session.diagnostic.text||'(sin diagnóstico)');
     }else{
-      lines.push('TIMELINE · últimas 120 observaciones',...o.timeline,'','RESPUESTA',
+      lines.push('TIMELINE · últimas 120 observaciones',...o.timeline,'');
+      if(session.executorOutput.text)lines.push('EXECUTOR · texto observado',session.executorOutput.truncated?'[Inicio omitido por límite local]':'',session.executorOutput.text,'');
+      lines.push('RESPUESTA',
         session.output.truncated?'[Inicio omitido por límite local]':'',session.output.text||'(sin respuesta)');
     }
     if(session.result)lines.push('', 'RESULTADO: '+(session.result.requestStatus??'sin estado de solicitud')+' · exit '+session.result.exitCode,
