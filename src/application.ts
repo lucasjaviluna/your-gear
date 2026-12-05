@@ -197,7 +197,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       state.lifecycle?.markPossibleEffects();
       const result=await planOpenSpec({cwd,script:run.script,change:run.change,files,contextFiles:run.contextFiles,
         verificationTests:run.verificationTests,writePaths:run.writePaths,request:run.request,interactive:true,signal:controller.signal,
-        approve:approveSddProcess,observeWorkflow:observer,ask,complete:async message=>{
+        approve:approveSddProcess,observeWorkflow:observer,ask,onPlan:plan=>present({kind:'plan',value:plan}),complete:async message=>{
           const {createToolFreeSession,runToolFreeSession}=await import('./tool-free-agent.ts');
           journal.transition('planning'); state.lifecycle?.enter('planning');
           const runtime=await getRuntime(), model=await selectModel(plannerConfig,runtime);
@@ -283,7 +283,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
       ensureWorkspace(state,controller.signal);
       const result = await planOpenSpec({cwd, script:args[2], change:args[3], files:args.slice(4), interactive:true,
         signal:controller.signal, approve:approveSddProcess,observeWorkflow:observer,
-        ask:async description => (await approve(description)) ? 's' : 'n',
+        ask:async (description,spec) => (await approve(description,spec)) ? 's' : 'n',
+        onPlan:plan=>present({kind:'plan',value:plan}),
         complete:async message => {
           const config = readConfiguration(['plan'], process.env, readSettings(cwd,agentDir), 'planner');
           const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
