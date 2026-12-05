@@ -14,7 +14,7 @@ export const SDD_PLANNER_SYSTEM_PROMPT = PLANNER_SYSTEM_PROMPT + '\n' +
 
 export type OpenSpecPlanSource = { provider:'openspec'; version:'2.2.0'; change:string; treeDigest:string; contextDigest:string; paths:string[]; writePaths?:string[] };
 export type OpenSpecPlanResult = {status:'cancelled'} | {status:'planned'|'needs-clarification'|'cancelled';source:OpenSpecPlanSource;plan:Plan;planDecision:PlanDecision};
-type Options = Omit<ReviewOptions,'requireAllSpecs'> & {complete:(message:string)=>Promise<string>; contextFiles?:readonly string[]; verificationTests?:readonly string[]; writePaths?:readonly string[]; request?:string};
+type Options = Omit<ReviewOptions,'requireAllSpecs'> & {onPlan?:(plan:Plan)=>void;complete:(message:string)=>Promise<string>; contextFiles?:readonly string[]; verificationTests?:readonly string[]; writePaths?:readonly string[]; request?:string};
 
 export function openSpecPlanInputDigest(request:string, source:OpenSpecPlanSource, context:ReturnType<typeof collectContext>, verificationTests?:readonly string[]):string {
   const payload={request,selectedRoute:'sdd',source,context:context.entries,...(verificationTests ? {verificationTests:[...verificationTests]} : {})};
@@ -64,6 +64,7 @@ export async function planOpenSpec(options:Options):Promise<OpenSpecPlanResult> 
   const output=await options.complete(message);
   fresh();
   const plan=versionPlan(parsePlan(output),1,inputDigest,options.verificationTests);
+  try{options.onPlan?.(structuredClone(plan));}catch{/* presentation only */}
   if(options.verificationTests && (plan.unknowns.length || !hasVerificationContract(plan,context)))
     return {status:'needs-clarification',source,plan,planDecision:{status:'needs-clarification'}};
   const planDecision=await reviewPlan(plan,(description,spec)=>options.ask(options.writePaths
