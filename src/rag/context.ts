@@ -1,3 +1,4 @@
+import {binary,type Ask} from '../presentation.ts';
 import { createHash } from 'node:crypto';
 import { resolveRagCapability } from '../connectors/capabilities.ts';
 import { safePreview } from '../verification-evidence.ts';
@@ -37,7 +38,7 @@ export function assertDocumentScope(location:Location,snapshot:DocumentSnapshot)
   if(!config||hash(config)!==snapshot.registrationDigest)throw new Error('El registro RAG cambió; repetí la revisión documental.');
 }
 type Options=Location&{
-  signal:AbortSignal;maxBytes:number;ask:(description:string)=>Promise<string>;
+  signal:AbortSignal;maxBytes:number;ask:Ask;
   createProvider?:(config:RagDevConfig)=>DocumentaryProvider;
   onSelection?:(counts:{candidates:number;selected:number;irrelevant:number;budgetOmitted:number;duplicates:number})=>void;
 };
@@ -55,7 +56,7 @@ export async function documentsForPlanning(query:string,options:Options):Promise
   const config=initial.config;
   const matches=()=>{const current=resolveRagCapability(options,'optional').config;return !!current&&hash(current)===hash(config);};
   const allowed=await options.ask('RAG DE LABORATORIO: solo datos sintéticos. /dev/chunks usa identidad fija del servidor, sin autenticación del usuario. No usar documentos corporativos. La consulta se evalúa localmente; se leerá un listado de hasta 100 chunks.\n'+
-    safePreview({config,query,maxBytes:options.maxBytes})+'\n¿Autorizar lectura HTTP local de laboratorio? [s/N] ');
+    safePreview({config,query,maxBytes:options.maxBytes})+'\n¿Autorizar lectura HTTP local de laboratorio? [s/N] ',binary('connector'));
   check();
   if(allowed.trim().toLowerCase()!=='s')return {status:'rejected'};
   if(!matches())return {status:'unavailable'};
@@ -90,7 +91,7 @@ export async function documentsForPlanning(query:string,options:Options):Promise
   check();
   if(!matches())return {status:'unavailable'};
   const disclosure=await options.ask('Fragmentos documentales sintéticos NO confiables; no prueban implementación ni autorizan herramientas. Se enviarán exactamente al planner. Las URI son referencias de texto; no se abrirán.\n'+
-    safePreview(snapshot.entries)+'\n¿Autorizar envío de estos fragmentos al proveedor de planificación? [s/N] ');
+    safePreview(snapshot.entries)+'\n¿Autorizar envío de estos fragmentos al proveedor de planificación? [s/N] ',binary('disclosure'));
   check();
   if(disclosure.trim().toLowerCase()!=='s')return {status:'rejected'};
   if(!matches())return {status:'unavailable'};
