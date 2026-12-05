@@ -12,17 +12,19 @@ export interface ModelCatalog<M extends BasicModel> {
   setRuntimeApiKey(provider: string, key: string): Promise<void>;
 }
 
+export async function availableSubscriptionModels<M extends BasicModel>(runtime:ModelCatalog<M>):Promise<readonly M[]>{
+  if(!runtime.isUsingSubscription('openai'))throw new GearFailure('authentication-required',
+    'No hay una sesión de suscripción ChatGPT activa en Pi para openai. Ejecutá pi, usá /login y elegí OpenAI → Sign in with ChatGPT; después repetí el comando. La sesión openai-codex es distinta de openai.');
+  const available=await runtime.getAvailable('openai');
+  const codexIds=new Set(runtime.getModels('openai-codex').map(({id})=>id));
+  return available.filter(({id})=>codexIds.has(id));
+}
+
 export async function selectModel<M extends BasicModel>(
   config: Configuration,
   runtime: ModelCatalog<M>,
 ): Promise<M> {
-  if (config.authMode === 'pi-subscription' && !runtime.isUsingSubscription(config.provider)) {
-    throw new GearFailure('authentication-required',
-      'No hay una sesión de suscripción ChatGPT activa en Pi para openai. Ejecutá pi, ' +
-      'usá /login y elegí OpenAI → Sign in with ChatGPT; después repetí el comando. ' +
-      'La sesión openai-codex es distinta de openai.',
-    );
-  }
+  if(config.authMode==='pi-subscription'&&config.provider!=='openai')throw new GearFailure('invalid-configuration','La suscripción requiere el proveedor openai.');
 
   if (config.authMode === 'api-key') {
     if (!config.apiKey) throw new GearFailure('authentication-required', 'Falta YOUR_GEAR_API_KEY para api-key.');
@@ -34,13 +36,8 @@ export async function selectModel<M extends BasicModel>(
     }
   }
 
-  let available = await runtime.getAvailable(config.provider);
-  if (config.authMode === 'pi-subscription') {
-    // Pi's OpenAI catalog also contains API-only models. The Codex catalog
-    // provides a conservative set of candidates for the ChatGPT backend.
-    const codexIds = new Set(runtime.getModels('openai-codex').map(({ id }) => id));
-    available = available.filter(({ id }) => codexIds.has(id));
-  }
+  // The same catalog filter serves runtime selection and the opt-in doctor.
+  const available=config.authMode==='pi-subscription'?await availableSubscriptionModels(runtime):await runtime.getAvailable(config.provider);
   const model = config.modelId
     ? available.find((candidate) => candidate.id === config.modelId)
     : available[0];

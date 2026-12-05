@@ -1,0 +1,276 @@
+# Hito 9 — Developer Experience & TUI
+
+## Objetivo y límites
+
+Un desarrollador instala Your Gear en su equipo, prepara su entorno, elige preferencias y realiza o recupera tareas mediante una interfaz de terminal clara. La CLI sigue disponible. La TUI es una **proyección e interacción del mismo harness**, no una segunda implementación de clasificación, políticas, approvals, ejecución, verificación, recuperación o conectores.
+
+Se avanza en Hito 9 tras integración del Hito 8 (PR #56, CI 47320463143), por decisión de continuar el roadmap. La aceptación con modelos/SDK reales, Collector/Grafana y pilotos anteriores sigue pendiente; este avance no certifica producción.
+
+## Descomposición de incrementos
+
+| Corte | Entrega | Estado |
+|---|---|---|
+| 9.A.1 | Setup inicial, instalación local documentada y configuración guiada | En revisión |
+| 9.A.2 | Doctor, diagnóstico accionable offline y chequeo explícito de catálogo Pi | En revisión |
+| 9.A.3 | Preferencias de modelos por rol, proveedor y elegibilidad de conectores | En revisión |
+| 9.B.1 | Evaluar librerías TUI y spike real con terminales objetivo; decisión registrada | Pendiente |
+| 9.B.2 | Shell visual, componentes, navegación, layout adaptable y personalización | Pendiente |
+| 9.B.3 | Límite de aplicación reutilizable, estado y eventos de interacción/streaming; CLI preservada | Pendiente |
+| 9.C.1 | Progreso, agentes, planes, herramientas y evidencia en tiempo real | Pendiente |
+| 9.C.2 | Revisiones, approvals, rutas alternativas, errores y cancelación | Pendiente |
+| 9.C.3 | Historial, recuperación, métricas, accesibilidad y compatibilidad de terminales | Pendiente |
+
+## 9.A — Developer Experience (implementación)
+
+### 9.A.1 Setup
+
+- Node.js >=22.19.0, instalación local reproducible desde checkout: npm ci, npm run build, npm pack, npm install -g ./your-gear-0.0.0.tgz; consultar el nombre real de tarball si cambia versión. No publicar ni instalar globalmente de forma implícita. Windows PowerShell y bash deben poder invocar el binario.
+- your-gear setup --preview muestra propuesta sin tocar filesystem, iniciar Pi ni pedir aprobación. your-gear setup detecta preferencias existentes y no las reemplaza; en primer uso exige TTY, permite seleccionar modelo predeterminado o Enter (automático), muestra antes/después exactos y pide confirmación. El proveedor por defecto es openai (o el proveedor explícito del entorno con modo API explícito). No modifica variables de entorno ni crea registros de conectores.
+- El usuario se autentica en Pi con /login → OpenAI → Sign in with ChatGPT; no leer/exportar/copiar tokens ni implementar OAuth paralelo. La selección por suscripción sigue limitada al proveedor openai y al catálogo compatible; api-key exige YOUR_GEAR_AUTH_MODE=api-key y YOUR_GEAR_API_KEY desde el entorno. Nunca inferir facturación por presencia de una key. Setup no instala Pi ni verifica suscripción automáticamente. El primer prompt de prueba es acción elegida por usuario, no llamada implícita.
+
+### 9.A.2 Doctor
+
+- your-gear doctor produce diagnóstico humano por categoría; --json devuelve schema 1 para CLI/TUI. Comprueba Node/TTY, archivos de configuración, precedencias, modos de autenticación y presencia de key solo en modo API, límites/reintentos/deadline, activación de telemetría/storage, lock del workspace, inventario estático de conectores. Un error no oculta otros diagnósticos.
+- Offline por defecto; no carga ModelRuntime, inicia modelos, ejecuta comandos externos o conecta a MCP/YTK/RAG/SDD. --models carga explícitamente ModelRuntime de Pi y consulta el catálogo de suscripción (puede utilizar mecanismos internos de Pi para sesión/catálogo, no hace inferencia); compara los roles válidos con el filtro de catálogo compartido. No usa API de pago para diagnosticar; modo api-key devuelve not-checked para catálogo. Disponibilidad observada no garantiza generación posterior. No auto-repair de config, credenciales o locks. No genera telemetría ni toma workspace lock.
+- Estados ok/warning/error/not-checked y acciones recomendadas. Exit 1 si algún error (incluido workspace ocupado), 0 sin errores aun si hay avisos/no verificados. El diagnóstico local de archivos de preferencias es conservador: UTF-8, 32 KiB, regulares, sin hardlinks/symlink final, directorio de usuario propio y no escribible por grupo/otros en POSIX. La inspección de conectores reutiliza inventario actual; no es prueba de salud, aislamiento o permisos. Los nombres técnicos de modelos/servidores pueden ser metadata sensible; no incluir secretos en esos nombres ni compartir resultados indiscriminadamente.
+
+### 9.A.3 Preferencias
+
+- your-gear config show presenta roles efectivos y origen: environment-role > environment > project-role > user-role > project > user > default. Para proveedor: environment > project > user > default. Usa parser y merge compartidos con runtime, no redefine reglas. Un modelo automático no es un modelo ya seleccionado. Fallos de resolución se muestran por rol sin datos crudos. No mostrar API key, auth store, rutas de registro ni comandos/argumentos MCP.
+- your-gear config model ROLE MODEL_ID y --inherit (quita solo el override de usuario). Roles default, classifier, planner, executor, verifier. Selección de preferencia offline; disponibilidad se comprueba con doctor --models o la ejecución real. No se altera el proyecto ni el resto de roles. config provider PROVIDER cambia preferencia de usuario, rechaza no-openai en modo suscripción y contradicciones con proveedores explícitos de agentes del usuario; env/proyecto pueden seguir prevaleciendo. No modifica authMode.
+- config connector memory|mcp|sdd|rag on|off, opcional MCP_NAME solo para mcp. Actualiza flags schema 1 de connectors.json del usuario; preserva otras entradas; deny global MCP prevalece sobre on individual. RAG sigue deny-by-default y es solo laboratorio sintético. Elegibilidad nunca es permiso ni salud, no crea registros, inicia conectores o permite llamadas. Registro detallado sigue en los archivos existentes y se revisa con connectors list/check/probe.
+- Ediciones restringidas a config.json y connectors.json de ~/.your-gear; requieren TTY y confirmación exacta de antes/después, no escritura si rechazo/cancelación, no sobreescribir config inválida, no persistir credenciales. Modelo/proveedor con identificador técnico acotado, políticas booleanas existentes. Si el archivo cambia durante aprobación, abortar. Lock de preferencias de corta duración mediante mkdir, comparación de snapshot de bytes/identidad, temp exclusivo, fsync y publicación exclusiva del archivo nuevo o rename del existente. Cooperación entre comandos Gear; no sandbox frente a modificaciones hostiles del mismo usuario, no garantía de atomicidad en todos los filesystems (hardlinks/rename deben estar soportados). Si queda .preferences-lock tras terminación abrupta, verificar que no haya escritura activa y retirar solo directorio vacío manualmente. No borrar registros, credenciales, proyectos ni locks del workspace. El nuevo archivo se crea con modo 0600 en POSIX; Windows depende de ACL. No cambia autorización de herramientas. Configuración se vuelve a validar en cada uso.
+- Setup/doctor/config son subcomandos reservados. No pasan por presupuesto/modelo/telemetría de ejecución. No cambian el CLI existente de prompts, --auto, --run-task, SDD, etc.; para una tarea que empieza por nombre reservado usar --auto con el prompt explícito. Los diagnósticos pueden fallar con configuración rota sin impedir acceso a help/version.
+- Diez tests nuevos de DX y smoke del paquete; CI pendiente. Validación real de onboarding, credenciales, Windows/Linux, catálogo de suscripción y usabilidad pendiente. No se declara listo el producto por el CI.
+
+## Diseño de TUI (9.B/9.C — propuesta, todavía no implementada)
+
+### 1. Mapa de pantalla principal y ubicación
+
+Wireframe de referencia (80x24 como objetivo mínimo a evaluar; ejemplo ancho, no screenshot real). Título/logo configurable sin depender de glifos especiales; usar ASCII/texto cuando no haya soporte Unicode/color. Mantener zonas estáticas y una sola entrada activa.
+
+```text
++--------------------------------------------------------------------------+
+| [Your Gear / logo]  workspace  modelo/rol  conectores   [Doctor: aviso]  | 1 Header
++-------------------+------------------------------------+-----------------+
+| [1] Sesión        | PROGRESO: classifying > planning   | EJECUCIÓN       | 2 Nav
+| [2] Plan          | [Planner] generando propuesta...   | Rol: planner    | 3 Timeline
+| [3] Historial     |                                    | Intento: 2      | 4 Inspector
+| [4] Métricas      | [Usuario] Revisar módulo de login   | Tokens: 1.450   |
+| [5] Configuración | [Agente] ...texto en streaming...  | Gates: 1        |
+|                   | [Tool read] resultado resumido     | MCP: no iniciado|
+|                   | [Aviso] plan pendiente de revisión |                 |
++-------------------+------------------------------------+-----------------+
+| > Escribí una tarea...                                      [Enviar]    | 5 Input
++--------------------------------------------------------------------------+
+| Tab: foco | Enter: enviar | Esc: cerrar vista | Ctrl+C: cancelar trabajo | 6 Footer
++--------------------------------------------------------------------------+
+```
+
+En ancho reducido, panel lateral de navegación e inspector se convierten en vistas conmutables (Tab/teclas y acciones visibles); timeline e input preservan espacio. En pantalla de altura insuficiente, ofrecer salida CLI clara en vez de dibujar controles inaccesibles. Los nombres de paneles/atajos son propuesta, no API estable.
+
+```mermaid
+flowchart TB
+  H["Header: identidad de sesión y contexto"]
+  N["Navegación: elegir vista"]
+  C["Panel central: timeline, plan o historial"]
+  I["Inspector: rol, estado, límites y consumo"]
+  B["Input: tarea o decisión permitida"]
+  F["Footer: ayuda, estado y atajos"]
+  H --> N
+  H --> C
+  H --> I
+  N -->|cambia vista local| C
+  I -->|detalle de selección| C
+  C --> B
+  B --> F
+```
+
+### 2. Header y navegación (superior/izquierda)
+
+```mermaid
+flowchart LR
+  E["Contexto de sesión + preferencias efectivas"] --> H["Header: logo, workspace, modelo/rol, estado"]
+  D["Doctor e inventario local"] --> H
+  U["Usuario: Tab / seleccionar vista"] --> N["Nav: Sesión, Plan, Historial, Métricas, Config"]
+  N --> S["Estado de vista local"]
+  S --> P["Panel central / inspector"]
+  H -->|abrir diagnóstico| P
+```
+
+El header no concede permisos: mostrar «configurado», «no comprobado» o «activo» según evidencia real. Los cambios de vista no reinician el agente, no cambian la tarea y no disparan consultas remotas sin intención. La selección de modelo en configuración se aplica a una nueva ejecución, no muta el modelo de una llamada activa.
+
+### 3. Panel central: conversación, timeline, progreso y herramientas
+
+```mermaid
+flowchart LR
+  R["Solicitud y fase de RequestLifecycle"] --> Q["Adaptador de eventos de aplicación"]
+  M["Streaming de respuesta del SDK"] --> Q
+  O["OperationBudget y observaciones de tools/conectores"] --> Q
+  J["Plan, evidencia y outcome del workflow"] --> Q
+  Q --> S["Estado UI acotado, orden por runId/seq"]
+  S --> T["Timeline central: usuario, agente, tools, errores"]
+  S --> P["Barra de fases y estado"]
+  U["Usuario: scroll, seleccionar evento, seguir streaming"] --> T
+  U --> P
+```
+
+El progreso representa fases observadas, no porcentaje inventado ni ETA. Las tareas directas omiten fases inexistentes; auto conserva identidad en handoff; recovery nuevo run con parentWorkflowId. Streaming incremental en pantalla, scroll sin saltar si el usuario está leyendo, límite de memoria por transcript y truncado indicado. Renderizar salida externa como texto seguro, no ejecutar secuencias de control ANSI ni interpretar instrucciones como acciones. Los eventos de telemetría no incluyen contenido de conversación; en 9.B.3 se requiere un canal de aplicación explícito de texto/preview autorizado en memoria, no leer stderr ni reutilizar el sink como canal de comandos.
+
+### 4. Inspector derecho: agentes, tools, consumo y conectores
+
+```mermaid
+flowchart TB
+  A["Fase y rol actual"] --> I["Inspector derecho"]
+  B["model-attempt / retry / budget"] --> I
+  C["tool-observation / connector-phase"] --> I
+  D["human-gate / verification-result"] --> I
+  I --> R["Detalle por selección: estado, conteos, duración"]
+  U["Usuario: abrir detalle / cerrar panel"] --> R
+```
+
+Mostrar rol/modelo seleccionado, modalidad, intentos y reintentos, tokens reportados/unknown, estado de tools y conectores, tiempo transcurrido y límites. No convertir consumo desconocido en cero, no deducir coste de suscripción, no sumar duraciones solapadas. Un tool allowed no es ejecutado y un conector returned no garantiza éxito. En narrow layout, abrir inspector como vista de detalle.
+
+### 5. Input y footer (inferior)
+
+```mermaid
+flowchart LR
+  U["Usuario: escribir / editar / Enter"] --> C["Composer inferior"]
+  C --> V{"Estado admite nueva solicitud?"}
+  V -->|sí| R["Crear solicitud en límite de aplicación"]
+  V -->|no| B["No enviar; mostrar motivo"]
+  R --> E["Eventos de sesión y streaming"]
+  E --> F["Footer: estado, hints, cancelación"]
+  U -->|Ctrl+C| X["AbortSignal del owner activo"]
+  X --> F
+```
+
+El composer permite edición de texto y envío solo en estado habilitado. Sin ejecución concurrente dentro de la misma sesión en este corte. Enter no dispara aprobación de un gate por defecto. Tab mueve foco; Esc cierra una vista sin consentir, o deniega/cancela un gate según contrato; Ctrl+C cancela por AbortSignal y espera cleanup real, no simula rollback. Footer mantiene ayuda contextual y señales de cancelación/cierre incierto. Nunca oculta un error bajo un spinner infinito.
+
+### 6. Modal de revisión/approval (overlay central, foco exclusivo)
+
+```text
++------------------------ REVISIÓN REQUERIDA --------------------------+
+| Gate: plan-review        Rol: planner        Estado: espera humana |
+|                                                                        |
+| Vista completa de plan/acción exacta y consecuencias.                  |
+| [scroll / ampliar detalle; no ocultar datos que vinculan aprobación]   |
+|                                                                        |
+| [Rechazar / cancelar] (foco inicial)   [Aprobar]   [Alternativa*]      |
+| * Solo si el dominio ofrece selección de ruta.                         |
++------------------------------------------------------------------------+
+```
+
+```mermaid
+sequenceDiagram
+  participant H as Harness / política
+  participant P as Puerto de interacción (9.B.3)
+  participant T as TUI / modal
+  participant U as Usuario
+  H->>P: Solicitar decisión sobre preview exacto
+  P->>T: Gate pendiente + opciones válidas
+  T->>U: Mostrar preview completo; foco seguro
+  alt Aprueba explícitamente
+    U->>T: Confirmar
+    T->>P: Respuesta ligada al gate pendiente
+    P->>H: Resolver una sola vez
+    H->>H: Revalidar contexto/política/identidad
+  else Rechaza, cancela, EOF o pérdida de sesión
+    U->>T: Rechazar/cancelar
+    T->>P: Respuesta negativa o abort
+    P->>H: Resolver sin autorización
+  end
+  H-->>T: Estado observado; no inferir ejecución
+```
+
+Usar puerto de interacción explícito (en 9.B.3) para serializar gates y preservar semantics de ask/requestApproval/route-review. IDs efímeros de interacción UI solo para correlación, no permiso reutilizable. Bloquear respuestas tardías/duplicadas; aprobación vinculada al contenido exacto que valida el dominio. Para ruta alternativa solo opciones admitidas; una ruta no autoriza ejecución. Preview completo, scroll y foco atrapado sin perder cancelación. No permitir aprobar mediante telemetría, hotkey global, persistencia, sesión headless, texto generado por modelo o selección automática. Si no cabe, vista de revisión de pantalla completa; si no hay TTY, seguir rechazo existente.
+
+### 7. Vistas de plan, verificación y errores (panel central)
+
+```mermaid
+flowchart LR
+  P["Plan generado + evidencia requerida"] --> V["Vista Plan: objetivos, pasos, riesgos, criterios"]
+  U["Usuario: revisar y expandir detalle"] --> V
+  V --> G["Modal de revisión"]
+  G --> H["Harness revalida y decide estado"]
+  E["TestEvidence + VerificationResult"] --> W["Vista verificación: test/status, criterios, evidencia"]
+  H --> W
+  F["FailureCode + flags de cleanup"] --> X["Vista error: acción recomendada"]
+  U --> X
+  X -->|solicitar revisión/recovery explícito| R["Mismo límite de recuperación"]
+```
+
+El plan no es autoridad ni se edita silenciosamente tras aprobación; cambio de plan implica nueva validación. Test verde no equivale a aceptación. Evidencia sensible se muestra solo con sus gates de disclosure; no copiar a logs. Errores incluyen categoría, acción, posible efecto previo y cleanup; no reintentar executor/direct automáticamente. Una tarea cancelada puede dejar cambios, no prometer rollback.
+
+### 8. Historial, recuperación y telemetría (vistas de navegación)
+
+```mermaid
+flowchart LR
+  J["Journal + inspección/reconciliación existente"] --> L["Historial de workflows recuperables"]
+  S["TelemetryStorage + inspector"] --> M["Métricas de muestra: modelos, gates, tools, conectores"]
+  U["Usuario: filtrar, elegir run/workflow"] --> L
+  U --> M
+  L --> D["Detalle: estado, efectos posibles, parent ID"]
+  D --> G["Gate de recuperación + contexto nuevo"]
+  G --> H["Harness: nueva solicitud, nuevos permisos"]
+  M --> E["Exportar agregado"]
+  E -->|envío explícito| A["Gate destino y payload OTLP"]
+```
+
+Separar runId de workflowId y requestId. Historial de telemetría no es registro de autoridad; recovery solo mediante los validadores existentes, no restaurar aprobaciones ni reejecutar comandos de test históricos. Reportes con cobertura, pendientes, uso desconocido y filtros; no enviar nada automáticamente. Exportar sigue las restricciones del Hito 8.
+
+### 9. Vista configuración, setup y doctor
+
+```mermaid
+flowchart LR
+  U["Usuario: abrir Configuración"] --> C["Vista preferencias y origen"]
+  C --> D["Doctor offline / catálogo opcional"]
+  U --> S["Elegir rol/modelo o flag de conector"]
+  S --> P["Preview antes/después exacto"]
+  P --> G["Aprobación humana"]
+  G --> W["Editor de preferencias de 9.A"]
+  W --> C
+  D --> C
+```
+
+Reusar comandos/servicios 9.A en un puerto de aplicación, no editar JSON desde componentes ni exponer secretos. Instalación/login externos siguen siendo instrucciones explícitas. Cambiar el flag de un conector no inicia proceso. Mostrar precedencia efectiva y diagnóstico, no prometer que la preferencia de usuario prevalece frente al entorno/proyecto.
+
+### 10. Arquitectura de eventos y autoridad
+
+```mermaid
+flowchart TB
+  CLI["CLI actual"] --> APP["Límite de aplicación compartido (9.B.3)"]
+  TUI["TUI: views + reducer"] -->|intención del usuario tipada| APP
+  APP --> H["Harness: router, agentes, tools, gates, conectores"]
+  H -->|eventos observados| E["Adaptador de eventos de aplicación"]
+  E -->|estado de UI / streaming local| TUI
+  E -->|proyección sanitizada opt-in| T["Telemetry schema 3 + storage"]
+  H -->|decisión requerida| G["Puerto humano serializado"]
+  G <-->|preview y respuesta explícita| TUI
+  G <-->|pregunta y respuesta| CLI
+  H --> J["Journal / efectos / verificación"]
+```
+
+En 9.B.3 extraer el límite mínimo necesario de cli.ts preservando tests de empaquetado y comportamiento; no duplicar lógica ni introducir bus distribuido/framework de estados sin necesidad. Los eventos de UI propuestos son discriminados, correlacionados por sesión/run y con orden explícito; telemetría schema 3 es observación sanitizada, no canal de autoridad. No exponer credenciales, paths protegidos ni contenido de tools fuera de preview autorizado. Mantener adapters de entrada/salida, políticas y lifecycle separados.
+
+| Zona | Fuente existente / contrato futuro | Interacción humana | Estado/seguridad |
+|---|---|---|---|
+| Header | setup/doctor/settings, request link, modelo | abrir config/doctor | muestra selección, no salud implícita |
+| Navegación | estado UI local | Tab, seleccionar vista | no inicia tarea |
+| Timeline central | lifecycle, streaming, model-attempt, tool-observation | scroll, seleccionar detalle | datos de sesión en memoria y límites |
+| Progreso | phase-entered, outcomes | inspeccionar fase | fases reales, no porcentaje inventado |
+| Inspector | presupuesto, conectores, verificación | expandir/cerrar | consumo desconocido explícito |
+| Composer | intención submit, abort | editar, Enter, Ctrl+C | una solicitud activa, no bypass |
+| Footer | estado UI y cleanup | atajos, cancelar | muestra cancelación y cierre incierto |
+| Modal | puerto de interacción del dominio, no human-gate de telemetría | aprobar/rechazar/alternativa | foco exclusivo, preview exacto, no replay |
+| Plan/verificación | Plan, TestEvidence, VerificationResult | revisar, consentir, decidir | gates de disclosure y aceptación |
+| Historial | journal/reconciliación | elegir y recuperar | nuevo run y permisos |
+| Métricas | inspector/historial Hito 8 | filtrar, exportar | cobertura, envío explícito |
+| Config | setup/doctor/editor Hito 9.A | seleccionar y confirmar | usuario, no credenciales |
+
+## Criterios de aceptación 9.B/9.C
+
+- 9.B.1 comparar Pi TUI (reuso potencial de dependencias existentes), Ink y alternativa ligera; evaluar API real, streaming, teclado, foco/modal, resize, ancho Unicode, Windows Terminal/PowerShell, bash/Linux, terminal integrado de VS Code y fallback no-TTY; medir CPU/memoria y registrar decisión. No elegir una librería solo por capturas o popularidad.
+- 9.B.2 shell probado con fixtures deterministas, layout ancho/estrecho, componentes sin reglas del dominio, logo configurable sin secuencias de control externas, navegación por teclado, contraste/no-color, scroll estable y resize.
+- 9.B.3 conectar adapter a flujo real y asegurar paridad CLI/TUI (mismos tests de políticas, gates, cancelación y verificación); probar streaming fragmentado, eventos fuera de orden, EOF/desconexión, errores, abort y no-TTY. No usar child process scraping de texto como contrato definitivo de autoridad.
+- 9.C.1–3 validar recorrido: setup → task simple → task compleja con plan → rechazo/aprobación de tool → tests/verificación → cancelar → reconciliar/recuperar → consultar métricas; comparar journal y resultados del harness, sin bypass. Probar teclado completo, redimensionado y plataformas reales con al menos desarrolladores piloto. Aceptación funcional y experiencia de uso no se sustituyen por tests unitarios.

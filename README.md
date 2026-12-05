@@ -502,3 +502,35 @@ your-gear telemetry export otlp --days 7 --endpoint http://127.0.0.1:4318/v1/met
 ```
 
 List/show/report/exports locales son offline y devuelven JSON a stdout. El formato json de export es agregado, otlp genera gauges de muestra histórica (no contadores acumulativos). Con endpoint se exige TTY, muestra completa y aprobación del destino y payload exactos; solo HTTPS con TLS validado o HTTP 127.0.0.1 literal, /v1/metrics, sin credenciales/query/fragmentos, sin redirección ni retry. No se envían nombres de modelo, IDs de runs/workflows, prompts ni datos por archivo. No sumar muestras repetidas. No autenticación de colector ni envío periódico en este corte. Piloto real pendiente. Consultar [Hito 8](docs/milestones/milestone-8.md) para límites, exit codes, mantenimiento y configuración de Collector.
+
+### Primer uso y preferencias (9.A)
+
+Desde el checkout, Node.js >=22.19.0:
+
+```powershell
+npm ci
+npm run build
+npm pack
+npm install -g ./your-gear-0.0.0.tgz
+your-gear --version
+your-gear setup --preview
+your-gear setup
+your-gear doctor
+```
+
+Usá el nombre real del tarball emitido por npm pack si cambia la versión. El setup no instala Pi, no inicia sesión ni ejecuta inferencia. Iniciá Pi y usá /login → OpenAI → Sign in with ChatGPT para suscripción. El modo api-key sigue siendo exclusivamente opt-in vía entorno; no se guardan claves en preferencias. La configuración ya existente no se sobrescribe en setup.
+
+```powershell
+your-gear doctor --json
+your-gear doctor --models
+your-gear config show
+your-gear models
+your-gear config model default MODEL_ID
+your-gear config model planner MODEL_ID
+your-gear config model planner --inherit
+your-gear config connector mcp off
+your-gear config connector mcp on fixture
+your-gear config connector rag off
+```
+
+Reemplazá MODEL_ID por un ID compatible del catálogo y fixture por un nombre registrado. Doctor es offline por defecto; --models consulta explícitamente el catálogo Pi de suscripción sin generar texto. config model/provider modifica preferencias de usuario (env/proyecto pueden prevalecer), config connector cambia elegibilidad (no registra, inicia ni concede permisos). El flag global mcp off prevalece sobre flags individuales. Para configurar otro proveedor se exige modo API explícito y no se guarda authMode ni key. Los cambios muestran antes/después exactos y exigen TTY/aprobación; no reparan JSON inválido ni modifican el proyecto. Si el archivo cambia durante confirmación se rechaza. Consultá [Hito 9](docs/milestones/milestone-9.md) para arquitectura, precedencia, recuperación de lock y wireframes de la futura TUI.
