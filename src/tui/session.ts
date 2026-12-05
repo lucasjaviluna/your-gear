@@ -100,7 +100,7 @@ export class TuiSession{
   }
   setNotice(message:string){this.notice=message;this.notify();}
   private ask(kind:Gate['kind'],description:string,signal:AbortSignal,cancel:()=>void):Promise<string>{
-    if(!this.active||this.closed||signal.aborted)return Promise.resolve('');
+    if(!this.active||this.closed||signal.aborted||signal!==this.controller?.signal)return Promise.resolve('');
     if(this.gate||description.length>MAX_GATE||Buffer.byteLength(description)>MAX_GATE){
       this.notice='No se puede presentar el gate completo; se cancela sin autorizar.';
       cancel();this.cancel();return Promise.resolve('');
@@ -122,7 +122,7 @@ export class TuiSession{
     });
   }
   answer(id:number,answer:string){
-    if(this.closed||this.cancelling||this.gate?.id!==id||answer.length>MAX_PROMPT)return false;
+    if(this.closed||this.cancelling||this.gate?.id!==id||answer.length>MAX_PROMPT||this.controller?.signal.aborted)return false;
     this.settleGate?.(answer);return true;
   }
   cancel(){
