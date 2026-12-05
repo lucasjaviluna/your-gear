@@ -20,7 +20,7 @@ export function parseLaunch(args:readonly string[]):Launch{
   }
   const prefix:string[]=mode==='direct'?[]:[mode==='task'?'--run-task':'--'+mode];
   if(mode==='task')prefix.push('--record');
-  const seen=new Set<string>();let files=0,tests=0;
+  const seen=new Set<string>();let files=0,tests=0,writes=0;
   while(i<args.length){
     const flag=args[i++],value=args[i++];
     if(!value||value.startsWith('-')||value.length>4096||/[\x00-\x1f\x7f-\x9f]/.test(value))throw usage();
@@ -30,11 +30,14 @@ export function parseLaunch(args:readonly string[]):Launch{
     }else{
       if(flag==='--context'){if(++files>8)throw usage();}
       else if(flag==='--verify-test'&&mode!=='plan'){if(++tests>3||!/\.(?:test|spec)\.(?:js|mjs|cjs)$/i.test(value)||/[*?[\]{}]/.test(value))throw usage();}
+      else if(mode==='auto'&&flag==='--write-file'){if(++writes>8)throw usage();}
+      else if(mode==='auto'&&(flag==='--openspec-script'||flag==='--change')&&!seen.has(flag))seen.add(flag);
       else throw usage();
     }
     prefix.push(flag,value);
   }
   if(mode==='task'&&!tests)throw usage();
+  if(mode==='auto'&&(seen.has('--openspec-script')||seen.has('--change')||writes)&&!(seen.has('--openspec-script')&&seen.has('--change')&&writes&&files&&tests))throw usage();
   return Object.freeze({mode,prefix:Object.freeze(prefix),preview:false});
 }
 export function promptArgs(launch:Launch,prompt:string){
@@ -125,7 +128,7 @@ export function preferenceArgs(text:string):string[]{
  * events never resolve gates. View navigation is presentation only. */
 export class TuiSession{
   view:View='session';
-  output=empty();diagnostic=empty();queries:Partial<Record<View,BufferView>>={};
+  output=empty();executorOutput=empty();diagnostic=empty();queries:Partial<Record<View,BufferView>>={};
   observation=blankObservation();
   lastPrompt='';notice='Listo. Cada envío inicia una nueva invocación.';
   result?:ApplicationResult;
@@ -205,7 +208,7 @@ export class TuiSession{
     await this.pending;
   }
   private resetRun(prompt:string){
-    this.view='session';this.lastPrompt=safeText(prompt);this.output=empty();this.diagnostic=empty();this.observation=blankObservation();this.result=undefined;
+    this.view='session';this.lastPrompt=safeText(prompt);this.output=empty();this.executorOutput=empty();this.diagnostic=empty();this.observation=blankObservation();this.result=undefined;
     this.showDiagnostics=false;this.assessment=undefined;this.route=undefined;this.plan=undefined;this.planDecision=undefined;this.execution=undefined;this.tests=[];this.verification=undefined;
   }
   submit(prompt:string){
@@ -308,6 +311,7 @@ export class TuiSession{
         if(view==='session')append(event.channel==='output'?this.output:this.diagnostic,event.text);
         else append(this.queries[view]!,event.text);
       }else if(event.kind==='observation'&&view==='session')updateObservation(this.observation,event.event);
+      else if(event.kind==='agent-text'&&view==='session')append(this.executorOutput,event.text);
       else if(event.kind==='presentation')this.present(event.data,view);
       // A settled event is informational; actual ownership ends only when the
       // runner promise (including cleanup) settles.
