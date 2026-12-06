@@ -1,5 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {readConfigSnapshot} from '../configuration/file.ts';
 
 export type ConnectorKind = 'memory' | 'mcp' | 'sdd' | 'rag';
 export type ConnectorPolicy = Readonly<{
@@ -22,13 +21,10 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
  * Missing file preserves legacy explicit selection. Invalid policy fails closed for connectors.
  */
 export function readConnectorPolicy(agentDir: string): ConnectorPolicy {
-  let raw: string;
-  try { raw = readFileSync(join(agentDir, 'connectors.json'), 'utf8'); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { schema: 1 };
-    throw new Error('No se pudo leer connectors.json del usuario.');
-  }
-  return parseConnectorPolicy(raw);
+  let raw:string|null;
+  try{raw=readConfigSnapshot(agentDir,'connectors.json').raw;}
+  catch{throw new Error('connectors.json inválido o no legible.');}
+  return raw===null?{schema:1}:parseConnectorPolicy(raw);
 }
 
 export function parseConnectorPolicy(raw:string):ConnectorPolicy {

@@ -1,10 +1,10 @@
-import { readRagDevConfig } from '../rag/config.ts';
-import { readMemoryConfig } from '../memory/config.ts';
+import {resolveMemoryCapability,resolveRagCapability,type CapabilityResolution} from './capabilities.ts';
 import { parseMcpServer, readMcpRegistry } from './mcp-config.ts';
 import { connectorEnabled, connectorIdentifier, readConnectorPolicy } from './policy.ts';
 
 type Status = 'disabled' | 'not-configured' | 'configured' | 'invalid' | 'selection-required';
 type McpEntry = { name: string; status: Status; toolCount?: number };
+const registryStatus=(status:CapabilityResolution['status']):Status=>status==='configured'||status==='disabled'||status==='not-configured'||status==='selection-required'?status:'invalid';
 
 /** Static inventory, not a health check. No commands, arguments, scopes or credentials in output.
  * A malformed connector registration does not hide unrelated capabilities.
@@ -13,8 +13,7 @@ export function listConnectors(cwd: string, agentDir: string) {
   const policy = readConnectorPolicy(agentDir);
   let memory: Status = 'disabled';
   if (connectorEnabled(policy,'memory')) {
-    try { memory = readMemoryConfig(cwd,agentDir) ? 'configured' : 'not-configured'; }
-    catch { memory = 'invalid'; }
+    memory=registryStatus(resolveMemoryCapability({cwd,agentDir},'optional').resolution.status);
   }
   let mcp: Status = 'disabled';
   const servers: McpEntry[] = [];
@@ -34,8 +33,7 @@ export function listConnectors(cwd: string, agentDir: string) {
   }
   let rag:Status='disabled';
   if(connectorEnabled(policy,'rag')){
-    try{rag=readRagDevConfig(cwd,agentDir)?'configured':'not-configured';}
-    catch{rag='invalid';}
+    rag=registryStatus(resolveRagCapability({cwd,agentDir},'optional').resolution.status);
   }
   const sdd: Status = connectorEnabled(policy,'sdd') ? 'selection-required' : 'disabled';
   return {

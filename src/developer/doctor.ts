@@ -1,5 +1,4 @@
-import {join} from 'node:path';
-import {modelRoles,resolveModelPreference,resolveProviderPreference,mergeSettings,readConfiguration,type ModelRole,type PreferenceSource} from '../config.ts';
+import {modelRoles,resolveModelPreference,resolveProviderPreference,readSettingsSources,readConfiguration,type ModelRole,type PreferenceSource} from '../config.ts';
 import {describeFailure} from '../reliability/failure.ts';
 import {readOperationLimits} from '../reliability/operation-budget.ts';
 import {readDeadlineMs} from '../reliability/deadline.ts';
@@ -7,7 +6,7 @@ import {workspaceLockStatus} from '../reliability/workspace-lock.ts';
 import {listConnectors} from '../connectors/registry.ts';
 import {readStorageLimits} from '../telemetry/storage.ts';
 import {availableSubscriptionModels,type BasicModel,type ModelCatalog} from '../model-selection.ts';
-import {readConfigSnapshot,settingsFrom,policyFrom,safeLabel} from './preferences.ts';
+import {safeLabel} from './preferences.ts';
 import {resolveRuntime} from '../configuration/service.ts';
 import {resolveRuntimePreferences,type RuntimeRow} from '../configuration/runtime-settings.ts';
 
@@ -22,10 +21,7 @@ function supportedNode(version:string){
   return !!m&&(Number(m[1])>22||Number(m[1])===22&&Number(m[2])>=19);
 }
 export function readDeveloperSettings(location:Environment){
-  const userSnapshot=readConfigSnapshot(location.agentDir,'config.json');
-  const projectSnapshot=readConfigSnapshot(join(location.cwd,'.your-gear'),'config.json',false);
-  const user=settingsFrom(userSnapshot),project=settingsFrom(projectSnapshot);
-  const merged=mergeSettings(user,project);
+  const {user,project,merged,userPresent,projectPresent}=readSettingsSources(location.cwd,location.agentDir);
   const roles:RoleView[]=modelRoles.map(role=>{
     try{
       const config=readConfiguration(['diagnostic'],location.env,merged,role);
@@ -36,7 +32,7 @@ export function readDeveloperSettings(location:Environment){
     }catch(error){return {role,status:'error',failureCode:describeFailure(error).code};}
   });
   const mode=location.env.YOUR_GEAR_AUTH_MODE?.trim()||'pi-subscription';
-  return {userPresent:userSnapshot.raw!==null,projectPresent:projectSnapshot.raw!==null,roles,
+  return {userPresent,projectPresent,roles,
     authMode:mode==='pi-subscription'||mode==='api-key'?mode:'invalid',
     apiKeyConfigured:mode==='api-key'&&!!location.env.YOUR_GEAR_API_KEY?.trim()};
 }
@@ -75,8 +71,7 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
   }catch{add('workspace','error','No se pudo inspeccionar el lock.','your-gear workspace status');}
   let connectors:ReturnType<typeof listConnectors>|undefined;
   try{
-    // Verify policy is readable before inventory; do not emit registry paths or command lines.
-    policyFrom(readConfigSnapshot(location.agentDir,'connectors.json'));
+    // Inventory uses the same bounded policy and registry readers as preflight.
     connectors=listConnectors(location.cwd,location.agentDir);
     // A registered name is local metadata; constrain the report shape.
     connectors={...connectors,mcp:{...connectors.mcp,servers:connectors.mcp.servers.filter(s=>s.name.length<=64).slice(0,128)}};

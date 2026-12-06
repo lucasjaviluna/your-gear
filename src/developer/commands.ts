@@ -5,8 +5,9 @@ import {diagnose,formatDoctor,readDeveloperSettings,type Environment} from './do
 import type {BasicModel,ModelCatalog} from '../model-selection.ts';
 import {editRuntimeFile,isRuntimeKey,parseRuntimeFile} from '../configuration/runtime-settings.ts';
 import {resolveRuntime} from '../configuration/service.ts';
+import {configurationSchema} from '../configuration/catalog.ts';
 
-const usage=()=>new Error('Uso: your-gear setup [--preview] | doctor [--models] [--json] | config show | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config connector memory|mcp|sdd|rag on|off [MCP_NAME]');
+const usage=()=>new Error('Uso: your-gear setup [--preview] | doctor [--models] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config connector memory|mcp|sdd|rag on|off [MCP_NAME]');
 type Ports=Environment&{signal:AbortSignal;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
   catalog?:()=>Promise<ModelCatalog<BasicModel>>};
 type Result={output:unknown;exitCode:number;text?:boolean};
@@ -58,6 +59,7 @@ function editModel(settings:FileSettings,role:ModelRole,model:string):FileSettin
   return next;
 }
 async function config(args:readonly string[],ports:Ports):Promise<Result>{
+  if(args.length===1&&args[0]==='schema')return {output:configurationSchema(),exitCode:0};
   if(args.length===1&&args[0]==='show'){
     // One snapshot for effective settings and diagnostics; malformed config remains diagnosable.
     const report=await diagnose(ports,ports.signal);

@@ -1,40 +1,12 @@
-import {closeSync,constants,fstatSync,fsyncSync,lstatSync,mkdirSync,openSync,readSync,renameSync,rmdirSync,unlinkSync,writeFileSync,linkSync,type Stats} from 'node:fs';
+import {closeSync,constants,fsyncSync,mkdirSync,openSync,renameSync,rmdirSync,unlinkSync,writeFileSync,linkSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {parseFileSettings,type FileSettings} from '../config.ts';
 import {parseConnectorPolicy,type ConnectorPolicy} from '../connectors/policy.ts';
 import {parseRuntimeFile,type RuntimeFile} from '../configuration/runtime-settings.ts';
+import {readConfigSnapshot,directory,fail,MAX_BYTES,type PreferenceFile,type Snapshot} from '../configuration/file.ts';
+export {readConfigSnapshot} from '../configuration/file.ts';
 
-const MAX_BYTES=32*1024;
-type Name='config.json'|'connectors.json'|'runtime.json';
-type Snapshot={raw:string|null;dev?:number;ino?:number};
-const fail=()=>new Error('Configuración local insegura, ilegible o modificada. Revisá el archivo antes de continuar.');
-function stat(path:string):Stats|undefined{
-  try{return lstatSync(path);}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return undefined;throw fail();}
-}
-const owned=(s:Stats)=>typeof process.getuid!=='function'||s.uid===process.getuid();
-function directory(path:string,user:boolean,create=false):Stats|undefined{
-  let s=stat(path);
-  if(!s&&create){try{mkdirSync(path,{mode:0o700});}catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw fail();}s=stat(path);}
-  if(s&&(!s.isDirectory()||(user&&(!owned(s)||(process.platform!=='win32'&&(s.mode&0o022)!==0)))))throw fail();
-  return s;
-}
-export function readConfigSnapshot(dir:string,name:Name,user=true):Snapshot{
-  if(!directory(dir,user))return {raw:null};
-  const path=join(dir,name),before=stat(path);
-  if(!before)return {raw:null};
-  if(!before.isFile()||before.nlink!==1||before.size>MAX_BYTES||(user&&(!owned(before)||(process.platform!=='win32'&&(before.mode&0o022)!==0))))throw fail();
-  const fd=openSync(path,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
-  try{
-    const opened=fstatSync(fd);
-    if(!opened.isFile()||opened.nlink!==1||opened.dev!==before.dev||opened.ino!==before.ino||opened.size>MAX_BYTES||(user&&(!owned(opened)||(process.platform!=='win32'&&(opened.mode&0o022)!==0))))throw fail();
-    const buffer=Buffer.alloc(MAX_BYTES+1);let used=0;
-    while(used<buffer.length){const n=readSync(fd,buffer,used,buffer.length-used,null);if(!n)break;used+=n;}
-    const after=fstatSync(fd);
-    if(used>MAX_BYTES||used!==opened.size||after.size!==opened.size||after.mtimeMs!==opened.mtimeMs||after.nlink!==1)throw fail();
-    return {raw:new TextDecoder('utf-8',{fatal:true}).decode(buffer.subarray(0,used)),dev:opened.dev,ino:opened.ino};
-  }catch{throw fail();}finally{closeSync(fd);}
-}
 export function settingsFrom(snapshot:Snapshot):FileSettings{
   if(snapshot.raw===null)return {};
   try{return parseFileSettings(snapshot.raw,'config.json');}catch{throw new Error('config.json inválido. Solo se admiten provider, model y preferencias de agentes.');}
@@ -59,7 +31,7 @@ export function assertPolicyLabels(policy:ConnectorPolicy){
 }
 /** Only the user directory and the three preference files can be edited.
  * No credentials, registries, project files or workspace locks are written. */
-export async function commitPreference(options:{agentDir:string;name:Name;before:Snapshot;next:FileSettings|ConnectorPolicy|RuntimeFile;signal:AbortSignal;
+export async function commitPreference(options:{agentDir:string;name:PreferenceFile;before:Snapshot;next:FileSettings|ConnectorPolicy|RuntimeFile;signal:AbortSignal;
   interactive:boolean;approve:(description:string)=>Promise<boolean>}){
   const {agentDir,name,before,next,signal}=options;
   checkNotCancelled(signal);
