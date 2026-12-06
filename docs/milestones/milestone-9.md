@@ -19,8 +19,8 @@ Se avanza en Hito 9 tras integración del Hito 8 (PR #56, CI 47320463143), por d
 | 9.C.1 | Progreso, agentes, planes, herramientas y evidencia en tiempo real | Integrado (PR #59) |
 | 9.C.2 | Revisiones, approvals, rutas alternativas, errores y cancelación | Integrado (PR #59) |
 | 9.C.3 | Historial, recuperación, métricas, accesibilidad y compatibilidad de terminales | Integrado (PR #59) |
-| 9.D.1 | Servicio centralizado de configuración, schema tipado y resolución de precedencia | Primera entrega integrada (PR #66); segunda en revisión |
-| 9.D.2 | Settings Center TUI: formularios, selectores, validación y origen efectivo | Aprobado; pendiente |
+| 9.D.1 | Servicio centralizado de configuración, schema tipado y resolución de precedencia | Integrado (PR #66/#67); aceptación real pendiente |
+| 9.D.2 | Settings Center TUI: formularios, selectores, validación y origen efectivo | Primera entrega en revisión |
 | 9.D.3 | First Run Wizard, autenticación guiada y almacenamiento seguro de credenciales | Aprobado; pendiente |
 | 9.D.4 | Configuración completa de proveedores y modelos por agente | Aprobado; pendiente |
 | 9.D.5 | Registro, configuración y diagnóstico de MCP, memoria, RAG y OpenSpec | Aprobado; pendiente |
@@ -447,6 +447,10 @@ Primera entrega integrada mediante PR #66; CI main [47592613067](https://github.
 - Compatibilidad: no cambia formatos ni precedencia; archivos inseguros, demasiado grandes o enlaces antes tolerados por lectores antiguos pasan a error explícito. No se promete sandbox ni verificación de ACL Windows. No se modifica la escritura de registros ni se ejecutan conectores.
 - Auth sigue externa hasta 9.D.3; formularios 9.D.2, registro/instalación YTK y políticas por proyecto/uso de memoria 9.D.5, edición de ámbito e import/export 9.D.8. No declarar aceptado por código o CI; queda revisión de catálogo frente a uso real y aceptación del candidato.
 
+### 9.D.2 — Primera entrega: Settings Center navegable
+
+F7 en Config abre el centro, consulta Doctor offline y muestra 13 secciones del catálogo; flechas izquierda/derecha cambian sección, arriba/abajo opción, Enter abre edición, Esc cancela/retorna. F5 actualiza y F6 consulta catálogo Pi explícitamente. El editor muestra valor efectivo, origen (precedencia general para conectores), ámbito, descripción y momento de aplicación; booleanos y modelos observados se seleccionan con flechas, los otros valores se ingresan como texto/entero validado. F8 hereda en modelo/runtime; F9 permite ID de modelo manual cuando hay catálogo. Enter remite intención tipada al servicio existente con gate exacto; rechazo o error no autoriza ni escribe, éxito refresca Doctor. No se requiere JSON en el recorrido TUI. Solo una invocación activa, no acepta edición en gate o ejecución. Layout acotado y scroll, incluso terminal estrecha. El panel de diagnóstico muestra errores accionables; en registros externos/auth/workflows todavía solo información, no editar secretos, rutas ni permisos inexistentes. No implementar instalación, nuevos proveedores o política automática de memoria en este corte; 9.D.3–9.D.8 completan esas capacidades. Pruebas CI y piloto real pendientes.
+
 ### Diseño y flujo de interacción
 
 La TUI consume un servicio compartido, no escribe archivos directamente ni implementa reglas paralelas. No se prescribe biblioteca de formularios, almacén de credenciales específico ni layout definitivo antes de evaluar compatibilidad. Se reutilizan los contratos de preferencias, diagnóstico, conectores, aprobación y runtime existentes.
@@ -595,4 +599,4 @@ El criterio de producto es una experiencia de instalación y uso real: perfil li
 
 No se exige configurar controles internos de seguridad como preferencias desactivables. Las excepciones por limitación externa deben estar justificadas y guiadas desde la TUI. Los tests de unidad/CI son necesarios pero no sustituyen la experiencia de usuario real. El Hito 9.D debe implementarse antes de generar el candidato destinado al piloto integral de preproducción; su aceptación real forma parte de ese piloto y bloquea la decisión de producción de 10.C.4. Se permiten builds de desarrollo y pruebas focalizadas antes de 9.D. La entrega de 9.D.9 debe actualizar matriz/checklist ejecutable de readiness y guía pre-production si existe; esta decisión documental no modifica el gate ejecutable ni acredita resultados.
 
-**Estado:** plan aprobado; primera entrega 9.D.1 integrada, segunda en revisión; 9.D.2–9.D.9 pendientes de implementación y aceptación. No se genera/publica un release.
+**Estado:** plan aprobado; 9.D.1 integrado (PR #66/#67; CI PR #67 exitoso); primera entrega 9.D.2 en revisión; resto de 9.D.2 y 9.D.3–9.D.9 pendientes de implementación/aceptación. No se genera/publica un release.
