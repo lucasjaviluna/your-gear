@@ -46,7 +46,7 @@ Skills y MCP bajo policy, configuración por usuario/proyecto, tests de herramie
 | 3.E.3      | Revisión explícita de artefactos OpenSpec                        | Integrado experimentalmente en [PR #27](https://github.com/lucasjaviluna/your-gear/pull/27)                         |
 | 3.E.4.A    | Planificación SDD desde change completo revisado                 | Integrado en [PR #30](https://github.com/lucasjaviluna/your-gear/pull/30); sin ejecución                            |
 | 3.E.4.B    | Enlace a executor y contrato de verificación con gates propios   | [PR #32](https://github.com/lucasjaviluna/your-gear/pull/32) integrado; CI y caso real de laboratorio aprobados     |
-| 3.E.4.C    | Verificación SDD, sync/archive evaluados por separado            | Trazabilidad integrada (#77, CI verde); compatibilidad REMOVED/RENAMED y evaluación estática de lifecycle en revisión; aceptación real pendiente                  |
+| 3.E.4.C    | Verificación SDD, sync/archive evaluados por separado            | Trazabilidad integrada (#77, CI verde); compatibilidad REMOVED/RENAMED y evaluación estática de lifecycle integradas (#78; CI verde); aceptación real pendiente                  |
 
 Los PR #13–24, #26–30 y #32 están integrados; #25 se cerró sin merge por quedar reemplazado por #26/#27. El detalle de CI y alcance se conserva en [seguimiento del Hito 3](milestones/milestone-3.md). El modo directo permanece por defecto, task y SDD son optativos y experimentales. YTK sigue siendo opcional ([ADR-004](adr/ADR-004-optional-agent-memory.md)). `openspec plan` no ejecuta cambios; `openspec run` usa gates propios y un scope explícito de escritura. No sincroniza ni archiva specs.
 
@@ -173,3 +173,7 @@ Se prioriza cerrar la deuda funcional de Hito 3 antes de continuar 9.D.5.B, por 
 ### Continuación de cierre 3.E.4.C
 
 PR #77 integrado (CI 47714210667 verde). Se amplía el parser para REMOVED con encabezado/lista y RENAMED FROM/TO; las operaciones documentales tienen IDs de trazabilidad propios, sin inventar escenarios. Evaluación de fuente de OpenSpec 2.2.0: Sync es workflow de agente, Archive fusiona y mueve archivos. Se propone mantenerlos externos y explícitos en v0.1; no se habilitan mutaciones implícitas. Ver [evaluación y laboratorio](spikes/openspec-lifecycle-evaluation.md). CI de compatibilidad, aceptación real, A7 y evaluación de 28 casos pendientes.
+
+### Preparación de aceptación real del Hito 3 (2026-12-06)
+
+PR #78 integrado, CI 47715306133 verde. El [piloto de cierre](spikes/milestone-3-closure-pilot.md) reúne A7 y trazabilidad SDD mediante la TUI del candidato instalado; el benchmark ampliado genera JSON por caso con identidad de modelo, hashes y métricas, y permite seleccionar la entrada JS instalada. Se conserva la decisión de alcance Sync/Archive y su laboratorio externo pendientes. No se acredita una nueva ejecución real. No altera el requisito de terminar 9.D antes del piloto integral de producción.
