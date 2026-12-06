@@ -27,5 +27,7 @@ export type Presentation=
   | {kind:'workflow';value:WorkflowRecord}
   | {kind:'reconciliation';value:ReturnType<typeof inspectReconciliation>}
   | {kind:'metrics';value:TelemetryHistory}
-  | {kind:'doctor';value:DoctorReport};
+  | {kind:'doctor';value:DoctorReport}
+  | {kind:'component-phase';value:import('./components/install.ts').InstallPhase}
+  | {kind:'component-install';value:Awaited<ReturnType<typeof import('./components/install.ts').installYtk>>};
 export function testSummary({path,status,exitCode,outputTruncated}:TestEvidence):TestSummary{return {path,status,exitCode,outputTruncated};}
