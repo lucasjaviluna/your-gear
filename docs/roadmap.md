@@ -65,7 +65,7 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 | 6    | Reliability & Resilience   | 6.A–C integrados; CI verde; aceptación real pendiente |
 | 7    | Advanced Context & Memory  | 7.A–B y 7.C laboratorio integrados; RAG productivo y aceptación pendientes |
 | 8    | Telemetry & Observability  | 8.A–C integrados; piloto pendiente |
-| 9    | Developer Experience & TUI | 9.A–C integrados; 9.D aprobado; 9.D.1 integrado (PR #66/#67); 9.D.2 integrado (#68/#69); 9.D.3.A integrado (#70); 9.D.3.B modo integrado (#71); almacén Linux integrado (#72); Credential Store multiplataforma integrado (#73); 9.D.4 integrado (PR #74; CI verde); 9.D.5.A inventario integrado (#75); verificación de releases en revisión; aceptación real pendiente |
+| 9    | Developer Experience & TUI | 9.A–C integrados; 9.D aprobado; 9.D.1 integrado (PR #66/#67); 9.D.2 integrado (#68/#69); 9.D.3.A integrado (#70); 9.D.3.B modo integrado (#71); almacén Linux integrado (#72); Credential Store multiplataforma integrado (#73); 9.D.4 integrado (PR #74; CI verde); 9.D.5.A inventario y verificación integrados (#75/#76); descarga 9.D.5.B.1 en revisión; aceptación real pendiente |
 | 10   | Production Readiness       | 10.A/B integrados; 10.C.1–4 en revisión; piloto integral y release bloqueados por 9.D y aceptación real |
 
 Los siguientes cortes son una descomposición inicial de la visión acordada. El alcance exacto y las pruebas se detallarán antes de implementar cada uno; no implican una API, dependencia o biblioteca elegida.
@@ -181,3 +181,7 @@ PR #78 integrado, CI 47715306133 verde. El [piloto de cierre](spikes/milestone-3
 ### Seguimiento de cierre Hito 3
 
 PR #79 integrado, CI 47716101329 verde. Ajuste de consulta de trazabilidad SDD en la vista Plan de la TUI en revisión para facilitar el piloto instalado. Se mantienen pendientes A7, evaluación real de 28 casos, SDD real y decisión explícita de alcance lifecycle. No se declara Hito 3 aceptado ni se amplía su workflow.
+
+### Retoma del Hito 9 (2026-12-06)
+
+Por decisión del usuario, se retoma 9.D antes de obtener la aceptación manual de Hito 3. PR #80 integrado, CI 47717308878 verde; A7, benchmark 28 casos, SDD real y decisión de lifecycle siguen pendientes, sin ampliar alcance. 9.D.5.A inventario y verificador integrados; #76 CI 47709351469 verde. 9.D.5.B.1 transporte HTTPS acotado y verificación de metadata antes de transferir archive, en revisión. B.2 extracción/staging y B.3 UI/instalación autorizada posteriores; no activar sin raíz independiente y compatibilidad. Hito 7 mantiene pendientes anteriores.
