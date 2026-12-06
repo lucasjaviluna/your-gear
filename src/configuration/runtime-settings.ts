@@ -73,7 +73,7 @@ export function editRuntimeFile(file:RuntimeFile,key:RuntimeKey,raw:string):Runt
   }
   return parseRuntimeFile(JSON.stringify({schema:1,values}));
 }
-export type RuntimeRow=Readonly<{key:RuntimeKey;source:'environment'|'user'|'default';value:Scalar|null;status:'valid'|'invalid';scope:'user';sensitivity:'non-secret';apply:Field['apply']}>;
+export type RuntimeRow=Readonly<{key:RuntimeKey;source:'environment'|'user'|'default';value:Scalar|null;stored?:Scalar;status:'valid'|'invalid';scope:'user';sensitivity:'non-secret';apply:Field['apply']}>;
 /** Narrow projection: never copy arbitrary process environment or auth secrets.
  * Expose only validated values in rows, not raw invalid numeric overrides. */
 export function resolveRuntimePreferences(values:RuntimePreferences,env:NodeJS.ProcessEnv){
@@ -81,7 +81,7 @@ export function resolveRuntimePreferences(values:RuntimePreferences,env:NodeJS.P
   const rows:RuntimeRow[]=runtimeKeys.map(key=>{
     const field:Field=runtimeSchema[key];
     if(env[field.env]!==undefined)effective[field.env]=env[field.env];
-    const raw=effective[field.env];
+    const raw=effective[field.env],stored=values[key];
     const source:RuntimeRow['source']=env[field.env]!==undefined?'environment':values[key]!==undefined?'user':'default';
     let value:Scalar|null=field.default,status:RuntimeRow['status']='valid';
     if(raw!==undefined){
@@ -90,8 +90,8 @@ export function resolveRuntimePreferences(values:RuntimePreferences,env:NodeJS.P
       else if(/^(0|[1-9][0-9]{0,7})$/.test(raw)&&validValue(field,Number(raw)))value=Number(raw);
       else{value=null;status='invalid';}
     }
-    if(key==='tuiColor'&&env.NO_COLOR!==undefined){effective.NO_COLOR=env.NO_COLOR;return Object.freeze({key,source:'environment',value:false,status,scope:'user',sensitivity:'non-secret',apply:field.apply});}
-    return Object.freeze({key,source,value,status,scope:'user',sensitivity:'non-secret',apply:field.apply});
+    if(key==='tuiColor'&&env.NO_COLOR!==undefined){effective.NO_COLOR=env.NO_COLOR;return Object.freeze({key,source:'environment',value:false,stored,status,scope:'user',sensitivity:'non-secret',apply:field.apply});}
+    return Object.freeze({key,source,value,stored,status,scope:'user',sensitivity:'non-secret',apply:field.apply});
   });
   return Object.freeze({env:Object.freeze(effective),rows:Object.freeze(rows)});
 }

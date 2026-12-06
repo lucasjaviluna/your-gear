@@ -7,7 +7,7 @@ import {editRuntimeFile,isRuntimeKey,parseRuntimeFile} from '../configuration/ru
 import {resolveRuntime} from '../configuration/service.ts';
 import {configurationSchema} from '../configuration/catalog.ts';
 
-const usage=()=>new Error('Uso: your-gear setup [--preview] | doctor [--models] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config connector memory|mcp|sdd|rag on|off [MCP_NAME]');
+const usage=()=>new Error('Uso: your-gear setup [--preview] | doctor [--models] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME]');
 type Ports=Environment&{signal:AbortSignal;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
   catalog?:()=>Promise<ModelCatalog<BasicModel>>};
 type Result={output:unknown;exitCode:number;text?:boolean};
@@ -63,7 +63,7 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
   if(args.length===1&&args[0]==='show'){
     // One snapshot for effective settings and diagnostics; malformed config remains diagnosable.
     const report=await diagnose(ports,ports.signal);
-    return {output:{settings:report.settings??null,connectors:report.connectors??null,runtime:report.runtime??null,checks:report.checks},exitCode:report.summary.errors?1:0};
+    return {output:{settings:report.settings??null,connectors:report.connectors??null,connectorPolicy:report.connectorPolicy??null,runtime:report.runtime??null,checks:report.checks},exitCode:report.summary.errors?1:0};
   }
   if(args[0]==='runtime'){
     if(args.length!==3||!isRuntimeKey(args[1]))throw usage();
@@ -98,10 +98,14 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
   }
   if(args[0]==='connector'){
     const kind=args[1] as ConnectorKind,name=args[3],flag=args[2];
-    if(!['memory','mcp','sdd','rag'].includes(kind)||!['on','off'].includes(flag)||args.length!==3&&args.length!==4||
+    if(!['memory','mcp','sdd','rag'].includes(kind)||!['on','off','--inherit'].includes(flag)||args.length!==3&&args.length!==4||
       args.length===4&&(kind!=='mcp'||!connectorIdentifier(name)||name.length>64))throw usage();
     const before=readConfigSnapshot(ports.agentDir,'connectors.json'),policy=policyFrom(before);
-    const next:ConnectorPolicy=name?{...policy,mcpServers:{...policy.mcpServers,[name]:flag==='on'}}:{...policy,[kind]:flag==='on'};
+    let next:ConnectorPolicy;
+    if(flag==='--inherit'){
+      if(name){const servers={...policy.mcpServers};delete servers[name];const {mcpServers:_,...rest}=policy;next=Object.keys(servers).length?{...rest,mcpServers:servers}:rest;}
+      else{const {[kind]:_,...rest}=policy;next=rest;}
+    }else next=name?{...policy,mcpServers:{...policy.mcpServers,[name]:flag==='on'}}:{...policy,[kind]:flag==='on'};
     const status=await commitPreference({...ports,name:'connectors.json',before,next});
     return {output:{status,kind,...(name?{name}:{}),enabled:connectorEnabled(status==='rejected'?policy:next,kind,name),
       note:'Solo elegibilidad; no se inicia, registra ni autoriza un conector. RAG es laboratorio sintético.',next:'your-gear connectors list'},exitCode:status==='rejected'?1:0};

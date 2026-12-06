@@ -4,6 +4,7 @@ import {readOperationLimits} from '../reliability/operation-budget.ts';
 import {readDeadlineMs} from '../reliability/deadline.ts';
 import {workspaceLockStatus} from '../reliability/workspace-lock.ts';
 import {listConnectors} from '../connectors/registry.ts';
+import {connectorEnabled,connectorIdentifier,readConnectorPolicy,type ConnectorKind} from '../connectors/policy.ts';
 import {readStorageLimits} from '../telemetry/storage.ts';
 import {availableSubscriptionModels,type BasicModel,type ModelCatalog} from '../model-selection.ts';
 import {safeLabel} from './preferences.ts';
@@ -22,6 +23,8 @@ function supportedNode(version:string){
 }
 export function readDeveloperSettings(location:Environment){
   const {user,project,merged,userPresent,projectPresent}=readSettingsSources(location.cwd,location.agentDir);
+  const storedLabel=(value:string|undefined,max=128)=>value===undefined?null:safeLabel(value,max)?value:undefined;
+  const stored={provider:storedLabel(user.provider,64),models:modelRoles.map(role=>({role,value:storedLabel(role==='default'?user.model:user.agents?.[role]?.model)}))};
   const roles:RoleView[]=modelRoles.map(role=>{
     try{
       const config=readConfiguration(['diagnostic'],location.env,merged,role);
@@ -32,12 +35,21 @@ export function readDeveloperSettings(location:Environment){
     }catch(error){return {role,status:'error',failureCode:describeFailure(error).code};}
   });
   const mode=location.env.YOUR_GEAR_AUTH_MODE?.trim()||'pi-subscription';
-  return {userPresent,projectPresent,roles,
+  return {userPresent,projectPresent,roles,stored,
     authMode:mode==='pi-subscription'||mode==='api-key'?mode:'invalid',
     apiKeyConfigured:mode==='api-key'&&!!location.env.YOUR_GEAR_API_KEY?.trim()};
 }
 /** Local diagnostic is independent of model credentials and budgets. Optional catalog
  * check uses Pi's own subscription path, without prompts or paid API fallback. */
+type ConnectorPreferenceView={kind:ConnectorKind;server?:string;stored:boolean|null;enabled:boolean;source:'user'|'default'|'global-deny'};
+export function connectorPreferences(agentDir:string,observed:readonly string[]=[]):ConnectorPreferenceView[]{
+  const policy=readConnectorPolicy(agentDir);
+  const rows:ConnectorPreferenceView[]=(['memory','mcp','sdd','rag'] as const).map(kind=>({kind,stored:policy[kind]??null,enabled:connectorEnabled(policy,kind),source:policy[kind]===undefined?'default':'user'}));
+  const names=[...new Set([...Object.keys(policy.mcpServers??{}),...observed])].filter(name=>connectorIdentifier(name)&&name.length<=64).sort().slice(0,128);
+  for(const server of names){const stored=policy.mcpServers&&Object.hasOwn(policy.mcpServers,server)?policy.mcpServers[server]:null;
+    rows.push({kind:'mcp',server,stored,enabled:connectorEnabled(policy,'mcp',server),source:policy.mcp===false?'global-deny':stored===null?'default':'user'});}
+  return rows;
+}
 export async function diagnose(location:Environment,signal:AbortSignal,catalog?:()=>Promise<ModelCatalog<BasicModel>>){
   const checks:Check[]=[];
   const add=(id:string,status:Status,message:string,action?:string)=>checks.push({id,status,message,...(action?{action}:{})});
@@ -81,6 +93,9 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
         status+' (solo configuración, no salud ni permiso).',status==='invalid'?'Revisar registro y política de usuario.':undefined);
     }
   }catch{add('connectors','error','Política/registro de conectores no inspeccionable.','Revisar connectors.json y registros de usuario.');}
+  let connectorPolicy:ConnectorPreferenceView[]|undefined;
+  try{connectorPolicy=connectorPreferences(location.agentDir,connectors?.mcp.servers.map(s=>s.name));}
+  catch{/* invalid policy already reported by inventory */}
   let availableModels:string[]|undefined;
   if(catalog){
     abort();
@@ -101,7 +116,7 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
     }
   }
   abort();
-  return {schema:1 as const,scope:'configuration-diagnostic' as const,checks,settings,connectors,availableModels,runtime,
+  return {schema:1 as const,scope:'configuration-diagnostic' as const,checks,settings,connectors,connectorPolicy,availableModels,runtime,
     summary:{errors:checks.filter(c=>c.status==='error').length,warnings:checks.filter(c=>c.status==='warning').length,notChecked:checks.filter(c=>c.status==='not-checked').length}};
 }
 export type DoctorReport=Awaited<ReturnType<typeof diagnose>>;

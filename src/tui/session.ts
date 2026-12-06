@@ -280,11 +280,11 @@ export class TuiSession{
     s.editor=undefined;this.settingsError='';this.doctor=undefined;this.notify();
     const result=await this.query(args,'settings');
     if(this.closed||this.settingsCenter!==s||this.active)return result;
-    if(result?.exitCode===0){await this.refresh();this.setNotice('Preferencia procesada; revisá el origen efectivo y el diagnóstico.');}
+    if(result?.exitCode===0){const refreshed=await this.refresh();if(!this.closed&&this.settingsCenter===s)this.setNotice(refreshed?.exitCode===0?'Preferencia procesada; revisá el origen efectivo.':'Preferencia procesada; diagnóstico con avisos/errores o no disponible.');}
     else{this.settingsError='Cambio no aplicado o invocación fallida. F5 vuelve a consultar.';this.notify();}
     return result;
   }
-  editPreferences(){if(!this.closed&&!this.active&&!this.gate&&this.view==='settings'){this.preferencesEditing=true;this.notify();}}
+  editPreferences(){if(!this.closed&&!this.active&&!this.gate&&this.view==='settings'&&!this.settingsCenter){this.preferencesEditing=true;this.notify();}}
   savePreferences(text:string){
     if(this.closed||this.active||!this.preferencesEditing)return;
     let args:string[];try{args=preferenceArgs(text);}catch{this.setNotice('Preferencia inválida. Usá un array JSON de model/provider/connector.');return;}

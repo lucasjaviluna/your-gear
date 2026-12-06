@@ -56,7 +56,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
     if(lastView!==session.view){lastView=session.view;offset=undefined;}
     const settingsEditor=session.settingsCenter?.editor;
     const form=session.draft?.step??(settingsEditor?'setting:'+settingsEditor.field.id+':'+(settingsEditor.choices.length?'choice':'input'):session.preferencesEditing?'preferences':session.exportEditing?'endpoint':'');
-    if(form!==lastForm){lastForm=form;composer.setValue('');offset=session.settingsCenter?0:undefined;}
+    if(form!==lastForm){lastForm=form;composer.setValue(settingsEditor&&!settingsEditor.choices.length&&safeInput(settingsEditor.initial)?settingsEditor.initial:'');offset=session.settingsCenter?0:undefined;}
     tui.requestRender();
   });
   const color=runtimeEnv.NO_COLOR===undefined&&runtimeEnv.YOUR_GEAR_TUI_COLOR!=='0';
