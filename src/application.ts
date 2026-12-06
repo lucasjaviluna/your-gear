@@ -93,6 +93,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       askSecret:ports.askSecret?description=>ports.askSecret!(description,controller.signal,()=>controller.abort()):undefined,
       credentialStore:nativeCredentialStore(),
       catalog:async()=>{const {ModelRuntime}=await import('@earendil-works/pi-coding-agent');return ModelRuntime.create();},
+      apiCatalog:async()=>{const {ModelRuntime}=await import('@earendil-works/pi-coding-agent');const agentDir=join(homedir(),'.your-gear');return ModelRuntime.create({authPath:join(agentDir,'auth.json'),modelsPath:join(agentDir,'models.json')});},
     });
     if(args[0]==='doctor'&&args.includes('--json'))present({kind:'doctor',value:result.output as import('./developer/doctor.ts').DoctorReport});
     ports.output((result.text?String(result.output):JSON.stringify(result.output,null,2))+'\n');

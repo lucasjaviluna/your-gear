@@ -157,6 +157,10 @@ try {
   assert.match(dx(['setup','--automatic'],1).stderr,/terminal interactiva/);
   assert.match(dx(['setup','--model','fixture'],1).stderr,/terminal interactiva/);
   assert.match(dx(['config','model','default','fixture'],1).stderr,/terminal interactiva/);
+  assert.match(dx(['config','role-provider','planner','openai'],1).stderr,/terminal interactiva/);
+  assert.match(dx(['config','provider','--inherit'],1).stderr,/terminal interactiva/);
+  const inactiveApiCatalog=JSON.parse(dx(['doctor','--json','--api-catalog'],1,{YOUR_GEAR_TIMEOUT_MS:'invalid'}).stdout);
+  assert.equal(inactiveApiCatalog.checks.find(c=>c.id==='catalog').status,'not-checked');
   assert.match(dx(['config','auth','api-key'],1).stderr,/terminal interactiva/);
   assert.match(dx(['config','credential','set'],1).stderr,/terminal interactiva/);
   assert.match(dx(['config','credential','check'],1).stderr,/terminal interactiva/);

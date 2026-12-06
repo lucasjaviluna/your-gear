@@ -3,7 +3,7 @@ import {readConfigSnapshot} from './configuration/file.ts';
 import { join } from 'node:path';
 import {resolveAuthPreference,assertAuthProvider,type AuthPreference} from './configuration/authentication.ts';
 
-export const USAGE = 'Uso: your-gear [--persist|--continue] [--skill ruta/SKILL.md] [--mcp servidor] "tu instrucción" | your-gear --auto [--context archivo] [--verify-test archivo] [--openspec-script RUTA_JS --change CHANGE --write-file archivo] -- "tu tarea" | your-gear --analyze-only "tu tarea" | your-gear --review-route "tu tarea" | your-gear --plan [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] "tu tarea" | your-gear --run-task [--record] [--memory] [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] --verify-test archivo [--verify-test otro] "tu tarea" | your-gear --recover | your-gear --recover ID [--memory] [--context archivo] --verify-test archivo [--verify-test otro] ["trabajo pendiente"] | your-gear openspec inspect RUTA_JS CHANGE | your-gear openspec review RUTA_JS CHANGE ARCHIVOS... | your-gear openspec plan RUTA_JS CHANGE ARCHIVOS... | your-gear openspec run RUTA_JS CHANGE --context archivo --write-file archivo --verify-test test.cjs --request "objetivo" | your-gear connectors list | your-gear connectors check [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear connectors probe [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear memory status|list|search CONSULTA|get ID | your-gear memory capture decision|discovery|pattern|preference TITULO CONTENIDO | your-gear workflows | your-gear workflow ID | your-gear workflow reconcile ID [--context archivo] | your-gear telemetry inspect ARCHIVO | your-gear telemetry list [--days N] | your-gear telemetry show RUN_ID | your-gear telemetry report [--days N] | your-gear telemetry prune --days N | your-gear telemetry export json|otlp [--days N] [--endpoint URL] | your-gear tui [--preview|--auto|--plan|--run-task] [--context ARCHIVO] [--verify-test ARCHIVO] | your-gear setup [--preview|--automatic|--model MODEL_ID] | your-gear doctor [--models] [--json] | your-gear config show | your-gear config schema | your-gear config runtime KEY VALUE|--inherit | your-gear config model ROLE MODEL_ID|--inherit | your-gear config provider PROVIDER | your-gear config auth pi-subscription|api-key|--inherit [PROVIDER] | your-gear config credential check|set|remove [PROVIDER] | your-gear config connector KIND on|off|--inherit [MCP_NAME] | your-gear workspace status | your-gear auth status | your-gear models | your-gear --help | your-gear --version';
+export const USAGE = 'Uso: your-gear [--persist|--continue] [--skill ruta/SKILL.md] [--mcp servidor] "tu instrucción" | your-gear --auto [--context archivo] [--verify-test archivo] [--openspec-script RUTA_JS --change CHANGE --write-file archivo] -- "tu tarea" | your-gear --analyze-only "tu tarea" | your-gear --review-route "tu tarea" | your-gear --plan [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] "tu tarea" | your-gear --run-task [--record] [--memory] [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] --verify-test archivo [--verify-test otro] "tu tarea" | your-gear --recover | your-gear --recover ID [--memory] [--context archivo] --verify-test archivo [--verify-test otro] ["trabajo pendiente"] | your-gear openspec inspect RUTA_JS CHANGE | your-gear openspec review RUTA_JS CHANGE ARCHIVOS... | your-gear openspec plan RUTA_JS CHANGE ARCHIVOS... | your-gear openspec run RUTA_JS CHANGE --context archivo --write-file archivo --verify-test test.cjs --request "objetivo" | your-gear connectors list | your-gear connectors check [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear connectors probe [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear memory status|list|search CONSULTA|get ID | your-gear memory capture decision|discovery|pattern|preference TITULO CONTENIDO | your-gear workflows | your-gear workflow ID | your-gear workflow reconcile ID [--context archivo] | your-gear telemetry inspect ARCHIVO | your-gear telemetry list [--days N] | your-gear telemetry show RUN_ID | your-gear telemetry report [--days N] | your-gear telemetry prune --days N | your-gear telemetry export json|otlp [--days N] [--endpoint URL] | your-gear tui [--preview|--auto|--plan|--run-task] [--context ARCHIVO] [--verify-test ARCHIVO] | your-gear setup [--preview|--automatic|--model MODEL_ID] | your-gear doctor [--models|--api-catalog] [--json] | your-gear config show | your-gear config schema | your-gear config runtime KEY VALUE|--inherit | your-gear config model ROLE MODEL_ID|--inherit | your-gear config provider PROVIDER|--inherit | your-gear config role-provider ROLE PROVIDER|--inherit | your-gear config auth pi-subscription|api-key|--inherit [PROVIDER] | your-gear config credential check|set|remove [PROVIDER] | your-gear config connector KIND on|off|--inherit [MCP_NAME] | your-gear workspace status | your-gear auth status | your-gear models | your-gear --help | your-gear --version';
 
 import type {AuthMode} from './configuration/authentication.ts';
 export type {AuthMode} from './configuration/authentication.ts';
@@ -42,6 +42,15 @@ export function resolveProviderPreference(env:NodeJS.ProcessEnv,user:FileSetting
   const candidates:[string|undefined,PreferenceSource][]=[[env.YOUR_GEAR_PROVIDER,'environment'],[project.provider,'project'],[user.provider,'user']];
   for(const [raw,source] of candidates){const value=raw?.trim();if(value)return {value,source};}
   return {value:'openai',source:'default'};
+}
+
+/** A role provider is a constraint on the single authenticated provider, not a route to another account. */
+export function resolveRoleProviderRestriction(role:ModelRole,user:FileSettings={},project:FileSettings={}):Preference<string|undefined>{
+  if(role!=='default'){
+    const p=project.agents?.[role]?.provider?.trim();if(p)return {value:p,source:'project-role'};
+    const u=user.agents?.[role]?.provider?.trim();if(u)return {value:u,source:'user-role'};
+  }
+  return {value:undefined,source:'default'};
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -110,8 +119,8 @@ export function readModelConfiguration(args:readonly string[],env:NodeJS.Process
 
   const provider = resolveProviderPreference(env,settings).value;
   assertAuthProvider(auth,authMode,provider);
-  const agent = role === 'default' ? undefined : settings.agents?.[role];
-  if (agent?.provider && agent.provider.trim() !== provider) {
+  const restriction=resolveRoleProviderRestriction(role,settings).value;
+  if (restriction && restriction !== provider) {
     throw new GearFailure('invalid-configuration', 'El agente debe usar el proveedor de autenticación configurado; no se reutilizan claves entre proveedores.');
   }
   const modelId = resolveModelPreference(role,env,settings).value;

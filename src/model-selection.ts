@@ -17,7 +17,7 @@ export async function availableSubscriptionModels<M extends BasicModel>(runtime:
     'No hay una sesión de suscripción ChatGPT activa en Pi para openai. Ejecutá pi, usá /login y elegí OpenAI → Sign in with ChatGPT; después repetí el comando. La sesión openai-codex es distinta de openai.');
   const available=await runtime.getAvailable('openai');
   const codexIds=new Set(runtime.getModels('openai-codex').map(({id})=>id));
-  return available.filter(({id})=>codexIds.has(id));
+  return available.filter(({id,provider})=>provider==='openai'&&codexIds.has(id));
 }
 
 export async function selectModel<M extends BasicModel>(
@@ -31,13 +31,13 @@ export async function selectModel<M extends BasicModel>(
     await runtime.setRuntimeApiKey(config.provider, config.apiKey);
     if (config.modelId) {
       const model = runtime.getModel(config.provider, config.modelId);
-      if (!model) throw new GearFailure('model-unavailable', `Modelo no encontrado: ${config.provider}/${config.modelId}`);
+      if (!model||model.provider!==config.provider||model.id!==config.modelId) throw new GearFailure('model-unavailable', `Modelo no encontrado: ${config.provider}/${config.modelId}`);
       return model;
     }
   }
 
   // The same catalog filter serves runtime selection and the opt-in doctor.
-  const available=config.authMode==='pi-subscription'?await availableSubscriptionModels(runtime):await runtime.getAvailable(config.provider);
+  const available=config.authMode==='pi-subscription'?await availableSubscriptionModels(runtime):(await runtime.getAvailable(config.provider)).filter(candidate=>candidate.provider===config.provider);
   const model = config.modelId
     ? available.find((candidate) => candidate.id === config.modelId)
     : available[0];
