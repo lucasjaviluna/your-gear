@@ -20,8 +20,8 @@ Se avanza en Hito 9 tras integración del Hito 8 (PR #56, CI 47320463143), por d
 | 9.C.2 | Revisiones, approvals, rutas alternativas, errores y cancelación | Integrado (PR #59) |
 | 9.C.3 | Historial, recuperación, métricas, accesibilidad y compatibilidad de terminales | Integrado (PR #59) |
 | 9.D.1 | Servicio centralizado de configuración, schema tipado y resolución de precedencia | Integrado (PR #66/#67); aceptación real pendiente |
-| 9.D.2 | Settings Center TUI: formularios, selectores, validación y origen efectivo | PR #68 integrado; segunda entrega en revisión |
-| 9.D.3 | First Run Wizard, autenticación guiada y almacenamiento seguro de credenciales | Aprobado; pendiente |
+| 9.D.2 | Settings Center TUI: formularios, selectores, validación y origen efectivo | PR #68/#69 integrados; aceptación real pendiente |
+| 9.D.3 | First Run Wizard, autenticación guiada y almacenamiento seguro de credenciales | Primera entrega en revisión |
 | 9.D.4 | Configuración completa de proveedores y modelos por agente | Aprobado; pendiente |
 | 9.D.5 | Registro, configuración y diagnóstico de MCP, memoria, RAG y OpenSpec | Aprobado; pendiente |
 | 9.D.6 | Resiliencia, deadlines, reintentos y presupuestos de consumo | Aprobado; pendiente |
@@ -455,6 +455,10 @@ F7 en Config abre el centro, consulta Doctor offline y muestra 13 secciones del 
 
 PR #68 integrado; CI del PR [47594897685](https://github.com/lucasjaviluna/your-gear/actions/runs/47594897685) exitoso. Doctor y config show proyectan preferencias de usuario sin claves: runtime, proveedor/modelo y flags de elegibilidad global/individual. Settings diferencia guardado, efectivo, origen y override. La elegibilidad no equivale a registro, conexión ni salud; si MCP global está off, solo se muestran preferencias de servidores guardadas, sin leer su registro. Heredar mediante F8 elimina solo el flag seleccionado; RAG vuelve a deny-by-default, otros conectores a defaults previos y deny global prevalece. Se mantienen gate y validación; no modifica registros. Los campos de texto se prellenan solo con preferencia guardada, no valores de capas superiores. Selectores muestran selección en la parte visible y footer; listado cercano ayuda a orientarse. Se conservan límites, modelos/auth/instalaciones de incrementos futuros. CI y piloto pendientes.
 
+### 9.D.3 — Primera entrega: onboarding interactivo sin credenciales
+
+PR #69 integrado, CI PR [47602099636](https://github.com/lucasjaviluna/your-gear/actions/runs/47602099636) verde. `your-gear` sin argumentos con las tres TTY abre TUI; no cambia invocaciones no interactivas ni flags. La ausencia de config.json de usuario abre wizard; archivo válido no fuerza setup, archivo inválido se diagnostica y nunca se sobrescribe. F9 desde Config reabre. Pasos: bienvenida y Doctor local, autenticación (guía externa Pi, F6 catálogo explícito), modelo automático/observado/manual, revisión y gate de creación mediante setup --automatic/--model, comprobación local y salida a Sesión o F7 Settings. No confundir preferencias existentes con login o readiness. No ejecutar modelo, iniciar login, guardar credenciales, modificar registros ni instalar componentes automáticamente. Cancelación antes de aprobar no escribe; cambios aprobados no se revierten por salir. El setup sigue idempotente y protege modificaciones concurrentes. En instalación existente se revisa sin sobrescribir; editar desde Settings. Pendiente en 9.D.3: mecanismo seguro de credenciales API por OS y experiencia guiada de selección/auth y preferencias iniciales adicionales, validación interactiva. Instalación opcional YTK corresponde a 9.D.5.B. CI de esta entrega y piloto pendientes.
+
 ### Diseño y flujo de interacción
 
 La TUI consume un servicio compartido, no escribe archivos directamente ni implementa reglas paralelas. No se prescribe biblioteca de formularios, almacén de credenciales específico ni layout definitivo antes de evaluar compatibilidad. Se reutilizan los contratos de preferencias, diagnóstico, conectores, aprobación y runtime existentes.
@@ -603,4 +607,4 @@ El criterio de producto es una experiencia de instalación y uso real: perfil li
 
 No se exige configurar controles internos de seguridad como preferencias desactivables. Las excepciones por limitación externa deben estar justificadas y guiadas desde la TUI. Los tests de unidad/CI son necesarios pero no sustituyen la experiencia de usuario real. El Hito 9.D debe implementarse antes de generar el candidato destinado al piloto integral de preproducción; su aceptación real forma parte de ese piloto y bloquea la decisión de producción de 10.C.4. Se permiten builds de desarrollo y pruebas focalizadas antes de 9.D. La entrega de 9.D.9 debe actualizar matriz/checklist ejecutable de readiness y guía pre-production si existe; esta decisión documental no modifica el gate ejecutable ni acredita resultados.
 
-**Estado:** plan aprobado; 9.D.1 integrado (PR #66/#67; CI PR #67 exitoso); primera entrega 9.D.2 integrada (#68); segunda en revisión; 9.D.3–9.D.9 pendientes de implementación/aceptación. No se genera/publica un release.
+**Estado:** plan aprobado; 9.D.1 integrado (PR #66/#67; CI PR #67 exitoso); 9.D.2 integrado (#68/#69); primera entrega 9.D.3 en revisión; resto de 9.D.3 y 9.D.4–9.D.9 pendientes de implementación/aceptación. No se genera/publica un release.

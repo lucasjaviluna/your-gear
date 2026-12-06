@@ -7,7 +7,7 @@ import {editRuntimeFile,isRuntimeKey,parseRuntimeFile} from '../configuration/ru
 import {resolveRuntime} from '../configuration/service.ts';
 import {configurationSchema} from '../configuration/catalog.ts';
 
-const usage=()=>new Error('Uso: your-gear setup [--preview] | doctor [--models] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME]');
+const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME]');
 type Ports=Environment&{signal:AbortSignal;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
   catalog?:()=>Promise<ModelCatalog<BasicModel>>};
 type Result={output:unknown;exitCode:number;text?:boolean};
@@ -26,8 +26,10 @@ function userProvider(env:NodeJS.ProcessEnv){
   return provider;
 }
 async function setup(args:readonly string[],ports:Ports):Promise<Result>{
-  if(args.length>1||args.length===1&&args[0]!=='--preview')throw usage();
-  const preview=args[0]==='--preview';
+  const explicitModel=args.length===2&&args[0]==='--model'&&safeLabel(args[1]);
+  const automatic=args.length===1&&args[0]==='--automatic';
+  const preview=args.length===1&&args[0]==='--preview';
+  if(args.length&&!preview&&!automatic&&!explicitModel)throw usage();
   const before=readConfigSnapshot(ports.agentDir,'config.json');
   if(before.raw!==null){
     settingsFrom(before);
@@ -36,7 +38,7 @@ async function setup(args:readonly string[],ports:Ports):Promise<Result>{
   const preferences:FileSettings={provider:userProvider(ports.env)};
   if(preview)return {output:{status:'preview',preferences,next:guide},exitCode:0};
   if(!ports.interactive)throw new Error('Setup requiere terminal interactiva. Usá setup --preview para consultar sin escribir.');
-  const answer=await ports.ask('Configuración de Your Gear (sin iniciar modelos). Modelo predeterminado opcional; Enter para selección automática desde el catálogo: ');
+  const answer=explicitModel?args[1]:automatic?'':await ports.ask('Configuración de Your Gear (sin iniciar modelos). Modelo predeterminado opcional; Enter para selección automática desde el catálogo: ');
   checkNotCancelled(ports.signal);
   const model=answer.trim();
   if(model){

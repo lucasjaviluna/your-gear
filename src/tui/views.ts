@@ -1,5 +1,6 @@
 import {safeText,windows,choices,type TuiSession} from './session.ts';
 import {sections,settingsFields,fieldValue,canEdit,canInherit} from './settings-center.ts';
+import {wizardChoices} from './wizard.ts';
 
 const shown=(value:unknown)=>value===null||value===undefined?'desconocido':safeText(String(value));
 const list=(label:string,items:readonly string[])=>[label,...(items.length?items.map((v,i)=>'  '+(i+1)+'. '+safeText(v)):['  (ninguno)'])];
@@ -104,7 +105,22 @@ export function metricLines(s:TuiSession):string[]{
   lines.push('Muestras históricas; no sumar períodos superpuestos ni inferir costes.');
   return lines;
 }
+export function wizardLines(s:TuiSession):string[]{
+  const w=s.wizard;if(!w)return [];
+  const d=s.doctor,steps=['welcome','auth','model','review','finish'];
+  const lines=['FIRST RUN WIZARD · '+(steps.indexOf(w.step)+1)+'/5'];
+  if(w.error)lines.push('ERROR: '+safeText(w.error));
+  if(w.step==='welcome')return [...lines,'Bienvenido a Your Gear','Configuración de usuario: '+(d?.onboarding??'no consultada'),d?.onboarding==='configured'?'Se conservarán todas tus preferencias.':'No se escribe nada hasta confirmar el setup.','Doctor offline: '+(d?d.summary.errors+' errores / '+d.summary.warnings+' avisos':'pendiente'),'Enter: continuar | Esc: omitir'];
+  if(w.step==='auth')return [...lines,'AUTENTICACIÓN','Modo efectivo: '+(d?.settings?.authMode??'desconocido'),'API key: '+(d?.settings?.authMode==='api-key'?(d.settings.apiKeyConfigured?'presente, no verificada':'falta credencial externa'):'no requerida en suscripción'),'Pi: abrí pi en otra terminal y elegí /login → OpenAI → Sign in with ChatGPT.','F6: verificar catálogo autorizado (sin inferencia).','API key: solo modo explícito en entorno; no ingreses claves aquí.','Estado catálogo: '+(d?.checks.find(c=>c.id==='catalog')?.status??'no verificado'),...(d?.checks.find(c=>c.id==='catalog')?.action?[safeText(d.checks.find(c=>c.id==='catalog')!.action!)]:[]),'Enter: continuar, incluso sin login verificado.'];
+  if(w.step==='model'){
+    const options=wizardChoices(d);
+    return [...lines,'MODELO PREDETERMINADO',w.manual?'Ingresá identificador técnico (no credencial).':'Selección '+(w.index+1)+'/'+options.length+': '+safeText(options[w.index]?.label??'Automático'), 'F6: catálogo Pi | F9: alternar ID manual','El entorno y el proyecto pueden prevalecer.','Enter: revisar selección.'];
+  }
+  if(w.step==='review')return [...lines,'REVISAR CONFIGURACIÓN','Modelo solicitado: '+safeText(w.model??'Automático'),'Se crea config.json de usuario solo si no existe.','No se modifica auth, conectores ni telemetría.','Enter: solicitar aprobación exacta; Esc: omitir.'];
+  return [...lines,'CONFIGURACIÓN LOCAL PRESENTE','Login y disponibilidad no certificados por el setup.','YTK y otros componentes: instalación opcional en 9.D.5.','F7: Settings (límites, telemetría, políticas y modelos).','F6: comprobar catálogo Pi; F5: Doctor offline.','Enter: ir a Sesión. Prueba inicial manual: Respondé hola y no uses herramientas.'];
+}
 export function settingsLines(s:TuiSession):string[]{
+  if(s.wizard)return wizardLines(s);
   if(s.settingsCenter){
     const state=s.settingsCenter,section=sections[state.section],fields=settingsFields(state.section,s.doctor),field=state.editor?.field??fields[state.field];
     const lines=['SETTINGS CENTER · '+(state.section+1)+'/'+sections.length+' '+section.label];
@@ -133,7 +149,7 @@ export function settingsLines(s:TuiSession):string[]{
     }else lines.push(canEdit(field)?'Enter: editar preferencia de usuario.':'Informativo: '+field.editor+' (no editable en este corte).','←→ sección | ↑↓ opción | F5 actualizar | F6 catálogo');
     return lines;
   }
-  const lines=['CONFIGURACIÓN · usuario y entorno','F5 doctor offline | F6 catálogo Pi | F7 Settings Center'];
+  const lines=['CONFIGURACIÓN · usuario y entorno','F5 doctor offline | F6 catálogo Pi | F7 Settings Center | F9 Wizard'];
   if(s.preferencesEditing)lines.push('Ingresá array JSON: ["model","planner","MODEL_ID"], ["provider","openai"],',
     '["connector","mcp","off"] o ["model","planner","--inherit"]. Se pedirá aprobación.');
   const d=s.doctor;

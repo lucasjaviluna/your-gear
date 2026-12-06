@@ -4,6 +4,7 @@ import {uuid} from '../telemetry/events.ts';
 import type {TelemetryEvent} from '../telemetry/events.ts';
 import {GearFailure} from '../reliability/failure.ts';
 import {sections,settingsFields,createSettingsEditor,settingsArgs,canInherit,type SettingsCenter} from './settings-center.ts';
+import {wizardChoices,wizardSetupArgs,type WizardState} from './wizard.ts';
 
 export const views=['session','plan','history','metrics','settings'] as const;
 export type View=typeof views[number];
@@ -137,7 +138,7 @@ export class TuiSession{
   execution?:Payload<'execution'>;tests:Payload<'test'>[]=[];verification?:Payload<'verification'>;
   history:Payload<'history'>=[];historyIndex=0;workflow?:Payload<'workflow'>;reconciliation?:Payload<'reconciliation'>;
   metrics?:Payload<'metrics'>;windowIndex=0;doctor?:Payload<'doctor'>;draft?:RecoveryDraft;preferencesEditing=false;exportEditing=false;showDiagnostics=false;
-  settingsCenter?:SettingsCenter;settingsError='';
+  settingsCenter?:SettingsCenter;settingsError='';wizard?:WizardState;
   gateChoice=0;gateArmed=false;
   gate?:Gate;
   active=false;cancelling=false;closed=false;
@@ -154,7 +155,7 @@ export class TuiSession{
   }
   private notify(){try{this.changed();}catch{/* presentation only */}}
   selectNext(delta=1){
-    if(this.gate||this.closed||this.draft||this.preferencesEditing||this.exportEditing||this.settingsCenter)return;
+    if(this.gate||this.closed||this.draft||this.preferencesEditing||this.exportEditing||this.settingsCenter||this.wizard)return;
     this.view=views[(views.indexOf(this.view)+delta+views.length)%views.length];this.notify();
   }
   setNotice(message:string){this.notice=message;this.notify();}
@@ -243,8 +244,62 @@ export class TuiSession{
   }
   toggleDiagnostics(){if(this.view==='session'&&!this.gate){this.showDiagnostics=!this.showDiagnostics;this.notify();}}
   catalog(){if(this.closed||this.active||this.gate||this.view!=='settings'||this.preferencesEditing||this.settingsCenter?.editor)return;this.doctor=undefined;return this.query(['doctor','--json','--models'],'settings');}
+  openWizard(){
+    if(this.closed||this.active||this.gate||this.wizard||this.settingsCenter||this.draft||this.preferencesEditing||this.exportEditing)return;
+    this.view='settings';this.wizard={step:'welcome',index:0,manual:false};this.doctor=undefined;this.notify();
+    return this.query(['doctor','--json'],'settings');
+  }
+  wizardDiagnostic(models=false){
+    const w=this.wizard;if(!w||this.active||this.gate||this.closed||w.step==='review')return;
+    w.index=0;w.error=undefined;this.doctor=undefined;
+    return this.query(models?['doctor','--json','--models']:['doctor','--json'],'settings');
+  }
+  moveWizardChoice(delta:number){
+    const w=this.wizard;if(!w||w.step!=='model'||w.manual||this.active||this.gate||this.closed)return;
+    const count=wizardChoices(this.doctor).length;w.index=(w.index+delta+count)%count;w.error=undefined;this.notify();
+  }
+  manualWizardModel(){
+    const w=this.wizard;if(!w||w.step!=='model'||this.active||this.gate||this.closed||this.doctor?.onboarding!=='new')return;
+    w.manual=!w.manual;w.error=undefined;this.notify();
+  }
+  async advanceWizard(value=''){
+    const w=this.wizard;if(!w||this.active||this.gate||this.closed)return;
+    w.error=undefined;
+    if(w.step==='welcome'){w.step='auth';this.notify();return;}
+    if(w.step==='auth'){
+      if(this.doctor?.onboarding==='configured'){w.step='finish';this.notify();return;}
+      if(this.doctor?.onboarding!=='new'){w.error='Configuración no verificable. F5 para diagnóstico; Esc para salir sin modificar.';this.notify();return;}
+      if(!this.doctor.settings||this.doctor.settings.authMode==='invalid'){w.error='Revisá autenticación/configuración con Doctor; no se modificará automáticamente.';this.notify();return;}
+      w.step='model';this.notify();return;
+    }
+    if(w.step==='model'){
+      if(this.observedOnboarding()!=='new'){w.step='auth';w.error='Cambió el estado de configuración; revisá antes de continuar.';this.notify();return;}
+      const model=w.manual?value.trim():wizardChoices(this.doctor)[w.index]?.value;
+      try{if(w.manual&&!model)throw new Error('Ingresá un identificador o F9 para volver al selector.');wizardSetupArgs(model);}
+      catch(error){w.error=error instanceof Error?error.message:'Modelo inválido.';this.notify();return;}
+      w.model=model;w.step='review';this.notify();return;
+    }
+    if(w.step==='review'){
+      // The domain re-reads the user file and never overwrites existing setup.
+      const result=await this.query(wizardSetupArgs(w.model),'settings');
+      if(this.closed||this.wizard!==w||this.active)return result;
+      if(result?.exitCode!==0){w.error='Setup rechazado o fallido. No se confirma configuración. Enter reintenta; Esc sale.';this.notify();return result;}
+      this.doctor=undefined;
+      await this.query(['doctor','--json'],'settings');
+      if(this.closed||this.wizard!==w)return result;
+      if(this.observedOnboarding()==='configured'){w.step='finish';w.error=undefined;}
+      else{w.error='No se pudo comprobar configuración guardada. Esc para salir y revisar Doctor.';}
+      this.notify();return result;
+    }
+    this.wizard=undefined;this.view='session';this.setNotice('Onboarding cerrado. Enviá una tarea cuando estés listo.');
+  }
+  private observedOnboarding(){return this.doctor?.onboarding;}
+  async wizardSettings(){
+    if(!this.wizard||this.wizard.step!=='finish'||this.active||this.gate||this.closed)return;
+    this.wizard=undefined;return this.openSettingsCenter();
+  }
   openSettingsCenter(){
-    if(this.closed||this.active||this.gate||this.view!=='settings'||this.preferencesEditing)return;
+    if(this.closed||this.active||this.gate||this.view!=='settings'||this.preferencesEditing||this.wizard)return;
     this.settingsCenter={section:0,field:0};this.settingsError='';this.notify();
     return this.refresh();
   }
@@ -305,7 +360,7 @@ export class TuiSession{
     }
     this.reconciliation=undefined;this.draft={id:row.id,step:'context',context:[],tests:[],remaining:''};this.notify();
   }
-  cancelDraft(){if(this.active||this.gate)return;if(this.settingsCenter){if(this.settingsCenter.editor)this.settingsCenter.editor=undefined;else this.settingsCenter=undefined;this.settingsError='';this.notify();return;}this.draft=undefined;this.preferencesEditing=false;this.exportEditing=false;this.notify();}
+  cancelDraft(){if(this.active||this.gate)return;if(this.wizard){this.wizard=undefined;this.view='session';this.setNotice('Onboarding omitido. Config F9 permite reabrir.');return;}if(this.settingsCenter){if(this.settingsCenter.editor)this.settingsCenter.editor=undefined;else this.settingsCenter=undefined;this.settingsError='';this.notify();return;}this.draft=undefined;this.preferencesEditing=false;this.exportEditing=false;this.notify();}
   advanceRecovery(value:string){
     const d=this.draft;if(this.closed||!d||this.active||this.gate||d.step==='ready')return;
     if(d.step==='context'||d.step==='tests'){
