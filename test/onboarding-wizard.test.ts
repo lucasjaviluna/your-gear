@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {onboardingState} from '../src/developer/onboarding.ts';
+import {runDeveloperCommand} from '../src/developer/commands.ts';
+import {diagnose} from '../src/developer/doctor.ts';
+import {TuiSession,parseLaunch} from '../src/tui/session.ts';
+import {renderShell} from '../src/tui/layout.ts';
+import {visibleWidth} from '@earendil-works/pi-tui';
+
+test('new setup is read-only until approval, existing or invalid config is preserved',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'gear-onboard-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const cwd=join(root,'repo'),agentDir=join(root,'user');mkdirSync(cwd);
+  const signal=new AbortController().signal;
+  const ports={cwd,agentDir,env:{YOUR_GEAR_API_KEY:'PRIVATE_KEY'},interactive:true,nodeVersion:'22.19.0',signal,ask:async()=>assert.fail('explicit setup never prompts for model'),approve:async()=>true,catalog:async()=>assert.fail('no catalog')};
+  assert.equal(onboardingState(agentDir),'new');
+  assert.equal((await diagnose(ports,signal)).onboarding,'new');
+  assert.equal(existsSync(agentDir),false);
+  const rejected=await runDeveloperCommand(['setup','--automatic'],{...ports,approve:async()=>false});
+  assert.equal(rejected.exitCode,1);assert.equal(existsSync(agentDir),false);
+  await assert.rejects(runDeveloperCommand(['setup','--automatic'],{...ports,interactive:false}),/terminal interactiva/);
+  await assert.rejects(runDeveloperCommand(['setup','--model','--version'],ports),/Uso/);
+  const applied=await runDeveloperCommand(['setup','--model','fixture-model'],ports);
+  assert.equal(applied.exitCode,0);assert.equal(onboardingState(agentDir),'configured');
+  const raw=readFileSync(join(agentDir,'config.json'),'utf8');
+  assert.deepEqual(JSON.parse(raw),{provider:'openai',model:'fixture-model'});
+  assert.doesNotMatch(raw,/PRIVATE_KEY/);
+  await runDeveloperCommand(['setup','--automatic'],{...ports,approve:async()=>assert.fail('existing no approval')});
+  assert.equal(readFileSync(join(agentDir,'config.json'),'utf8'),raw);
+  writeFileSync(join(agentDir,'config.json'),'invalid');
+  assert.equal(onboardingState(agentDir),'invalid');
+  await assert.rejects(runDeveloperCommand(['setup','--automatic'],ports));
+  assert.equal(readFileSync(join(agentDir,'config.json'),'utf8'),'invalid');
+});
+test('wizard routes only explicit setup/catalog/doctor and never automatically infers',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'gear-wizard-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const cwd=join(root,'repo'),agentDir=join(root,'user');mkdirSync(cwd);
+  const calls:string[][]=[];
+  const s=new TuiSession(parseLaunch([]),async(args,p,c)=>{
+    calls.push([...args]);
+    const ports={cwd,agentDir,env:{},interactive:true,nodeVersion:'22.19.0',signal:c.signal,ask:async()=>assert.fail('not used'),approve:async(description:string)=>p.approve(description,c.signal,()=>c.abort(),{kind:'preference',choices:'binary'})};
+    if(args[0]==='doctor'){const report=await diagnose(ports,c.signal);p.observe?.({kind:'presentation',data:{kind:'doctor',value:report}});return {exitCode:report.summary.errors?1:0,cleanupFailed:false,cleanupUncertain:false};}
+    const result=await runDeveloperCommand(args,ports);
+    return {exitCode:result.exitCode,cleanupFailed:false,cleanupUncertain:false};
+  });
+  await s.openWizard();assert.equal(s.wizard?.step,'welcome');
+  s.selectNext();assert.equal(s.view,'settings');
+  await s.advanceWizard();await s.advanceWizard();assert.equal(s.wizard?.step,'model');
+  for(const width of [40,80,120]){
+    const frame=renderShell(s,width,12,{title:'YOUR GEAR',workspace:'fixture',inputLine:'> ',color:false});
+    assert.equal(frame.lines.length,12);assert.ok(frame.lines.every(line=>visibleWidth(line)<=width));
+    assert.match(frame.lines.join('\n'),/FIRST RUN WIZARD/);
+  }
+  s.manualWizardModel();await s.advanceWizard('--version');assert.equal(s.wizard?.step,'model');
+  await s.advanceWizard('fixture-model');assert.equal(s.wizard?.step,'review');
+  assert.equal(existsSync(agentDir),false);
+  const rejected=s.advanceWizard();await new Promise<void>(resolve=>setImmediate(resolve));
+  assert.equal(s.gate?.spec?.kind,'preference');s.answer(s.gate!.id,'');await rejected;
+  assert.equal(existsSync(agentDir),false);assert.equal(s.wizard?.step,'review');
+  const accepted=s.advanceWizard();await new Promise<void>(resolve=>setImmediate(resolve));
+  s.answer(s.gate!.id,'s');await accepted;
+  assert.equal(s.wizard?.step,'finish');assert.equal(onboardingState(agentDir),'configured');
+  await s.advanceWizard();assert.equal(s.view,'session');assert.equal(s.wizard,undefined);
+  await s.openWizard();await s.advanceWizard();await s.advanceWizard();assert.equal(s.wizard?.step,'finish');
+  assert.deepEqual(calls,[['doctor','--json'],['setup','--model','fixture-model'],['setup','--model','fixture-model'],['doctor','--json'],['doctor','--json']]);
+  s.cancelDraft();assert.equal(s.wizard,undefined);
+});

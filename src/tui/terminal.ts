@@ -3,6 +3,7 @@ import {stdin,stdout,stderr} from 'node:process';
 import {basename,join} from 'node:path';
 import {homedir} from 'node:os';
 import {resolveRuntime} from '../configuration/service.ts';
+import {onboardingState} from '../developer/onboarding.ts';
 import {resolveRuntimePreferences} from '../configuration/runtime-settings.ts';
 import {runApplication} from '../application.ts';
 import {TuiSession,parseLaunch,MAX_PROMPT,safeText,choices} from './session.ts';
@@ -55,8 +56,8 @@ export async function runTui(args:readonly string[]):Promise<number>{
     if(gateId!==id){gateId=id;gateOffset=0;answer.setValue('');}
     if(lastView!==session.view){lastView=session.view;offset=undefined;}
     const settingsEditor=session.settingsCenter?.editor;
-    const form=session.draft?.step??(settingsEditor?'setting:'+settingsEditor.field.id+':'+(settingsEditor.choices.length?'choice':'input'):session.preferencesEditing?'preferences':session.exportEditing?'endpoint':'');
-    if(form!==lastForm){lastForm=form;composer.setValue(settingsEditor&&!settingsEditor.choices.length&&safeInput(settingsEditor.initial)?settingsEditor.initial:'');offset=session.settingsCenter?0:undefined;}
+    const form=session.wizard?'wizard:'+session.wizard.step+':'+session.wizard.manual:session.draft?.step??(settingsEditor?'setting:'+settingsEditor.field.id+':'+(settingsEditor.choices.length?'choice':'input'):session.preferencesEditing?'preferences':session.exportEditing?'endpoint':'');
+    if(form!==lastForm){lastForm=form;composer.setValue(settingsEditor&&!settingsEditor.choices.length&&safeInput(settingsEditor.initial)?settingsEditor.initial:'');offset=session.settingsCenter||session.wizard?0:undefined;}
     tui.requestRender();
   });
   const color=runtimeEnv.NO_COLOR===undefined&&runtimeEnv.YOUR_GEAR_TUI_COLOR!=='0';
@@ -124,6 +125,16 @@ export async function runTui(args:readonly string[]):Promise<number>{
     else if(!session.active){
       if(matchesKey(data,'f10')&&!isKeyRepeat(data))close();
       else if(matchesKey(data,'escape')&&!isKeyRepeat(data)){composer.setValue('');session.cancelDraft();}
+      else if(session.wizard){
+        const w=session.wizard;
+        if(matchesKey(data,'f5')&&!isKeyRepeat(data)){offset=0;void session.wizardDiagnostic();}
+        else if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.wizardDiagnostic(true);}
+        else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=0;void session.wizardSettings();}
+        else if(matchesKey(data,'f9')&&!isKeyRepeat(data)){offset=0;session.manualWizardModel();}
+        else if(matchesKey(data,'enter')&&!isKeyRepeat(data)){const value=composer.getValue();if(safeInput(value)){offset=0;void session.advanceWizard(value);}}
+        else if(w.step==='model'&&!w.manual&&(matchesKey(data,'left')||matchesKey(data,'right')||matchesKey(data,'up')||matchesKey(data,'down'))){offset=0;session.moveWizardChoice(matchesKey(data,'left')||matchesKey(data,'up')?-1:1);}
+        else if(w.step==='model'&&w.manual&&!matchesKey(data,'enter'))edit(composer,data);
+      }
       else if(session.draft||session.preferencesEditing||session.exportEditing){
         if(session.draft?.step==='ready'){
           if(matchesKey(data,'f8')&&!isKeyRepeat(data))void session.recoverSelected();
@@ -162,6 +173,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
       }else if(session.view==='settings'){
         if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.catalog();}
         else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=0;void session.openSettingsCenter();}
+        else if(matchesKey(data,'f9')&&!isKeyRepeat(data)){offset=0;void session.openWizard();}
       }else if(session.view==='session'){
         if(matchesKey(data,'enter')&&!isKeyRepeat(data)){
           const value=composer.getValue();
@@ -176,7 +188,11 @@ export async function runTui(args:readonly string[]):Promise<number>{
   // Don't suspend a session with outstanding effects/gates through the TUI.
   tui.setSuspendSignalHandler(interrupt);
   try{
-    tui.start();await ended;
+    tui.start();
+    const firstRun=onboardingState(join(homedir(),'.your-gear'));
+    if(firstRun==='new')void session.openWizard();
+    else if(firstRun==='invalid')session.setNotice('Configuración de usuario inválida. Config F5/F9 para revisar; no se sobrescribe.');
+    await ended;
     return session.result?.exitCode??0;
   }catch{
     await session.close();

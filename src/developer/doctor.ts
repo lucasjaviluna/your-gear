@@ -8,6 +8,7 @@ import {connectorEnabled,connectorIdentifier,readConnectorPolicy,type ConnectorK
 import {readStorageLimits} from '../telemetry/storage.ts';
 import {availableSubscriptionModels,type BasicModel,type ModelCatalog} from '../model-selection.ts';
 import {safeLabel} from './preferences.ts';
+import {onboardingState} from './onboarding.ts';
 import {resolveRuntime} from '../configuration/service.ts';
 import {resolveRuntimePreferences,type RuntimeRow} from '../configuration/runtime-settings.ts';
 
@@ -116,7 +117,7 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
     }
   }
   abort();
-  return {schema:1 as const,scope:'configuration-diagnostic' as const,checks,settings,connectors,connectorPolicy,availableModels,runtime,
+  return {schema:1 as const,scope:'configuration-diagnostic' as const,checks,settings,connectors,connectorPolicy,availableModels,runtime,onboarding:onboardingState(location.agentDir),
     summary:{errors:checks.filter(c=>c.status==='error').length,warnings:checks.filter(c=>c.status==='warning').length,notChecked:checks.filter(c=>c.status==='not-checked').length}};
 }
 export type DoctorReport=Awaited<ReturnType<typeof diagnose>>;
