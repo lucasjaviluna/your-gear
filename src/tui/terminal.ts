@@ -4,6 +4,7 @@ import {basename,join} from 'node:path';
 import {homedir} from 'node:os';
 import {resolveRuntime} from '../configuration/service.ts';
 import {onboardingState} from '../developer/onboarding.ts';
+import {MAX_SECRET,validSecret} from '../configuration/credential-store.ts';
 import {resolveRuntimePreferences} from '../configuration/runtime-settings.ts';
 import {runApplication} from '../application.ts';
 import {TuiSession,parseLaunch,MAX_PROMPT,safeText,choices} from './session.ts';
@@ -48,12 +49,12 @@ export async function runTui(args:readonly string[]):Promise<number>{
   composer.focused=true;answer.focused=true;
   let offset:number|undefined,gateOffset=0,gateId:number|undefined,lastView='session',closing=false,discardPaste=false;
   let previousLayout={offset:0,maxOffset:0},renderedGateId:number|undefined,renderedArmed=false,renderedChoice=-1,renderedWidth=0,renderedRows=0;
-  let lastForm='';
+  let lastForm='',secretInput='';
   let finish:()=>void=()=>{};
   const ended=new Promise<void>(resolve=>{finish=resolve;});
   const session=new TuiSession(launch,runApplication,()=>{
     const id=session.gate?.id;
-    if(gateId!==id){gateId=id;gateOffset=0;answer.setValue('');}
+    if(gateId!==id){gateId=id;gateOffset=0;answer.setValue('');secretInput='';}
     if(lastView!==session.view){lastView=session.view;offset=undefined;}
     const settingsEditor=session.settingsCenter?.editor;
     const form=session.wizard?'wizard:'+session.wizard.step+':'+session.wizard.manual:session.draft?.step??(settingsEditor?'setting:'+settingsEditor.field.id+':'+(settingsEditor.choices.length?'choice':'input'):session.preferencesEditing?'preferences':session.exportEditing?'endpoint':'');
@@ -65,7 +66,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
     render(width:number){
       const field=session.gate?answer:composer;
       const fieldWidth=Math.max(1,Math.min(240,width));
-      const inputLine=field.render(fieldWidth)[0]??'';
+      const inputLine=session.gate?.kind==='secret'?'Clave oculta > '+(secretInput?'[entrada presente]':'(vacío)'):field.render(fieldWidth)[0]??'';
       const rendered=renderShell(session,width,terminal.rows,{title,workspace,inputLine,offset,gateOffset,color});
       previousLayout={offset:rendered.offset,maxOffset:rendered.maxOffset};
       renderedGateId=usableViewport(width,terminal.rows)?session.gate?.id:undefined;
@@ -92,7 +93,8 @@ export async function runTui(args:readonly string[]):Promise<number>{
     if(data.includes('\x1b[200~')||data.includes('\x1b[201~')){
       const match=/^\x1b\[200~([\s\S]*)\x1b\[201~$/.exec(data);
       if(!match&&data.includes('\x1b[200~')&&!data.includes('\x1b[201~'))discardPaste=true;
-      if(match&&!session.active&&!session.gate&&session.view==='session'&&usableViewport(terminal.columns,terminal.rows)){
+      if(match&&session.gate?.kind==='secret'&&usableViewport(terminal.columns,terminal.rows)&&validSecret(match[1])&&secretInput.length+match[1].length<=MAX_SECRET){secretInput+=match[1];}
+      else if(match&&!session.active&&!session.gate&&session.view==='session'&&usableViewport(terminal.columns,terminal.rows)){
         const text=match[1].replace(/\r\n|\r|\n/g,' ');
         if(safeInput(text)&&composer.getValue().length+text.length<=MAX_PROMPT){
           composer.handleInput('\x1b[200~'+text+'\x1b[201~');
@@ -107,6 +109,15 @@ export async function runTui(args:readonly string[]):Promise<number>{
       const delta=matchesKey(data,'pageUp')?-Math.max(1,terminal.rows-9):Math.max(1,terminal.rows-9);
       const next=Math.max(0,Math.min(previousLayout.maxOffset,previousLayout.offset+delta));
       if(gate)gateOffset=next;else offset=next===previousLayout.maxOffset?undefined:next;
+    }else if(gate?.kind==='secret'){
+      if(matchesKey(data,'escape')&&!isKeyRepeat(data)){secretInput='';session.cancel();}
+      else if(matchesKey(data,'backspace'))secretInput=secretInput.slice(0,-1);
+      else if(matchesKey(data,'enter')&&!isKeyRepeat(data)&&renderedGateId===gate.id&&renderedWidth===terminal.columns&&renderedRows===terminal.rows){
+        if(validSecret(secretInput)&&previousLayout.offset===previousLayout.maxOffset){const value=secretInput;secretInput='';session.answer(gate.id,value);}
+      }else{
+        const printable=decodeKittyPrintable(data)??data;
+        if(validSecret(printable)&&secretInput.length+printable.length<=MAX_SECRET)secretInput+=printable;
+      }
     }else if(gate){
       const opts=choices(gate);
       if(matchesKey(data,'escape')&&!isKeyRepeat(data)){if(gate.kind==='setup')session.cancel();else session.answer(gate.id,'');}
@@ -129,7 +140,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
         const w=session.wizard;
         if(matchesKey(data,'f5')&&!isKeyRepeat(data)){offset=0;void session.wizardDiagnostic();}
         else if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.wizardDiagnostic(true);}
-        else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=0;void session.wizardSettings();}
+        else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=0;void (w.step==='auth'?session.wizardCredential():session.wizardSettings());}
         else if(w.step==='auth'&&(matchesKey(data,'left')||matchesKey(data,'right'))&&!isKeyRepeat(data)){offset=0;session.moveWizardAuth();}
         else if(w.step==='auth'&&matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.applyWizardAuth();}
         else if(matchesKey(data,'f9')&&!isKeyRepeat(data)){offset=0;session.manualWizardModel();}
@@ -200,7 +211,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
     await session.close();
     return 1;
   }finally{
-    offInput();stdin.off('end',close);stdin.off('close',close);stdin.off('error',close);stdout.off('error',close);
+    secretInput='';offInput();stdin.off('end',close);stdin.off('close',close);stdin.off('error',close);stdout.off('error',close);
     process.off('SIGINT',interrupt);process.off('SIGTERM',close);
     try{tui.stop({preserveScreen:true});}catch{/* SDK exit restoration is best effort */}
   }

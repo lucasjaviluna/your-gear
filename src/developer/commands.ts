@@ -6,10 +6,12 @@ import type {BasicModel,ModelCatalog} from '../model-selection.ts';
 import {editRuntimeFile,isRuntimeKey,parseRuntimeFile} from '../configuration/runtime-settings.ts';
 import {resolveRuntime} from '../configuration/service.ts';
 import {configurationSchema} from '../configuration/catalog.ts';
+import {validSecret,type CredentialStore} from '../configuration/credential-store.ts';
 import {readAuthPreference,parseAuthPreference,resolveAuthPreference,assertAuthProvider,validAuthProvider,type AuthPreference} from '../configuration/authentication.ts';
 
-const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config auth pi-subscription|api-key|--inherit [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME]');
+const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME]');
 type Ports=Environment&{signal:AbortSignal;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
+  askSecret?:(description:string)=>Promise<string>;credentialStore?:CredentialStore;
   catalog?:()=>Promise<ModelCatalog<BasicModel>>};
 type Result={output:unknown;exitCode:number;text?:boolean};
 const guide=[
@@ -69,6 +71,41 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
     // One snapshot for effective settings and diagnostics; malformed config remains diagnosable.
     const report=await diagnose(ports,ports.signal);
     return {output:{settings:report.settings??null,connectors:report.connectors??null,connectorPolicy:report.connectorPolicy??null,runtime:report.runtime??null,checks:report.checks},exitCode:report.summary.errors?1:0};
+  }
+  if(args[0]==='credential'){
+    const operation=args[1],requested=args[2];
+    if(!['check','set','remove'].includes(operation)||args.length!==2&&!(operation==='remove'&&args.length===3&&validAuthProvider(requested)))throw usage();
+    if(!ports.interactive)throw new Error('Credenciales requieren terminal interactiva.');
+    const auth=readAuthPreference(ports.agentDir);
+    const provider=requested??(auth.mode==='api-key'?auth.provider:undefined);
+    if(!provider)throw new Error('Elegí primero un modo API vinculado a un proveedor. Para retirar una clave anterior indicá PROVIDER.');
+    const store=ports.credentialStore;
+    if(!store)throw new Error('Almacén seguro no disponible en este sistema. No se guarda en texto plano; usá YOUR_GEAR_API_KEY por entorno seguro.');
+    if(operation==='set'&&!ports.askSecret)throw new Error('Abrí Settings en la TUI para ingresar una credencial oculta.');
+    if(operation==='check'){
+      let secret:string;
+      try{secret=await store.lookup(provider,ports.signal);}catch{throw new Error('No se pudo consultar la credencial segura.');}
+      checkNotCancelled(ports.signal);
+      if(!validSecret(secret))throw new Error('Credencial no disponible.');
+      return {output:{status:'present',provider,backend:store.backend,verified:false},exitCode:0};
+    }
+    if(!await ports.approve((operation==='set'?'Guardar o reemplazar':'Solicitar eliminación de')+' credencial API para '+provider+' en '+store.backend+'. No muestra claves, no inicia inferencia y no cambia modo de autenticación.'))
+      return {output:{status:'rejected',provider},exitCode:1};
+    checkNotCancelled(ports.signal);
+    if(operation==='set'){
+      const secret=await ports.askSecret!('Ingresá la nueva clave API de '+provider+' (entrada oculta; Esc cancela).');
+      checkNotCancelled(ports.signal);
+      if(!validSecret(secret))throw new Error('Credencial vacía o inválida; no se guardó.');
+      // Revalidate the user binding after a potentially long interaction.
+      const current=readAuthPreference(ports.agentDir);
+      if(current.mode!=='api-key'||current.provider!==provider)throw new Error('Cambió el vínculo API; no se guardó la credencial.');
+      try{await store.save(provider,secret,ports.signal);}catch{throw new Error('No se pudo guardar la credencial segura; verificá el gestor del sistema.');}
+      checkNotCancelled(ports.signal);
+      return {output:{status:'stored',provider,backend:store.backend,verified:false},exitCode:0};
+    }
+    try{await store.clear(provider,ports.signal);}catch{throw new Error('No se pudo retirar la credencial segura; verificá el gestor del sistema.');}
+    checkNotCancelled(ports.signal);
+    return {output:{status:'clear-requested',provider,backend:store.backend,note:'Verificá el gestor del sistema; los elementos bloqueados pueden permanecer.'},exitCode:0};
   }
   if(args[0]==='auth'){
     const mode=args[1],requested=args[2];

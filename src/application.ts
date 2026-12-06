@@ -2,8 +2,9 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { type ApplicationPorts, type ApplicationResult, observeApplication } from './application-ports.ts';
-import { readConfiguration, readSettings, USAGE } from './config.ts';
-import {readAuthPreference} from './configuration/authentication.ts';
+import { readConfiguration, readSettings, resolveProviderPreference, USAGE } from './config.ts';
+import {readAuthPreference,type AuthPreference} from './configuration/authentication.ts';
+import {managedApiKey,nativeCredentialStore} from './configuration/credential-store.ts';
 import {resolveRuntime} from './configuration/service.ts';
 import { analysisPrompt } from './assessment.ts';
 import type { AutoHandoff } from './auto-request.ts';
@@ -35,8 +36,13 @@ import {binary,testSummary,type GateSpec,type Presentation} from './presentation
 import { createTelemetry,invocationKind,TELEMETRY_PREFIX,type Telemetry } from './telemetry/events.ts';
 import type { FailureCode } from './reliability/failure.ts';
 
-type CliState = { ports:ApplicationPorts; exitCode:number; runtimeEnv:NodeJS.ProcessEnv; telemetry?:Telemetry; telemetryStorage?:ReturnType<typeof createTelemetryStorage>; lock?: WorkspaceLock; journalUncertain?: boolean; budget?: OperationBudget; journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
+type CliState = { ports:ApplicationPorts; exitCode:number; runtimeEnv:NodeJS.ProcessEnv; managedSecrets:Set<string>; telemetry?:Telemetry; telemetryStorage?:ReturnType<typeof createTelemetryStorage>; lock?: WorkspaceLock; journalUncertain?: boolean; budget?: OperationBudget; journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
 
+async function resolveManagedKey(state:CliState,auth:AuthPreference,settings:import('./config.ts').FileSettings,signal:AbortSignal){
+  const key=await managedApiKey(auth,process.env,resolveProviderPreference(process.env,settings).value,signal,nativeCredentialStore());
+  if(key)state.managedSecrets.add(key);
+  return key;
+}
 function ensureWorkspace(state:CliState,signal:AbortSignal){
   if(signal.aborted)throw new GearFailure('cancelled','La ejecución fue cancelada.');
   state.lock??=acquireWorkspaceLock(process.cwd(),join(homedir(),'.your-gear'),signal);
@@ -57,7 +63,7 @@ function reason<T>(state:CliState,operation:ReasoningOperation,action:()=>Promis
 
 async function main(controller: AbortController, state: CliState, args: readonly string[], handoff?: AutoHandoff): Promise<void> {
   const ports=state.ports;
-  const executorText=(text:string)=>observeApplication(ports.observe,{kind:'agent-text',role:'executor',text});
+  const executorText=(text:string)=>{for(const secret of state.managedSecrets)text=text.replaceAll(secret,'[REDACTED]');observeApplication(ports.observe,{kind:'agent-text',role:'executor',text});};
   const present=(data:Presentation)=>{if(ports.observe)try{observeApplication(ports.observe,{kind:'presentation',data:structuredClone(data)});}catch{/* presentation only */}};
   const observer:WorkflowObserver|undefined=state.telemetry?event=>state.telemetry?.workflow(event):undefined;
   const approve=(description:string,spec:GateSpec=binary('generic'))=>measureGate('approval',()=>ports.approve(description,controller.signal,()=>controller.abort(),spec),controller.signal,observer);
@@ -84,6 +90,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
       signal:controller.signal,interactive:Boolean(ports.inputTTY&&ports.outputTTY&&ports.diagnosticTTY),
       approve:description=>ports.approve(description,controller.signal,()=>controller.abort(),binary('preference')),
       ask:description=>ports.askSetup(description,controller.signal,()=>controller.abort()),
+      askSecret:ports.askSecret?description=>ports.askSecret!(description,controller.signal,()=>controller.abort()):undefined,
+      credentialStore:nativeCredentialStore(),
       catalog:async()=>{const {ModelRuntime}=await import('@earendil-works/pi-coding-agent');return ModelRuntime.create();},
     });
     if(args[0]==='doctor'&&args.includes('--json'))present({kind:'doctor',value:result.output as import('./developer/doctor.ts').DoctorReport});
@@ -182,7 +190,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
         return answer;
       };
       const settings=readSettings(cwd,agentDir),auth=readAuthPreference(agentDir);
-      const plannerConfig=readConfiguration(['SDD plan'],process.env,settings,'planner',auth);
+      const managedKey=await resolveManagedKey(state,auth,settings,controller.signal);
+      const plannerConfig=readConfiguration(['SDD plan'],process.env,settings,'planner',auth,managedKey);
       const runtimeConfig=plannerConfig;
       let modelRuntime:Awaited<ReturnType<typeof import('@earendil-works/pi-coding-agent').ModelRuntime.create>>|undefined;
       const getRuntime=async()=>{
@@ -220,7 +229,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const context=refreshSddContext(cwd,result.source,controller.signal);
       journal.transition('plan-review'); state.lifecycle?.enter('plan-review');
       journal.record({kind:'plan',digest:result.plan.digest,version:result.plan.version,criteria:result.plan.acceptanceCriteria.length,decision:'approved'});
-      const executorConfig=readConfiguration(['SDD execution'],process.env,settings,'executor',auth);
+      const executorConfig=readConfiguration(['SDD execution'],process.env,settings,'executor',auth,managedKey);
       state.lifecycle?.enter('execution-review');
       const execution=await executeApprovedOpenSpec({cwd,request:run.request,source:result.source,context,plan:result.plan,
         planDecision:result.planDecision,verificationTests:run.verificationTests},{ask,signal:controller.signal,
@@ -259,7 +268,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         if(evidence.status!=='exit-zero')break;
       }
       const after=refreshSddContext(cwd,result.source,controller.signal);
-      const verifierConfig=readConfiguration(['SDD verification'],process.env,settings,'verifier',auth);
+      const verifierConfig=readConfiguration(['SDD verification'],process.env,settings,'verifier',auth,managedKey);
       const verification=await verifyTask({request:run.request,plan:result.plan,report:execution.report,before:context,after,tests},{ask,
         signal:controller.signal,refreshDigest:()=>refreshSddContext(cwd,result.source,controller.signal).digest,
         onDecision:(gate,approved)=>journal.record({kind:'verification-gate',gate,approved}),complete:async message=>{
@@ -289,7 +298,9 @@ async function main(controller: AbortController, state: CliState, args: readonly
         ask:async (description,spec) => (await approve(description,spec)) ? 's' : 'n',
         onPlan:plan=>present({kind:'plan',value:plan}),
         complete:async message => {
-          const config = readConfiguration(['plan'], process.env, readSettings(cwd,agentDir), 'planner',readAuthPreference(agentDir));
+          const settings=readSettings(cwd,agentDir),auth=readAuthPreference(agentDir);
+          const key=await resolveManagedKey(state,auth,settings,controller.signal);
+          const config = readConfiguration(['plan'], process.env, settings, 'planner',auth,key);
           const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
           const { createToolFreeSession, runToolFreeSession } = await import('./tool-free-agent.ts');
           if (controller.signal.aborted) throw new Error('La ejecución fue cancelada.');
@@ -497,10 +508,11 @@ async function main(controller: AbortController, state: CliState, args: readonly
   }
   const settings = showStatus || listModels ? undefined : readSettings(process.cwd(), agentDir);
   const auth=showStatus||listModels?undefined:readAuthPreference(agentDir);
-  const config = showStatus || listModels ? undefined : readConfiguration(sessionArgs.promptArgs, process.env, settings, classify ? 'classifier' : 'default',auth);
-  const plannerConfig = planning ? readConfiguration(['plan'], process.env, settings, 'planner',auth) : undefined;
-  const executorConfig = executing ? readConfiguration(['execute'], process.env, settings, 'executor',auth) : undefined;
-  const verifierConfig = executing ? readConfiguration(['verify'], process.env, settings, 'verifier',auth) : undefined;
+  const managedKey=auth&&settings?await resolveManagedKey(state,auth,settings,controller.signal):undefined;
+  const config = showStatus || listModels ? undefined : readConfiguration(sessionArgs.promptArgs, process.env, settings, classify ? 'classifier' : 'default',auth,managedKey);
+  const plannerConfig = planning ? readConfiguration(['plan'], process.env, settings, 'planner',auth,managedKey) : undefined;
+  const executorConfig = executing ? readConfiguration(['execute'], process.env, settings, 'executor',auth,managedKey) : undefined;
+  const verifierConfig = executing ? readConfiguration(['verify'], process.env, settings, 'verifier',auth,managedKey) : undefined;
   const directRequest = !classify && config ? (await import('./direct-request.ts')).createDirectRequest({
     prompt: config.prompt, mode: sessionArgs.mode, skillPath: sessionArgs.skillPath, mcpName: sessionArgs.mcpName,
   }) : undefined;
@@ -558,7 +570,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       },
       executeDirect: async directRequest => {
         const { runDirectRequest } = await import('./direct-request.ts');
-        const directConfig = readConfiguration([directRequest.prompt], process.env, settings, 'default',auth);
+        const directConfig = readConfiguration([directRequest.prompt], process.env, settings, 'default',auth,managedKey);
         const directModel = await selectModel(directConfig, modelRuntime);
         ports.diagnostic(`Your Gear auto: simple -> direct (${directModel.provider}/${directModel.id})\n`);
         state.lifecycle?.enter('executing');
@@ -835,14 +847,17 @@ async function main(controller: AbortController, state: CliState, args: readonly
 /** One invocation, one state/budget/controller. The host owns the terminal and signal listeners.
  * CLI and TUI use the identical routing, gates, model runtime, journal and cleanup. */
 export async function runApplication(args:readonly string[],host:ApplicationPorts,controller=new AbortController()):Promise<ApplicationResult>{
+  const managedSecrets=new Set<string>();
+  const scrub=(text:string)=>{for(const secret of managedSecrets)text=text.replaceAll(secret,'[REDACTED]');return text;};
   const ports:ApplicationPorts={...host,
     approve:async(description,signal,cancel,spec)=>!!host.inputTTY&&!!host.outputTTY&&!signal.aborted&&await host.approve(description,signal,cancel,spec)&&!signal.aborted,
     ask:async(description,signal,cancel,spec)=>host.inputTTY&&host.diagnosticTTY&&!signal.aborted?await host.ask(description,signal,cancel,spec):'',
     askSetup:async(description,signal,cancel)=>{if(!host.inputTTY||!host.outputTTY||!host.diagnosticTTY||signal.aborted)throw new Error('Setup requiere terminal interactiva.');return host.askSetup(description,signal,cancel);},
-    output:text=>{host.output(text);observeApplication(host.observe,{kind:'text',channel:'output',text});},
-    diagnostic:text=>{host.diagnostic(text);observeApplication(host.observe,{kind:'text',channel:'diagnostic',text});},
+    askSecret:host.askSecret?async(description,signal,cancel)=>{if(!host.inputTTY||!host.outputTTY||!host.diagnosticTTY||signal.aborted)throw new Error('Se requiere entrada secreta interactiva.');return host.askSecret!(description,signal,cancel);}:undefined,
+    output:text=>{text=scrub(text);host.output(text);observeApplication(host.observe,{kind:'text',channel:'output',text});},
+    diagnostic:text=>{text=scrub(text);host.diagnostic(text);observeApplication(host.observe,{kind:'text',channel:'diagnostic',text});},
   };
-  const workflowState:CliState={ports,exitCode:0,runtimeEnv:{}};
+  const workflowState:CliState={ports,exitCode:0,runtimeEnv:{},managedSecrets};
   let stopDeadline=()=>{};
   let failureReported=false;
   let telemetryFailure:FailureCode|undefined;
@@ -883,7 +898,7 @@ export async function runApplication(args:readonly string[],host:ApplicationPort
   if (workflowState.request) workflowState.status = cancelled ? 'cancelled' : 'failed';
   try { workflowState.journal?.finish(cancelled ? 'cancelled' : 'failed'); }
   catch { workflowState.journalUncertain=true; workflowState.lifecycle?.markJournalUncertain(); ports.diagnostic('Your Gear: no se pudo cerrar el registro; revisar estado antes de retomar.\n'); }
-  ports.diagnostic(`Your Gear: ${error instanceof Error ? redactError(error.message) : 'Error inesperado.'}\n`);
+  ports.diagnostic(`Your Gear: ${error instanceof Error ? redactError(scrub(error.message)) : 'Error inesperado.'}\n`);
   ports.diagnostic(formatFailure(error,controller.signal));
   failureReported=true;
   workflowState.exitCode = controller.signal.aborted ? failureExitCode(controller.signal) : cancelled ? 130 : 1;

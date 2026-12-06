@@ -18,7 +18,8 @@ test('sections expose actual schema fields, typed intents and read-only future o
   assert.deepEqual(settingsArgs(field('Tokens','runtime.maxReportedTokens'),'--inherit'),['config','runtime','maxReportedTokens','--inherit']);
   assert.deepEqual(settingsArgs(field('Agent Memory','connector.memory'),'off'),['config','connector','memory','off']);
   assert.throws(()=>settingsArgs(field('Agent Memory','registry.memory'),'anything'),/no editable/);
-  assert.throws(()=>settingsArgs(field('Autenticación','auth.apiKey'),'SECRET'),/no editable/);
+  assert.throws(()=>settingsArgs(field('Autenticación','auth.apiKey'),'SECRET'),/inválida/);
+  assert.deepEqual(settingsArgs(field('Autenticación','auth.apiKey'),'set'),['config','credential','set']);
   assert.throws(()=>settingsArgs(field('Modelos','model.default'),'--version'),/modelo/);
   assert.deepEqual(settingsArgs(field('Telemetría','runtime.telemetry'),'false'),['config','runtime','telemetry','false']);
 });
