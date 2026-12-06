@@ -2,7 +2,7 @@ import { GearFailure } from './reliability/failure.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const USAGE = 'Uso: your-gear [--persist|--continue] [--skill ruta/SKILL.md] [--mcp servidor] "tu instrucción" | your-gear --auto [--context archivo] [--verify-test archivo] [--openspec-script RUTA_JS --change CHANGE --write-file archivo] -- "tu tarea" | your-gear --analyze-only "tu tarea" | your-gear --review-route "tu tarea" | your-gear --plan [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] "tu tarea" | your-gear --run-task [--record] [--memory] [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] --verify-test archivo [--verify-test otro] "tu tarea" | your-gear --recover | your-gear --recover ID [--memory] [--context archivo] --verify-test archivo [--verify-test otro] ["trabajo pendiente"] | your-gear openspec inspect RUTA_JS CHANGE | your-gear openspec review RUTA_JS CHANGE ARCHIVOS... | your-gear openspec plan RUTA_JS CHANGE ARCHIVOS... | your-gear openspec run RUTA_JS CHANGE --context archivo --write-file archivo --verify-test test.cjs --request "objetivo" | your-gear connectors list | your-gear connectors check [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear connectors probe [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear memory status|list|search CONSULTA|get ID | your-gear memory capture decision|discovery|pattern|preference TITULO CONTENIDO | your-gear workflows | your-gear workflow ID | your-gear workflow reconcile ID [--context archivo] | your-gear telemetry inspect ARCHIVO | your-gear telemetry list [--days N] | your-gear telemetry show RUN_ID | your-gear telemetry report [--days N] | your-gear telemetry prune --days N | your-gear telemetry export json|otlp [--days N] [--endpoint URL] | your-gear tui [--preview|--auto|--plan|--run-task] [--context ARCHIVO] [--verify-test ARCHIVO] | your-gear setup [--preview] | your-gear doctor [--models] [--json] | your-gear config show | your-gear config model ROLE MODEL_ID|--inherit | your-gear config provider PROVIDER | your-gear config connector KIND on|off [MCP_NAME] | your-gear workspace status | your-gear auth status | your-gear models | your-gear --help | your-gear --version';
+export const USAGE = 'Uso: your-gear [--persist|--continue] [--skill ruta/SKILL.md] [--mcp servidor] "tu instrucción" | your-gear --auto [--context archivo] [--verify-test archivo] [--openspec-script RUTA_JS --change CHANGE --write-file archivo] -- "tu tarea" | your-gear --analyze-only "tu tarea" | your-gear --review-route "tu tarea" | your-gear --plan [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] "tu tarea" | your-gear --run-task [--record] [--memory] [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] --verify-test archivo [--verify-test otro] "tu tarea" | your-gear --recover | your-gear --recover ID [--memory] [--context archivo] --verify-test archivo [--verify-test otro] ["trabajo pendiente"] | your-gear openspec inspect RUTA_JS CHANGE | your-gear openspec review RUTA_JS CHANGE ARCHIVOS... | your-gear openspec plan RUTA_JS CHANGE ARCHIVOS... | your-gear openspec run RUTA_JS CHANGE --context archivo --write-file archivo --verify-test test.cjs --request "objetivo" | your-gear connectors list | your-gear connectors check [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear connectors probe [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear memory status|list|search CONSULTA|get ID | your-gear memory capture decision|discovery|pattern|preference TITULO CONTENIDO | your-gear workflows | your-gear workflow ID | your-gear workflow reconcile ID [--context archivo] | your-gear telemetry inspect ARCHIVO | your-gear telemetry list [--days N] | your-gear telemetry show RUN_ID | your-gear telemetry report [--days N] | your-gear telemetry prune --days N | your-gear telemetry export json|otlp [--days N] [--endpoint URL] | your-gear tui [--preview|--auto|--plan|--run-task] [--context ARCHIVO] [--verify-test ARCHIVO] | your-gear setup [--preview] | your-gear doctor [--models] [--json] | your-gear config show | your-gear config runtime KEY VALUE|--inherit | your-gear config model ROLE MODEL_ID|--inherit | your-gear config provider PROVIDER | your-gear config connector KIND on|off [MCP_NAME] | your-gear workspace status | your-gear auth status | your-gear models | your-gear --help | your-gear --version';
 
 export type AuthMode = 'pi-subscription' | 'api-key';
 export type Configuration = {
@@ -23,6 +23,24 @@ export type FileSettings = { provider?: string; model?: string; agents?: { class
 export const modelRoles=['default','classifier','planner','executor','verifier'] as const;
 export type ModelRole=typeof modelRoles[number];
 export const roleModelEnv=(role:ModelRole)=>role==='default'?undefined:('YOUR_GEAR_'+role.toUpperCase()+'_MODEL');
+export type PreferenceSource='environment-role'|'environment'|'project-role'|'user-role'|'project'|'user'|'default';
+type Preference<T>={value:T;source:PreferenceSource};
+export function resolveModelPreference(role:ModelRole,env:NodeJS.ProcessEnv,user:FileSettings={},project:FileSettings={}):Preference<string|undefined>{
+  const roleEnv=roleModelEnv(role);
+  const candidates:[string|undefined,PreferenceSource][]=[
+    [roleEnv?env[roleEnv]:undefined,'environment-role'],[env.YOUR_GEAR_MODEL,'environment'],
+    [role==='default'?undefined:project.agents?.[role]?.model,'project-role'],
+    [role==='default'?undefined:user.agents?.[role]?.model,'user-role'],
+    [project.model,'project'],[user.model,'user'],
+  ];
+  for(const [raw,source] of candidates){const value=raw?.trim();if(value)return {value,source};}
+  return {value:undefined,source:'default'};
+}
+export function resolveProviderPreference(env:NodeJS.ProcessEnv,user:FileSettings={},project:FileSettings={}):Preference<string>{
+  const candidates:[string|undefined,PreferenceSource][]=[[env.YOUR_GEAR_PROVIDER,'environment'],[project.provider,'project'],[user.provider,'user']];
+  for(const [raw,source] of candidates){const value=raw?.trim();if(value)return {value,source};}
+  return {value:'openai',source:'default'};
+}
 
 function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -86,14 +104,12 @@ export function readConfiguration(args: readonly string[], env: NodeJS.ProcessEn
     throw new GearFailure('invalid-configuration', 'YOUR_GEAR_AUTH_MODE debe ser pi-subscription o api-key.');
   }
 
-  const provider = env.YOUR_GEAR_PROVIDER?.trim() || settings.provider?.trim() || 'openai';
+  const provider = resolveProviderPreference(env,settings).value;
   const agent = role === 'default' ? undefined : settings.agents?.[role];
   if (agent?.provider && agent.provider.trim() !== provider) {
     throw new GearFailure('invalid-configuration', 'El agente debe usar el proveedor de autenticación configurado; no se reutilizan claves entre proveedores.');
   }
-  const roleEnv=roleModelEnv(role);
-  const modelId = (roleEnv?env[roleEnv]?.trim():undefined) ||
-    env.YOUR_GEAR_MODEL?.trim() || agent?.model?.trim() || settings.model?.trim() || undefined;
+  const modelId = resolveModelPreference(role,env,settings).value;
   if (authMode === 'pi-subscription') {
     if (provider !== 'openai') {
       throw new GearFailure('invalid-configuration', 'Por ahora, pi-subscription solo admite OpenAI / Sign in with ChatGPT. Claude OAuth no está autorizado en este harness.');

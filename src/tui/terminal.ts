@@ -1,6 +1,9 @@
 import {Input,ProcessTerminal,TuiAltScreen,matchesKey,isKeyRelease,isKeyRepeat,decodeKittyPrintable,type Component} from '@earendil-works/pi-tui';
 import {stdin,stdout,stderr} from 'node:process';
-import {basename} from 'node:path';
+import {basename,join} from 'node:path';
+import {homedir} from 'node:os';
+import {resolveRuntime} from '../configuration/service.ts';
+import {resolveRuntimePreferences} from '../configuration/runtime-settings.ts';
 import {runApplication} from '../application.ts';
 import {TuiSession,parseLaunch,MAX_PROMPT,safeText,choices} from './session.ts';
 import {renderShell,terminalTitle,usableViewport,MIN_COLS,MIN_ROWS} from './layout.ts';
@@ -20,7 +23,11 @@ function edit(input:Input,data:string){
 export async function runTui(args:readonly string[]):Promise<number>{
   let launch;
   try{launch=parseLaunch(args);}catch(error){stderr.write((error as Error).message+'\n');return 1;}
-  const title=terminalTitle(process.env.YOUR_GEAR_TUI_TITLE),workspace=basename(process.cwd())||'workspace';
+  // A broken preference file must not prevent access to Config / Doctor.
+  let runtimeEnv=resolveRuntimePreferences({},process.env).env;
+  if(!launch.preview)try{runtimeEnv=resolveRuntime(join(homedir(),'.your-gear'),process.env).env;}
+  catch{stderr.write('Preferencias runtime inválidas; revisá Config / Doctor.\n');}
+  const title=terminalTitle(runtimeEnv.YOUR_GEAR_TUI_TITLE),workspace=basename(process.cwd())||'workspace';
   if(launch.preview){
     const session=new TuiSession(launch,async()=>{throw Error('preview only');});
     stdout.write(renderShell(session,100,24,{title,workspace:'preview',inputLine:'> Escribí una tarea...',color:false}).lines.join('\n')+'\n');
@@ -51,7 +58,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
     if(form!==lastForm){lastForm=form;composer.setValue('');offset=undefined;}
     tui.requestRender();
   });
-  const color=process.env.NO_COLOR===undefined&&process.env.YOUR_GEAR_TUI_COLOR!=='0';
+  const color=runtimeEnv.NO_COLOR===undefined&&runtimeEnv.YOUR_GEAR_TUI_COLOR!=='0';
   const root:Component={
     render(width:number){
       const field=session.gate?answer:composer;

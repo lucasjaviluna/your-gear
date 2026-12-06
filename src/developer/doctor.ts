@@ -1,5 +1,5 @@
 import {join} from 'node:path';
-import {modelRoles,roleModelEnv,mergeSettings,readConfiguration,type ModelRole,type FileSettings,type Configuration} from '../config.ts';
+import {modelRoles,resolveModelPreference,resolveProviderPreference,mergeSettings,readConfiguration,type ModelRole,type PreferenceSource} from '../config.ts';
 import {describeFailure} from '../reliability/failure.ts';
 import {readOperationLimits} from '../reliability/operation-budget.ts';
 import {readDeadlineMs} from '../reliability/deadline.ts';
@@ -8,26 +8,15 @@ import {listConnectors} from '../connectors/registry.ts';
 import {readStorageLimits} from '../telemetry/storage.ts';
 import {availableSubscriptionModels,type BasicModel,type ModelCatalog} from '../model-selection.ts';
 import {readConfigSnapshot,settingsFrom,policyFrom,safeLabel} from './preferences.ts';
+import {resolveRuntime} from '../configuration/service.ts';
+import {resolveRuntimePreferences,type RuntimeRow} from '../configuration/runtime-settings.ts';
 
 export type Environment={cwd:string;agentDir:string;env:NodeJS.ProcessEnv;interactive:boolean;nodeVersion?:string;platform?:string};
-type Source='environment-role'|'environment'|'project-role'|'user-role'|'project'|'user'|'default';
+type Source=PreferenceSource;
 type Status='ok'|'warning'|'error'|'not-checked';
 type Check={id:string;status:Status;message:string;action?:string};
 type RoleView={role:ModelRole;status:'configured'|'automatic'|'error';provider?:string;model?:string|null;
   providerSource?:Source;modelSource?:Source;failureCode?:ReturnType<typeof describeFailure>['code']};
-function sourceFor(role:ModelRole,user:FileSettings,project:FileSettings,env:NodeJS.ProcessEnv):Source{
-  const roleEnv=roleModelEnv(role);
-  if(roleEnv&&env[roleEnv]?.trim())return 'environment-role';
-  if(env.YOUR_GEAR_MODEL?.trim())return 'environment';
-  if(role!=='default'){
-    if(project.agents?.[role]?.model?.trim())return 'project-role';
-    if(user.agents?.[role]?.model?.trim())return 'user-role';
-  }
-  return project.model?.trim()?'project':user.model?.trim()?'user':'default';
-}
-function providerSource(user:FileSettings,project:FileSettings,env:NodeJS.ProcessEnv):Source{
-  return env.YOUR_GEAR_PROVIDER?.trim()?'environment':project.provider?.trim()?'project':user.provider?.trim()?'user':'default';
-}
 function supportedNode(version:string){
   const m=/^(\d+)\.(\d+)\./.exec(version);
   return !!m&&(Number(m[1])>22||Number(m[1])===22&&Number(m[2])>=19);
@@ -43,7 +32,7 @@ export function readDeveloperSettings(location:Environment){
       if(!safeLabel(config.provider,64)||config.modelId!==undefined&&!safeLabel(config.modelId))
         return {role,status:'error',failureCode:'invalid-configuration'};
       return {role,status:config.modelId?'configured':'automatic',provider:config.provider,model:config.modelId??null,
-        providerSource:providerSource(user,project,location.env),modelSource:sourceFor(role,user,project,location.env)};
+        providerSource:resolveProviderPreference(location.env,user,project).source,modelSource:resolveModelPreference(role,location.env,user,project).source};
     }catch(error){return {role,status:'error',failureCode:describeFailure(error).code};}
   });
   const mode=location.env.YOUR_GEAR_AUTH_MODE?.trim()||'pi-subscription';
@@ -69,11 +58,15 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
     else if(settings.authMode==='api-key')add('auth',settings.apiKeyConfigured?'ok':'error',settings.apiKeyConfigured?'API key presente (no verificada).':'Falta la API key explícita.','Configurar YOUR_GEAR_API_KEY solo en entorno seguro; no compartir.');
     else add('auth','not-checked','Suscripción Pi: no se ha consultado el login.','your-gear doctor --models o your-gear auth status');
   }catch{add('settings','error','Preferencias de usuario o proyecto ilegibles/inválidas.','Revisar .your-gear/config.json de ambos ámbitos; no se reparó automáticamente.');}
-  try{readDeadlineMs(location.env.YOUR_GEAR_TIMEOUT_MS);readOperationLimits(location.env);add('limits','ok','Límites de operación válidos.');}
+  let runtime:readonly RuntimeRow[]|undefined;
+  let runtimeEnv=resolveRuntimePreferences({},location.env).env;
+  try{const resolved=resolveRuntime(location.agentDir,location.env);runtime=resolved.rows;runtimeEnv=resolved.env;add('runtime-settings','ok','Preferencias runtime de usuario legibles.');}
+  catch{add('runtime-settings','error','Preferencias runtime de usuario inválidas o inseguras.','Revisar ~/.your-gear/runtime.json; no se reparó automáticamente.');}
+  try{readDeadlineMs(runtimeEnv.YOUR_GEAR_TIMEOUT_MS);readOperationLimits(runtimeEnv);add('limits','ok','Límites de operación válidos.');}
   catch{add('limits','error','Límites de operación inválidos.','Revisar YOUR_GEAR_TIMEOUT_MS, YOUR_GEAR_OPERATION_TIMEOUT_MS, YOUR_GEAR_MAX_MODEL_ATTEMPTS, YOUR_GEAR_MAX_RETRIES, YOUR_GEAR_RETRY_BASE_MS/CAP_MS y YOUR_GEAR_MAX_REPORTED_TOKENS.');}
   try{
-    const enabled=location.env.YOUR_GEAR_TELEMETRY==='1',storage=location.env.YOUR_GEAR_TELEMETRY_STORAGE==='1';
-    if(enabled&&storage)readStorageLimits(location.env);
+    const enabled=runtimeEnv.YOUR_GEAR_TELEMETRY==='1',storage=runtimeEnv.YOUR_GEAR_TELEMETRY_STORAGE==='1';
+    if(enabled&&storage)readStorageLimits(runtimeEnv);
     add('telemetry',storage&&!enabled?'warning':'ok',enabled?(storage?'Stream y almacenamiento opt-in.':'Solo stream opt-in.'):'Telemetría desactivada.',storage&&!enabled?'Activar también YOUR_GEAR_TELEMETRY=1 para persistir.':undefined);
   }catch{add('telemetry','error','Límites de almacenamiento inválidos.','Revisar YOUR_GEAR_TELEMETRY_MAX_RUNS y YOUR_GEAR_TELEMETRY_RETENTION_DAYS.');}
   try{
@@ -113,7 +106,7 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
     }
   }
   abort();
-  return {schema:1 as const,scope:'configuration-diagnostic' as const,checks,settings,connectors,availableModels,
+  return {schema:1 as const,scope:'configuration-diagnostic' as const,checks,settings,connectors,availableModels,runtime,
     summary:{errors:checks.filter(c=>c.status==='error').length,warnings:checks.filter(c=>c.status==='warning').length,notChecked:checks.filter(c=>c.status==='not-checked').length}};
 }
 export type DoctorReport=Awaited<ReturnType<typeof diagnose>>;
