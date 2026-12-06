@@ -4,6 +4,7 @@ import {readOperationLimits} from '../reliability/operation-budget.ts';
 import {readDeadlineMs} from '../reliability/deadline.ts';
 import {workspaceLockStatus} from '../reliability/workspace-lock.ts';
 import {listConnectors} from '../connectors/registry.ts';
+import {inspectYtkComponent} from '../components/manager.ts';
 import {connectorEnabled,connectorIdentifier,readConnectorPolicy,type ConnectorKind} from '../connectors/policy.ts';
 import {readStorageLimits} from '../telemetry/storage.ts';
 import {availableSubscriptionModels,type BasicModel,type ModelCatalog} from '../model-selection.ts';
@@ -100,6 +101,10 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
         status+' (solo configuración, no salud ni permiso).',status==='invalid'?'Revisar registro y política de usuario.':undefined);
     }
   }catch{add('connectors','error','Política/registro de conectores no inspeccionable.','Revisar connectors.json y registros de usuario.');}
+  const ytkComponent=inspectYtkComponent(location);
+  add('component.ytk',ytkComponent.managed==='invalid'?'warning':'not-checked',
+    'YTK: '+ytkComponent.managed+'; selección '+ytkComponent.selection+'; versión observada no verificada. Instalación gestionada bloqueada por confianza/compatibilidad.',
+    'Settings → Agent Memory; no se inicia ni descarga YTK.');
   let connectorPolicy:ConnectorPreferenceView[]|undefined;
   try{connectorPolicy=connectorPreferences(location.agentDir,connectors?.mcp.servers.map(s=>s.name));}
   catch{/* invalid policy already reported by inventory */}
@@ -144,7 +149,7 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
     }
   }
   abort();
-  return {schema:1 as const,scope:'configuration-diagnostic' as const,checks,settings,connectors,connectorPolicy,availableModels,modelCatalog,runtime,onboarding:onboardingState(location.agentDir),
+  return {schema:1 as const,scope:'configuration-diagnostic' as const,checks,settings,connectors,ytkComponent,connectorPolicy,availableModels,modelCatalog,runtime,onboarding:onboardingState(location.agentDir),
     summary:{errors:checks.filter(c=>c.status==='error').length,warnings:checks.filter(c=>c.status==='warning').length,notChecked:checks.filter(c=>c.status==='not-checked').length}};
 }
 export type DoctorReport=Awaited<ReturnType<typeof diagnose>>;
