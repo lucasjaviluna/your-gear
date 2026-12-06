@@ -57,7 +57,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
     if(gateId!==id){gateId=id;gateOffset=0;answer.setValue('');secretInput='';}
     if(lastView!==session.view){lastView=session.view;offset=undefined;}
     const settingsEditor=session.settingsCenter?.editor;
-    const form=session.wizard?'wizard:'+session.wizard.step+':'+session.wizard.manual:session.draft?.step??(settingsEditor?'setting:'+settingsEditor.field.id+':'+(settingsEditor.choices.length?'choice':'input'):session.preferencesEditing?'preferences':session.exportEditing?'endpoint':'');
+    const form=session.wizard?'wizard:'+session.wizard.step+':'+session.wizard.manual+':'+!!session.wizard.providerEditing:session.draft?.step??(settingsEditor?'setting:'+settingsEditor.field.id+':'+(settingsEditor.choices.length?'choice':'input'):session.preferencesEditing?'preferences':session.exportEditing?'endpoint':'');
     if(form!==lastForm){lastForm=form;composer.setValue(settingsEditor&&!settingsEditor.choices.length&&safeInput(settingsEditor.initial)?settingsEditor.initial:'');offset=session.settingsCenter||session.wizard?0:undefined;}
     tui.requestRender();
   });
@@ -143,10 +143,10 @@ export async function runTui(args:readonly string[]):Promise<number>{
         else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=0;void (w.step==='auth'?session.wizardCredential():session.wizardSettings());}
         else if(w.step==='auth'&&(matchesKey(data,'left')||matchesKey(data,'right'))&&!isKeyRepeat(data)){offset=0;session.moveWizardAuth();}
         else if(w.step==='auth'&&matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.applyWizardAuth();}
-        else if(matchesKey(data,'f9')&&!isKeyRepeat(data)){offset=0;session.manualWizardModel();}
+        else if(matchesKey(data,'f9')&&!isKeyRepeat(data)){offset=0;if(w.step==='auth')session.toggleWizardProvider();else session.manualWizardModel();}
         else if(matchesKey(data,'enter')&&!isKeyRepeat(data)){const value=composer.getValue();if(safeInput(value)){offset=0;void session.advanceWizard(value);}}
         else if(w.step==='model'&&!w.manual&&(matchesKey(data,'left')||matchesKey(data,'right')||matchesKey(data,'up')||matchesKey(data,'down'))){offset=0;session.moveWizardChoice(matchesKey(data,'left')||matchesKey(data,'up')?-1:1);}
-        else if(w.step==='model'&&w.manual&&!matchesKey(data,'enter'))edit(composer,data);
+        else if((w.step==='model'&&w.manual||w.step==='auth'&&w.providerEditing)&&!matchesKey(data,'enter'))edit(composer,data);
       }
       else if(session.draft||session.preferencesEditing||session.exportEditing){
         if(session.draft?.step==='ready'){
