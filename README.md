@@ -602,3 +602,5 @@ Ver [validación, piloto y criterios de release](docs/operations/readiness.md) y
 ### Inventario de YTK Memory (9.D.5.A, primera entrega)
 
 `your-gear doctor --json` y Settings → Agent Memory → registro muestran el candidato de distribución v0.1.13 (Linux x64, Windows x64 y macOS arm64), presencia local no verificada, selección y estado de registro. No se consulta el registro cuando memoria está deshabilitada. El diagnóstico no instala, descarga, ejecuta ni autoriza YTK; no verifica su versión real. La instalación gestionada permanece bloqueada hasta aprobar confianza de firma y compatibilidad. El uso manual existente conserva sus gates.
+
+La siguiente entrega incorpora un verificador offline de distribución Ed25519/SHA-256 compatible con el formato publicado de YTK v0.1.13. No se acepta una clave pública incluida en el paquete como origen de confianza: se exige una huella aprobada independientemente. El verificador no descarga, extrae, ejecuta, ni autoriza instalación; no hay flujo de instalación automático habilitado todavía.
