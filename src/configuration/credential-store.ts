@@ -70,7 +70,7 @@ export function macKeychainStore(run:NativeTool):CredentialStore{
     const result=await callNative(run,['login-keychain','-d','user'],undefined,signal);
     const match=/^\s*"([^"\\\r\n]+)"\s*$/.exec(result.stdout);
     const path=match?.[1];
-    if(result.status!==0||!path||!path.startsWith('/')||/[\x00-\x1f\x7f]/.test(path)||Buffer.byteLength(path)>512)throw unavailable();
+    if(result.status!==0||!path||!path.startsWith('/')||/[^\x20-\x7e]/.test(path)||Buffer.byteLength(path)>512)throw unavailable();
     return path;
   };
   const read=async(provider:string,path:string,signal:AbortSignal)=>{
@@ -159,7 +159,7 @@ export function nativeCredentialStore(platform=process.platform,env:NodeJS.Proce
     // SystemRoot is the host environment, not repository configuration. Do not
     // resolve powershell from PATH, current directory, user profiles or modules.
     const root=process.env.SystemRoot;
-    if(!root||!/^[A-Za-z]:\\[^<>:"|?*\r\n]+$/.test(root))return undefined;
+    if(!root||root.trim()!==root||!/^[A-Za-z]:\\[^<>:"|?*\r\n]+$/.test(root)||win32.normalize(root)!==root)return undefined;
     const system=win32.join(root,'System32'),psHome=win32.join(system,'WindowsPowerShell','v1.0'),command=win32.join(psHome,'powershell.exe');
     try{if(!lstatSync(command).isFile()||realpathSync(command).toLowerCase()!==command.toLowerCase())return undefined;}catch{return undefined;}
     const childEnv:NodeJS.ProcessEnv={SystemRoot:root,WINDIR:root,PATH:system,PSModulePath:win32.join(psHome,'Modules')};

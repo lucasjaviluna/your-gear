@@ -136,6 +136,8 @@ test('macOS adapter pins login keychain, uses encoded bounded pipe, checks write
   await assert.rejects(store.save('openai','bad\ncommand',signal),/2560/);
   const bad=macKeychainStore(async()=>({status:0,stdout:'"/unsafe"\n"second"'}));
   await assert.rejects(bad.save('openai','secret',signal),/Almacén seguro/);
+  const unsafePath=macKeychainStore(async()=>({status:0,stdout:'"/Users/test/unsafe\\\\path"\n'}));
+  await assert.rejects(unsafePath.save('openai','secret',signal),/Almacén seguro/);
 });
 test('native adapters reject cancellation and unsupported hosts without reading secrets',async()=>{
   const controller=new AbortController();controller.abort();
