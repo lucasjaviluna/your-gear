@@ -11,6 +11,7 @@ import { parseAutoArgs, runAutoRequest, type AutoHandoff } from '../src/auto-req
 import { createRequest, formatRequestOutcome, requestOutcome } from '../src/request.ts';
 import { createRequestLifecycle, type RequestLifecycle } from '../src/request-lifecycle.ts';
 import { planOpenSpec } from '../src/openspec-plan.ts';
+import { traceEvidence } from '../src/openspec-trace.ts';
 import { executeApprovedOpenSpec, parseOpenSpecRunArgs, refreshSddContext } from '../src/openspec-executor.ts';
 import { snapshotOpenSpec } from '../src/openspec-inspect.ts';
 import { approveContext, collectContext } from '../src/context-engine.ts';
@@ -289,6 +290,7 @@ test('auto SDD: inspected provider fixture, plan, scoped SDK write, real test an
   mkdirSync(join(cwd,prefix,'specs/retry'),{recursive:true});
   writeFileSync(join(cwd,'openspec/config.yaml'),'schema: spec-driven\n');
   for(const path of artifacts)writeFileSync(join(cwd,path),'Fixture: retry once and propagate the second exception.\n');
+  writeFileSync(join(cwd,artifacts[3]),'## ADDED Requirements\n### Requirement: Bounded retry\nThe wrapper SHALL retry once on failure.\n#### Scenario: First call succeeds\n- **WHEN** the first call succeeds\n- **THEN** return without retry\n#### Scenario: First call fails\n- **WHEN** the first call throws\n- **THEN** retry once\n#### Scenario: Second call fails\n- **WHEN** both calls throw\n- **THEN** propagate the second error\n');
   const script=join(agentDir,'openspec-fixture.js');
   writeFileSync(script,'const a=process.argv.slice(2),root={path:process.cwd(),source:"nearest"};'+
     'if(a[0]==="--version")console.log("2.2.0");else if(a[0]==="status")console.log(JSON.stringify({root,changeName:"add-retry",schemaName:"spec-driven",isPlanningComplete:true,artifacts:'+JSON.stringify(['proposal','design','tasks','specs'].map(id=>({id,status:'done'})))+'}));'+
@@ -321,18 +323,21 @@ test('auto SDD: inspected provider fixture, plan, scoped SDK write, real test an
         const planned=await planOpenSpec({cwd,script:run.script,change:run.change,files:artifacts,interactive:true,signal,
           contextFiles:run.contextFiles,writePaths:run.writePaths,verificationTests:run.verificationTests,request:run.request,
           approve:async()=>{providerApprovals++;return true;},ask,
-          complete:async()=>{
+          complete:async message=>{
             journal.transition('planning');lifecycle.enter('planning');
-            return JSON.stringify({objective:'Retry once',scope:'retry.cjs',steps:['Implement '+artifacts[3]],acceptanceCriteria:['Retry once, propagate second exception'],risks:[],assumptions:[],unknowns:[],evidenceRequirements:[{files:['retry.cjs',artifacts[3]],tests}]});
+            const {scenarioCatalog}=JSON.parse(message) as {scenarioCatalog:{scenarioId:string}[]};
+            assert.equal(scenarioCatalog.length,3);
+            return JSON.stringify({objective:'Retry once',scope:'retry.cjs',steps:['Implement '+artifacts[3]],acceptanceCriteria:['Retry once, propagate second exception'],risks:[],assumptions:[],unknowns:[],evidenceRequirements:[{files:['retry.cjs',artifacts[3]],tests}],scenarioBindings:scenarioCatalog.map(({scenarioId})=>({scenarioId,files:['retry.cjs'],tests}))});
           }});
         assert.equal(planned.status,'planned');
-        if(!('plan' in planned))assert.fail('Missing approved plan');
+        if(!('plan' in planned)||!planned.trace||!planned.traceDecision)assert.fail('Missing approved plan and trace');
+        const {trace,traceDecision}=planned;
         journal.transition('plan-review');lifecycle.enter('plan-review');
         journal.record({kind:'plan',digest:planned.plan.digest,version:planned.plan.version,criteria:1,decision:'approved'});
         const refresh=()=>refreshSddContext(cwd,planned.source,signal);
         const before=refresh();
         journal.transition('execution-review');lifecycle.enter('execution-review');
-        const execution=await executeApprovedOpenSpec({cwd,request:run.request,source:planned.source,context:before,plan:planned.plan,planDecision:planned.planDecision,verificationTests:run.verificationTests},{
+        const execution=await executeApprovedOpenSpec({cwd,request:run.request,source:planned.source,context:before,plan:planned.plan,planDecision:planned.planDecision,verificationTests:run.verificationTests,trace,traceDecision},{
           signal,ask,refreshContext:refresh,
           execute:async(message,scope)=>{
             assert.deepEqual(scope,['retry.cjs']);
@@ -353,7 +358,11 @@ test('auto SDD: inspected provider fixture, plan, scoped SDK write, real test an
         },signal);
         assert.equal(evidence.status,'exit-zero');assert.match(evidence.stdout,/# pass 3\b/);
         journal.record({kind:'test',status:evidence.status,exitCode:evidence.exitCode,outputTruncated:evidence.outputTruncated});
-        const verification=await verifyTask({request:run.request,plan:planned.plan,report:execution.report,before,after:refresh(),tests:[evidence]},{
+        const after=refresh();
+        const requirementEvidence=traceEvidence(trace,traceDecision,planned.source,before,after,planned.plan,run.verificationTests,[evidence]);
+        assert.equal(requirementEvidence.rows.length,3);
+        assert.ok(requirementEvidence.rows.every(row=>row.status==='ready-for-human-review'));
+        const verification=await verifyTask({request:run.request,plan:planned.plan,report:execution.report,before,after,tests:[evidence],requirementEvidence},{
           signal,ask,refreshDigest:()=>refresh().digest,
           onDecision:(gate,approved)=>journal.record({kind:'verification-gate',gate,approved}),
           complete:async message=>{
