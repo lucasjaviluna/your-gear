@@ -280,6 +280,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         if(evidence.status!=='exit-zero')break;
       }
       const after=refreshSddContext(cwd,result.source,controller.signal);
+      if(after.digest!==postExecution.digest)for(const test of tests)if(test.status==='exit-zero')test.status='stale';
       const requirementEvidence=traceEvidence(trace,traceDecision,result.source,context,after,result.plan,run.verificationTests,tests);
       ports.diagnostic('Your Gear SDD trace: '+JSON.stringify({digest:requirementEvidence.digest,total:requirementEvidence.rows.length,ready:requirementEvidence.rows.filter(r=>r.status==='ready-for-human-review').length})+'\n');
       const verifierConfig=readConfiguration(['SDD verification'],process.env,settings,'verifier',auth,managedKey);
