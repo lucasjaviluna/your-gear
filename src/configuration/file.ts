@@ -2,8 +2,8 @@ import {closeSync,constants,fstatSync,lstatSync,mkdirSync,openSync,readSync,type
 import {join} from 'node:path';
 
 export const MAX_BYTES=32*1024;
-export type ConfigurationFile='config.json'|'connectors.json'|'runtime.json'|'memory.json'|'mcp.json'|'rag.json';
-export type PreferenceFile=Extract<ConfigurationFile,'config.json'|'connectors.json'|'runtime.json'>;
+export type ConfigurationFile='config.json'|'connectors.json'|'runtime.json'|'authentication.json'|'memory.json'|'mcp.json'|'rag.json';
+export type PreferenceFile=Extract<ConfigurationFile,'config.json'|'connectors.json'|'runtime.json'|'authentication.json'>;
 const REGISTRY_MAX_BYTES=256*1024;
 export type Snapshot={raw:string|null;dev?:number;ino?:number};
 export const fail=()=>new Error('Configuración local insegura, ilegible o modificada. Revisá el archivo antes de continuar.');

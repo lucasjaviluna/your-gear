@@ -258,6 +258,17 @@ export class TuiSession{
     const w=this.wizard;if(!w||w.step!=='model'||w.manual||this.active||this.gate||this.closed)return;
     const count=wizardChoices(this.doctor).length;w.index=(w.index+delta+count)%count;w.error=undefined;this.notify();
   }
+  moveWizardAuth(){
+    const w=this.wizard;if(!w||w.step!=='auth'||this.active||this.gate||this.closed)return;
+    w.authChoice=(w.authChoice??(this.doctor?.settings?.authMode==='api-key'?'api-key':'pi-subscription'))==='api-key'?'pi-subscription':'api-key';w.error=undefined;this.notify();
+  }
+  async applyWizardAuth(){
+    const w=this.wizard;if(!w||w.step!=='auth'||!w.authChoice||this.active||this.gate||this.closed)return;
+    const result=await this.query(['config','auth',w.authChoice],'settings');
+    if(this.closed||this.wizard!==w)return result;
+    if(result?.exitCode!==0){w.error='Cambio de autenticación no aplicado o fallido.';this.notify();return result;}
+    await this.wizardDiagnostic();w.authChoice=undefined;this.notify();return result;
+  }
   manualWizardModel(){
     const w=this.wizard;if(!w||w.step!=='model'||this.active||this.gate||this.closed||this.doctor?.onboarding!=='new')return;
     w.manual=!w.manual;w.error=undefined;this.notify();
@@ -267,6 +278,7 @@ export class TuiSession{
     w.error=undefined;
     if(w.step==='welcome'){w.step='auth';this.notify();return;}
     if(w.step==='auth'){
+      if(w.authChoice){w.error='F8 revisa el cambio de modo; Esc omite el asistente. No se guarda con Enter.';this.notify();return;}
       if(this.doctor?.onboarding==='configured'){w.step='finish';this.notify();return;}
       if(this.doctor?.onboarding!=='new'){w.error='Configuración no verificable. F5 para diagnóstico; Esc para salir sin modificar.';this.notify();return;}
       if(!this.doctor.settings||this.doctor.settings.authMode==='invalid'){w.error='Revisá autenticación/configuración con Doctor; no se modificará automáticamente.';this.notify();return;}
