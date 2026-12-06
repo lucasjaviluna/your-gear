@@ -173,6 +173,17 @@ try {
     assert.equal(config.settings.roles[0].modelSource,'project');
     assert.match(dx(['doctor']).stdout,/Resumen:/);
   } finally {writeFileSync(projectConfig,originalProjectConfig);}
+  // Saved API mode is consumed by the real executable before model selection.
+  const authPreference=join(agent,'authentication.json');
+  try {
+    writeFileSync(authPreference,JSON.stringify({schema:1,mode:'api-key',provider:'anthropic'}));
+    writeFileSync(projectConfig,JSON.stringify({provider:'openai'}));
+    const savedAuth=JSON.parse(dx(['doctor','--json'],1,{YOUR_GEAR_AUTH_MODE:undefined,YOUR_GEAR_API_KEY:'PRIVATE_AUTH_SMOKE'}).stdout);
+    assert.equal(savedAuth.settings.authentication.mode,'api-key');
+    assert.equal(savedAuth.settings.authentication.boundProvider,'anthropic');
+    assert.doesNotMatch(JSON.stringify(savedAuth),/PRIVATE_AUTH_SMOKE/);
+    assert.match(dx(['hola'],1,{YOUR_GEAR_AUTH_MODE:undefined,YOUR_GEAR_API_KEY:'PRIVATE_AUTH_SMOKE'}).stderr,/proveedor API autorizado/);
+  } finally {rmSync(authPreference,{force:true});writeFileSync(projectConfig,originalProjectConfig);}
   // Exercise persisted settings through the installed executable. The project
   // config is intentionally invalid, so no credentials or inference are needed.
   const runtimeFile=join(agent,'runtime.json');

@@ -21,7 +21,8 @@ const guide=[
   'Prueba inicial elegida por el usuario: your-gear "Respondé hola y no uses herramientas".',
 ];
 function userProvider(env:NodeJS.ProcessEnv,auth:AuthPreference={schema:1}){
-  const provider=env.YOUR_GEAR_PROVIDER?.trim()||'openai',mode=resolveAuthPreference(env,auth).mode;
+  const mode=resolveAuthPreference(env,auth).mode;
+  const provider=env.YOUR_GEAR_PROVIDER?.trim()||(mode==='api-key'&&auth.mode==='api-key'?auth.provider:'openai');
   if(!safeLabel(provider,64)||mode!=='pi-subscription'&&mode!=='api-key'||mode==='pi-subscription'&&provider!=='openai')
     throw new Error('Proveedor/modo de autenticación inválido. Revisá las variables YOUR_GEAR_PROVIDER y YOUR_GEAR_AUTH_MODE.');
   assertAuthProvider(auth,mode,provider);
@@ -84,7 +85,8 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
       next={schema:1,mode,provider};
     }
     const status=await commitPreference({...ports,name:'authentication.json',before,next});
-    const effective=resolveAuthPreference(ports.env,readAuthPreference(ports.agentDir));
+    let effective:ReturnType<typeof resolveAuthPreference>|undefined;
+    try{effective=resolveAuthPreference(ports.env,readAuthPreference(ports.agentDir));}catch{/* doctor can explain concurrent changes */}
     return {output:{status,effective,note:'API key: credencial externa; no se guarda ni se verifica. API facturable solo por selección explícita. Configurar proveedor/modelos compatibles.'},exitCode:status==='rejected'?1:0};
   }
   if(args[0]==='runtime'){
