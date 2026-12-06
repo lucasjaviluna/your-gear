@@ -177,3 +177,7 @@ PR #77 integrado (CI 47714210667 verde). Se amplía el parser para REMOVED con e
 ### Preparación de aceptación real del Hito 3 (2026-12-06)
 
 PR #78 integrado, CI 47715306133 verde. El [piloto de cierre](spikes/milestone-3-closure-pilot.md) reúne A7 y trazabilidad SDD mediante la TUI del candidato instalado; el benchmark ampliado genera JSON por caso con identidad de modelo, hashes y métricas, y permite seleccionar la entrada JS instalada. Se conserva la decisión de alcance Sync/Archive y su laboratorio externo pendientes. No se acredita una nueva ejecución real. No altera el requisito de terminar 9.D antes del piloto integral de producción.
+
+### Seguimiento de cierre Hito 3
+
+PR #79 integrado, CI 47716101329 verde. Ajuste de consulta de trazabilidad SDD en la vista Plan de la TUI en revisión para facilitar el piloto instalado. Se mantienen pendientes A7, evaluación real de 28 casos, SDD real y decisión explícita de alcance lifecycle. No se declara Hito 3 aceptado ni se amplía su workflow.
