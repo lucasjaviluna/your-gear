@@ -56,7 +56,7 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   if(id==='auth.mode')return {value:report.settings?.authMode??'Desconocido',source:field.source};
   if(id==='auth.apiKey')return {value:report.settings?.apiKeyConfigured?'Configurada (no verificada)':'No configurada para modo API',source:field.source};
   if(id==='auth.pi')return {value:report.checks.find(c=>c.id==='catalog')?.status??'No verificado',source:field.source};
-  const kind=id.split('.')[1];
+  const kind=field.server?'mcp':id.split('.')[1];
   if(kind==='memory'||kind==='mcp'||kind==='sdd'||kind==='rag'){
     const status=field.server?report.connectors?.mcp.servers.find(s=>s.name===field.server)?.status:report.connectors?.[kind].status;
     const policy=report.connectorPolicy?.find(r=>r.kind===kind&&r.server===field.server);
@@ -76,9 +76,18 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
   if(field.editor==='model'&&report?.availableModels?.length)choices=['--inherit',...report.availableModels.filter(m=>safeLabel(m))];
   // Start with the user's saved preference, never copy an override into a file.
   const info=fieldValue(field,report);
-  const saved=info.stored==='Heredado'?'--inherit':info.stored==='No disponible'?undefined:info.stored;
-  const initial=saved!==undefined&&saved!=='--inherit'?saved:'';
-  const selected=choices.indexOf(saved??(field.editor==='connector'?'off':info.value));
+  let saved:string|null|undefined;
+  if(field.editor==='runtime'){
+    const row=report?.runtime?.find(r=>'runtime.'+r.key===field.id);
+    if(row)saved=row.stored===undefined?null:String(row.stored);
+  }else if(field.editor==='provider')saved=report?.settings?.stored?.provider;
+  else if(field.editor==='model')saved=report?.settings?.stored?.models.find(r=>r.role===field.id.slice(6))?.value;
+  else if(field.editor==='connector'){
+    const row=report?.connectorPolicy?.find(r=>r.kind===(field.server?'mcp':field.id.slice('connector.'.length))&&r.server===field.server);
+    if(row)saved=row.stored===null?null:row.stored?'on':'off';
+  }
+  const initial=saved??'';
+  const selected=choices.indexOf(saved===null?'--inherit':saved??(field.editor==='connector'?'off':info.value));
   return {field,choices,index:Math.max(0,selected),initial};
 }
 /** Only schema-selected intents, never a command line. Domain service repeats

@@ -44,7 +44,7 @@ export function readDeveloperSettings(location:Environment){
 type ConnectorPreferenceView={kind:ConnectorKind;server?:string;stored:boolean|null;enabled:boolean;source:'user'|'default'|'global-deny'};
 export function connectorPreferences(agentDir:string,observed:readonly string[]=[]):ConnectorPreferenceView[]{
   const policy=readConnectorPolicy(agentDir);
-  const rows:ConnectorPreferenceView[]=(['memory','mcp','sdd','rag'] as const).map(kind=>({kind,stored:policy[kind]??null,enabled:connectorEnabled(policy,kind),source:policy[kind]===undefined?'default':'user'}));
+  const rows:ConnectorPreferenceView[]=(['memory','mcp','sdd','rag'] as const).map<ConnectorPreferenceView>(kind=>({kind,stored:policy[kind]??null,enabled:connectorEnabled(policy,kind),source:policy[kind]===undefined?'default':'user'}));
   const names=[...new Set([...Object.keys(policy.mcpServers??{}),...observed])].filter(name=>connectorIdentifier(name)&&name.length<=64).sort().slice(0,128);
   for(const server of names){const stored=policy.mcpServers&&Object.hasOwn(policy.mcpServers,server)?policy.mcpServers[server]:null;
     rows.push({kind:'mcp',server,stored,enabled:connectorEnabled(policy,'mcp',server),source:policy.mcp===false?'global-deny':stored===null?'default':'user'});}
