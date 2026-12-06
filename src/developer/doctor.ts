@@ -9,6 +9,7 @@ import {readStorageLimits} from '../telemetry/storage.ts';
 import {availableSubscriptionModels,type BasicModel,type ModelCatalog} from '../model-selection.ts';
 import {safeLabel} from './preferences.ts';
 import {onboardingState} from './onboarding.ts';
+import {readAuthPreference,resolveAuthPreference} from '../configuration/authentication.ts';
 import {resolveRuntime} from '../configuration/service.ts';
 import {resolveRuntimePreferences,type RuntimeRow} from '../configuration/runtime-settings.ts';
 
@@ -26,19 +27,18 @@ export function readDeveloperSettings(location:Environment){
   const {user,project,merged,userPresent,projectPresent}=readSettingsSources(location.cwd,location.agentDir);
   const storedLabel=(value:string|undefined,max=128)=>value===undefined?null:safeLabel(value,max)?value:undefined;
   const stored={provider:storedLabel(user.provider,64),models:modelRoles.map(role=>({role,value:storedLabel(role==='default'?user.model:user.agents?.[role]?.model)}))};
+  const auth=readAuthPreference(location.agentDir),authentication=resolveAuthPreference(location.env,auth);
   const roles:RoleView[]=modelRoles.map(role=>{
     try{
-      const config=readConfiguration(['diagnostic'],location.env,merged,role);
+      const config=readConfiguration(['diagnostic'],location.env,merged,role,auth);
       if(!safeLabel(config.provider,64)||config.modelId!==undefined&&!safeLabel(config.modelId))
         return {role,status:'error',failureCode:'invalid-configuration'};
       return {role,status:config.modelId?'configured':'automatic',provider:config.provider,model:config.modelId??null,
         providerSource:resolveProviderPreference(location.env,user,project).source,modelSource:resolveModelPreference(role,location.env,user,project).source};
     }catch(error){return {role,status:'error',failureCode:describeFailure(error).code};}
   });
-  const mode=location.env.YOUR_GEAR_AUTH_MODE?.trim()||'pi-subscription';
-  return {userPresent,projectPresent,roles,stored,
-    authMode:mode==='pi-subscription'||mode==='api-key'?mode:'invalid',
-    apiKeyConfigured:mode==='api-key'&&!!location.env.YOUR_GEAR_API_KEY?.trim()};
+  return {userPresent,projectPresent,roles,stored,authentication,
+    authMode:authentication.mode,apiKeyConfigured:authentication.apiKeyConfigured};
 }
 /** Local diagnostic is independent of model credentials and budgets. Optional catalog
  * check uses Pi's own subscription path, without prompts or paid API fallback. */
@@ -66,7 +66,7 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
     if(settings.authMode==='invalid')add('auth','error','Modo de autenticación no admitido.','Revisar YOUR_GEAR_AUTH_MODE.');
     else if(settings.authMode==='api-key')add('auth',settings.apiKeyConfigured?'ok':'error',settings.apiKeyConfigured?'API key presente (no verificada).':'Falta la API key explícita.','Configurar YOUR_GEAR_API_KEY solo en entorno seguro; no compartir.');
     else add('auth','not-checked','Suscripción Pi: no se ha consultado el login.','your-gear doctor --models o your-gear auth status');
-  }catch{add('settings','error','Preferencias de usuario o proyecto ilegibles/inválidas.','Revisar .your-gear/config.json de ambos ámbitos; no se reparó automáticamente.');}
+  }catch{add('settings','error','Preferencias de usuario o proyecto ilegibles/inválidas.','Revisar .your-gear/config.json de ambos ámbitos y authentication.json de usuario; no se reparó automáticamente.');}
   let runtime:readonly RuntimeRow[]|undefined;
   let runtimeEnv=resolveRuntimePreferences({},location.env).env;
   try{const resolved=resolveRuntime(location.agentDir,location.env);runtime=resolved.rows;runtimeEnv=resolved.env;add('runtime-settings','ok','Preferencias runtime de usuario legibles.');}

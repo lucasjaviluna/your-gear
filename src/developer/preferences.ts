@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {parseFileSettings,type FileSettings} from '../config.ts';
 import {parseConnectorPolicy,type ConnectorPolicy} from '../connectors/policy.ts';
 import {parseRuntimeFile,type RuntimeFile} from '../configuration/runtime-settings.ts';
+import {parseAuthPreference,type AuthPreference} from '../configuration/authentication.ts';
 import {readConfigSnapshot,directory,fail,MAX_BYTES,type PreferenceFile,type Snapshot} from '../configuration/file.ts';
 export {readConfigSnapshot} from '../configuration/file.ts';
 
@@ -29,23 +30,24 @@ export function assertSettingsLabels(settings:FileSettings){
 export function assertPolicyLabels(policy:ConnectorPolicy){
   if(Object.keys(policy.mcpServers??{}).some(name=>name.length>64))throw new Error('Nombre MCP demasiado largo para edición guiada.');
 }
-/** Only the user directory and the three preference files can be edited.
+/** Only the user directory and the four preference files can be edited.
  * No credentials, registries, project files or workspace locks are written. */
-export async function commitPreference(options:{agentDir:string;name:PreferenceFile;before:Snapshot;next:FileSettings|ConnectorPolicy|RuntimeFile;signal:AbortSignal;
+export async function commitPreference(options:{agentDir:string;name:PreferenceFile;before:Snapshot;next:FileSettings|ConnectorPolicy|RuntimeFile|AuthPreference;signal:AbortSignal;
   interactive:boolean;approve:(description:string)=>Promise<boolean>}){
   const {agentDir,name,before,next,signal}=options;
   checkNotCancelled(signal);
   if(name==='config.json'){assertSettingsLabels(settingsFrom(before));assertSettingsLabels(next as FileSettings);}
   else if(name==='connectors.json'){assertPolicyLabels(policyFrom(before));assertPolicyLabels(next as ConnectorPolicy);}
+  else if(name==='authentication.json'){if(before.raw!==null)parseAuthPreference(before.raw);}
   else if(before.raw!==null)parseRuntimeFile(before.raw);
   const raw=JSON.stringify(next,null,2)+'\n';
   if(Buffer.byteLength(raw)>MAX_BYTES)throw fail();
-  if(name==='config.json')parseFileSettings(raw,name);else if(name==='connectors.json')parseConnectorPolicy(raw);else parseRuntimeFile(raw);
+  if(name==='config.json')parseFileSettings(raw,name);else if(name==='connectors.json')parseConnectorPolicy(raw);else if(name==='authentication.json')parseAuthPreference(raw);else parseRuntimeFile(raw);
   if(before.raw===raw)return 'unchanged' as const;
   if(!options.interactive)throw new Error('La edición de preferencias requiere terminal interactiva.');
   const beforeValue=before.raw===null?null:JSON.parse(before.raw);
   if(!await options.approve('Actualizar preferencias del usuario ('+name+'). No inicia modelos/conectores ni concede permisos.\n'+
-    (name==='connectors.json'?'RAG solo laboratorio sintético. Habilitar no valida disponibilidad ni autoriza llamadas.\n':name==='runtime.json'?'Preferencias no secretas de usuario. Overrides de entorno prevalecen; no cambia un run activo.\n':'No guarda credenciales. Las variables de entorno y el proyecto pueden prevalecer.\n')+
+    (name==='connectors.json'?'RAG solo laboratorio sintético. Habilitar no valida disponibilidad ni autoriza llamadas.\n':name==='authentication.json'?'Autenticación de usuario: api-key habilita uso facturable por API para el proveedor indicado; pi-subscription no usa API key. El entorno explícito prevalece. No guarda credenciales ni inicia inferencia.\n':name==='runtime.json'?'Preferencias no secretas de usuario. Overrides de entorno prevalecen; no cambia un run activo.\n':'No guarda credenciales. Las variables de entorno y el proyecto pueden prevalecer.\n')+
     'Antes:\n'+JSON.stringify(beforeValue,null,2)+'\nDespués (contenido exacto):\n'+raw))return 'rejected' as const;
   checkNotCancelled(signal);
   const dir=directory(agentDir,true,true)!;

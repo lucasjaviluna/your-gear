@@ -53,7 +53,7 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
     const source=id==='provider'?role.providerSource:role.modelSource;
     return {value:(id==='provider'?role.provider:role.model)??(id==='provider'?'Desconocido':'Automático'),source:source??field.source,...info,override:source?.startsWith('environment')||source?.startsWith('project')};
   }
-  if(id==='auth.mode')return {value:report.settings?.authMode??'Desconocido',source:field.source};
+  if(id==='auth.mode'){const a=report.settings?.authentication;return a?{value:a.mode,source:a.source,stored:a.stored??'Heredado',override:a.source==='environment'}:unknown;}
   if(id==='auth.apiKey')return {value:report.settings?.apiKeyConfigured?'Configurada (no verificada)':'No configurada para modo API',source:field.source};
   if(id==='auth.pi')return {value:report.checks.find(c=>c.id==='catalog')?.status??'No verificado',source:field.source};
   const kind=field.server?'mcp':id.split('.')[1];
@@ -66,12 +66,13 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   return unknown;
 }
 export function canEdit(field:SettingsField){
-  return field.editor==='runtime'||field.editor==='model'||field.editor==='provider'||field.editor==='connector'&&(field.kind==='boolean');
+  return field.editor==='auth'||field.editor==='runtime'||field.editor==='model'||field.editor==='provider'||field.editor==='connector'&&(field.kind==='boolean');
 }
-export function canInherit(field:SettingsField){return field.editor==='runtime'||field.editor==='model'||field.editor==='connector'&&field.kind==='boolean';}
+export function canInherit(field:SettingsField){return field.editor==='auth'||field.editor==='runtime'||field.editor==='model'||field.editor==='connector'&&field.kind==='boolean';}
 export function createSettingsEditor(field:SettingsField,report?:DoctorReport):SettingsEditor|undefined{
   if(!canEdit(field))return undefined;
   let choices:readonly string[]=[];
+  if(field.editor==='auth')choices=['pi-subscription','api-key','--inherit'];
   if(field.kind==='boolean')choices=field.editor==='connector'?['off','on','--inherit']:['false','true','--inherit'];
   if(field.editor==='model'&&report?.availableModels?.length)choices=['--inherit',...report.availableModels.filter(m=>safeLabel(m))];
   // Start with the user's saved preference, never copy an override into a file.
@@ -80,7 +81,8 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
   if(field.editor==='runtime'){
     const row=report?.runtime?.find(r=>'runtime.'+r.key===field.id);
     if(row)saved=row.stored===undefined?null:String(row.stored);
-  }else if(field.editor==='provider')saved=report?.settings?.stored?.provider;
+  }else if(field.editor==='auth')saved=report?.settings?.authentication?.stored;
+  else if(field.editor==='provider')saved=report?.settings?.stored?.provider;
   else if(field.editor==='model')saved=report?.settings?.stored?.models.find(r=>r.role===field.id.slice(6))?.value;
   else if(field.editor==='connector'){
     const row=report?.connectorPolicy?.find(r=>r.kind===(field.server?'mcp':field.id.slice('connector.'.length))&&r.server===field.server);
@@ -95,6 +97,10 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
 export function settingsArgs(field:SettingsField,value:string):string[]{
   if(!canEdit(field))throw new Error('Opción no editable todavía.');
   if(value==='--inherit'&&!canInherit(field))throw new Error('Esta opción no admite herencia.');
+  if(field.editor==='auth'){
+    if(field.id!=='auth.mode'||!['pi-subscription','api-key','--inherit'].includes(value))throw new Error('Modo de autenticación inválido.');
+    return ['config','auth',value];
+  }
   if(field.editor==='runtime'){
     const key=field.id.slice('runtime.'.length);
     if(!isRuntimeKey(key))throw new Error('Preferencia desconocida.');

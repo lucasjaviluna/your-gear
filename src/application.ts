@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { type ApplicationPorts, type ApplicationResult, observeApplication } from './application-ports.ts';
 import { readConfiguration, readSettings, USAGE } from './config.ts';
+import {readAuthPreference} from './configuration/authentication.ts';
 import {resolveRuntime} from './configuration/service.ts';
 import { analysisPrompt } from './assessment.ts';
 import type { AutoHandoff } from './auto-request.ts';
@@ -180,8 +181,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
         }
         return answer;
       };
-      const settings=readSettings(cwd,agentDir);
-      const plannerConfig=readConfiguration(['SDD plan'],process.env,settings,'planner');
+      const settings=readSettings(cwd,agentDir),auth=readAuthPreference(agentDir);
+      const plannerConfig=readConfiguration(['SDD plan'],process.env,settings,'planner',auth);
       const runtimeConfig=plannerConfig;
       let modelRuntime:Awaited<ReturnType<typeof import('@earendil-works/pi-coding-agent').ModelRuntime.create>>|undefined;
       const getRuntime=async()=>{
@@ -219,7 +220,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const context=refreshSddContext(cwd,result.source,controller.signal);
       journal.transition('plan-review'); state.lifecycle?.enter('plan-review');
       journal.record({kind:'plan',digest:result.plan.digest,version:result.plan.version,criteria:result.plan.acceptanceCriteria.length,decision:'approved'});
-      const executorConfig=readConfiguration(['SDD execution'],process.env,settings,'executor');
+      const executorConfig=readConfiguration(['SDD execution'],process.env,settings,'executor',auth);
       state.lifecycle?.enter('execution-review');
       const execution=await executeApprovedOpenSpec({cwd,request:run.request,source:result.source,context,plan:result.plan,
         planDecision:result.planDecision,verificationTests:run.verificationTests},{ask,signal:controller.signal,
@@ -258,7 +259,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         if(evidence.status!=='exit-zero')break;
       }
       const after=refreshSddContext(cwd,result.source,controller.signal);
-      const verifierConfig=readConfiguration(['SDD verification'],process.env,settings,'verifier');
+      const verifierConfig=readConfiguration(['SDD verification'],process.env,settings,'verifier',auth);
       const verification=await verifyTask({request:run.request,plan:result.plan,report:execution.report,before:context,after,tests},{ask,
         signal:controller.signal,refreshDigest:()=>refreshSddContext(cwd,result.source,controller.signal).digest,
         onDecision:(gate,approved)=>journal.record({kind:'verification-gate',gate,approved}),complete:async message=>{
@@ -288,7 +289,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         ask:async (description,spec) => (await approve(description,spec)) ? 's' : 'n',
         onPlan:plan=>present({kind:'plan',value:plan}),
         complete:async message => {
-          const config = readConfiguration(['plan'], process.env, readSettings(cwd,agentDir), 'planner');
+          const config = readConfiguration(['plan'], process.env, readSettings(cwd,agentDir), 'planner',readAuthPreference(agentDir));
           const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
           const { createToolFreeSession, runToolFreeSession } = await import('./tool-free-agent.ts');
           if (controller.signal.aborted) throw new Error('La ejecución fue cancelada.');
@@ -495,10 +496,11 @@ async function main(controller: AbortController, state: CliState, args: readonly
     requireCapability({cwd:process.cwd(),agentDir}, {kind:'mcp',requirement:'required',name:sessionArgs.mcpName});
   }
   const settings = showStatus || listModels ? undefined : readSettings(process.cwd(), agentDir);
-  const config = showStatus || listModels ? undefined : readConfiguration(sessionArgs.promptArgs, process.env, settings, classify ? 'classifier' : 'default');
-  const plannerConfig = planning ? readConfiguration(['plan'], process.env, settings, 'planner') : undefined;
-  const executorConfig = executing ? readConfiguration(['execute'], process.env, settings, 'executor') : undefined;
-  const verifierConfig = executing ? readConfiguration(['verify'], process.env, settings, 'verifier') : undefined;
+  const auth=showStatus||listModels?undefined:readAuthPreference(agentDir);
+  const config = showStatus || listModels ? undefined : readConfiguration(sessionArgs.promptArgs, process.env, settings, classify ? 'classifier' : 'default',auth);
+  const plannerConfig = planning ? readConfiguration(['plan'], process.env, settings, 'planner',auth) : undefined;
+  const executorConfig = executing ? readConfiguration(['execute'], process.env, settings, 'executor',auth) : undefined;
+  const verifierConfig = executing ? readConfiguration(['verify'], process.env, settings, 'verifier',auth) : undefined;
   const directRequest = !classify && config ? (await import('./direct-request.ts')).createDirectRequest({
     prompt: config.prompt, mode: sessionArgs.mode, skillPath: sessionArgs.skillPath, mcpName: sessionArgs.mcpName,
   }) : undefined;
@@ -556,7 +558,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       },
       executeDirect: async directRequest => {
         const { runDirectRequest } = await import('./direct-request.ts');
-        const directConfig = readConfiguration([directRequest.prompt], process.env, settings, 'default');
+        const directConfig = readConfiguration([directRequest.prompt], process.env, settings, 'default',auth);
         const directModel = await selectModel(directConfig, modelRuntime);
         ports.diagnostic(`Your Gear auto: simple -> direct (${directModel.provider}/${directModel.id})\n`);
         state.lifecycle?.enter('executing');

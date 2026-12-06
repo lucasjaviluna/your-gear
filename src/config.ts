@@ -1,10 +1,12 @@
 import { GearFailure } from './reliability/failure.ts';
 import {readConfigSnapshot} from './configuration/file.ts';
 import { join } from 'node:path';
+import {resolveAuthPreference,assertAuthProvider,type AuthPreference} from './configuration/authentication.ts';
 
-export const USAGE = 'Uso: your-gear [--persist|--continue] [--skill ruta/SKILL.md] [--mcp servidor] "tu instrucción" | your-gear --auto [--context archivo] [--verify-test archivo] [--openspec-script RUTA_JS --change CHANGE --write-file archivo] -- "tu tarea" | your-gear --analyze-only "tu tarea" | your-gear --review-route "tu tarea" | your-gear --plan [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] "tu tarea" | your-gear --run-task [--record] [--memory] [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] --verify-test archivo [--verify-test otro] "tu tarea" | your-gear --recover | your-gear --recover ID [--memory] [--context archivo] --verify-test archivo [--verify-test otro] ["trabajo pendiente"] | your-gear openspec inspect RUTA_JS CHANGE | your-gear openspec review RUTA_JS CHANGE ARCHIVOS... | your-gear openspec plan RUTA_JS CHANGE ARCHIVOS... | your-gear openspec run RUTA_JS CHANGE --context archivo --write-file archivo --verify-test test.cjs --request "objetivo" | your-gear connectors list | your-gear connectors check [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear connectors probe [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear memory status|list|search CONSULTA|get ID | your-gear memory capture decision|discovery|pattern|preference TITULO CONTENIDO | your-gear workflows | your-gear workflow ID | your-gear workflow reconcile ID [--context archivo] | your-gear telemetry inspect ARCHIVO | your-gear telemetry list [--days N] | your-gear telemetry show RUN_ID | your-gear telemetry report [--days N] | your-gear telemetry prune --days N | your-gear telemetry export json|otlp [--days N] [--endpoint URL] | your-gear tui [--preview|--auto|--plan|--run-task] [--context ARCHIVO] [--verify-test ARCHIVO] | your-gear setup [--preview|--automatic|--model MODEL_ID] | your-gear doctor [--models] [--json] | your-gear config show | your-gear config schema | your-gear config runtime KEY VALUE|--inherit | your-gear config model ROLE MODEL_ID|--inherit | your-gear config provider PROVIDER | your-gear config connector KIND on|off|--inherit [MCP_NAME] | your-gear workspace status | your-gear auth status | your-gear models | your-gear --help | your-gear --version';
+export const USAGE = 'Uso: your-gear [--persist|--continue] [--skill ruta/SKILL.md] [--mcp servidor] "tu instrucción" | your-gear --auto [--context archivo] [--verify-test archivo] [--openspec-script RUTA_JS --change CHANGE --write-file archivo] -- "tu tarea" | your-gear --analyze-only "tu tarea" | your-gear --review-route "tu tarea" | your-gear --plan [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] "tu tarea" | your-gear --run-task [--record] [--memory] [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] --verify-test archivo [--verify-test otro] "tu tarea" | your-gear --recover | your-gear --recover ID [--memory] [--context archivo] --verify-test archivo [--verify-test otro] ["trabajo pendiente"] | your-gear openspec inspect RUTA_JS CHANGE | your-gear openspec review RUTA_JS CHANGE ARCHIVOS... | your-gear openspec plan RUTA_JS CHANGE ARCHIVOS... | your-gear openspec run RUTA_JS CHANGE --context archivo --write-file archivo --verify-test test.cjs --request "objetivo" | your-gear connectors list | your-gear connectors check [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear connectors probe [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear memory status|list|search CONSULTA|get ID | your-gear memory capture decision|discovery|pattern|preference TITULO CONTENIDO | your-gear workflows | your-gear workflow ID | your-gear workflow reconcile ID [--context archivo] | your-gear telemetry inspect ARCHIVO | your-gear telemetry list [--days N] | your-gear telemetry show RUN_ID | your-gear telemetry report [--days N] | your-gear telemetry prune --days N | your-gear telemetry export json|otlp [--days N] [--endpoint URL] | your-gear tui [--preview|--auto|--plan|--run-task] [--context ARCHIVO] [--verify-test ARCHIVO] | your-gear setup [--preview|--automatic|--model MODEL_ID] | your-gear doctor [--models] [--json] | your-gear config show | your-gear config schema | your-gear config runtime KEY VALUE|--inherit | your-gear config model ROLE MODEL_ID|--inherit | your-gear config provider PROVIDER | your-gear config auth pi-subscription|api-key|--inherit [PROVIDER] | your-gear config connector KIND on|off|--inherit [MCP_NAME] | your-gear workspace status | your-gear auth status | your-gear models | your-gear --help | your-gear --version';
 
-export type AuthMode = 'pi-subscription' | 'api-key';
+import type {AuthMode} from './configuration/authentication.ts';
+export type {AuthMode} from './configuration/authentication.ts';
 export type Configuration = {
   prompt: string;
   provider: string;
@@ -95,17 +97,18 @@ export function readSettings(cwd:string,agentDir:string):FileSettings {
   return readSettingsSources(cwd,agentDir).merged;
 }
 
-export function readConfiguration(args: readonly string[], env: NodeJS.ProcessEnv, settings: FileSettings = {}, role: ModelRole = 'default'): Configuration {
+export function readConfiguration(args: readonly string[], env: NodeJS.ProcessEnv, settings: FileSettings = {}, role: ModelRole = 'default', auth:AuthPreference={schema:1}): Configuration {
   const prompt = args.join(' ').trim();
   if (!prompt || prompt === '--help' || prompt === '-h') {
     throw new GearFailure('invalid-configuration', USAGE);
   }
-  const authMode = env.YOUR_GEAR_AUTH_MODE?.trim() || 'pi-subscription';
+  const authMode = resolveAuthPreference(env,auth).mode;
   if (authMode !== 'pi-subscription' && authMode !== 'api-key') {
     throw new GearFailure('invalid-configuration', 'YOUR_GEAR_AUTH_MODE debe ser pi-subscription o api-key.');
   }
 
   const provider = resolveProviderPreference(env,settings).value;
+  assertAuthProvider(auth,authMode,provider);
   const agent = role === 'default' ? undefined : settings.agents?.[role];
   if (agent?.provider && agent.provider.trim() !== provider) {
     throw new GearFailure('invalid-configuration', 'El agente debe usar el proveedor de autenticación configurado; no se reutilizan claves entre proveedores.');

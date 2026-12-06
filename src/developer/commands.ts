@@ -1,4 +1,4 @@
-import {modelRoles,type ModelRole,type FileSettings} from '../config.ts';
+import {modelRoles,resolveProviderPreference,type ModelRole,type FileSettings} from '../config.ts';
 import {connectorIdentifier,connectorEnabled,type ConnectorKind,type ConnectorPolicy} from '../connectors/policy.ts';
 import {readConfigSnapshot,settingsFrom,policyFrom,commitPreference,checkNotCancelled,safeLabel,assertSettingsLabels} from './preferences.ts';
 import {diagnose,formatDoctor,readDeveloperSettings,type Environment} from './doctor.ts';
@@ -6,8 +6,9 @@ import type {BasicModel,ModelCatalog} from '../model-selection.ts';
 import {editRuntimeFile,isRuntimeKey,parseRuntimeFile} from '../configuration/runtime-settings.ts';
 import {resolveRuntime} from '../configuration/service.ts';
 import {configurationSchema} from '../configuration/catalog.ts';
+import {readAuthPreference,parseAuthPreference,resolveAuthPreference,assertAuthProvider,validAuthProvider,type AuthPreference} from '../configuration/authentication.ts';
 
-const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME]');
+const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config auth pi-subscription|api-key|--inherit [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME]');
 type Ports=Environment&{signal:AbortSignal;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
   catalog?:()=>Promise<ModelCatalog<BasicModel>>};
 type Result={output:unknown;exitCode:number;text?:boolean};
@@ -19,10 +20,11 @@ const guide=[
   'Consultar your-gear config show, your-gear doctor y your-gear connectors list. Los conectores requieren registro y aprobaciones propias.',
   'Prueba inicial elegida por el usuario: your-gear "Respondé hola y no uses herramientas".',
 ];
-function userProvider(env:NodeJS.ProcessEnv){
-  const provider=env.YOUR_GEAR_PROVIDER?.trim()||'openai',mode=env.YOUR_GEAR_AUTH_MODE?.trim()||'pi-subscription';
+function userProvider(env:NodeJS.ProcessEnv,auth:AuthPreference={schema:1}){
+  const provider=env.YOUR_GEAR_PROVIDER?.trim()||'openai',mode=resolveAuthPreference(env,auth).mode;
   if(!safeLabel(provider,64)||mode!=='pi-subscription'&&mode!=='api-key'||mode==='pi-subscription'&&provider!=='openai')
     throw new Error('Proveedor/modo de autenticación inválido. Revisá las variables YOUR_GEAR_PROVIDER y YOUR_GEAR_AUTH_MODE.');
+  assertAuthProvider(auth,mode,provider);
   return provider;
 }
 async function setup(args:readonly string[],ports:Ports):Promise<Result>{
@@ -35,7 +37,7 @@ async function setup(args:readonly string[],ports:Ports):Promise<Result>{
     settingsFrom(before);
     return {output:{status:'already-configured',next:guide},exitCode:0};
   }
-  const preferences:FileSettings={provider:userProvider(ports.env)};
+  const preferences:FileSettings={provider:userProvider(ports.env,readAuthPreference(ports.agentDir))};
   if(preview)return {output:{status:'preview',preferences,next:guide},exitCode:0};
   if(!ports.interactive)throw new Error('Setup requiere terminal interactiva. Usá setup --preview para consultar sin escribir.');
   const answer=explicitModel?args[1]:automatic?'':await ports.ask('Configuración de Your Gear (sin iniciar modelos). Modelo predeterminado opcional; Enter para selección automática desde el catálogo: ');
@@ -67,6 +69,24 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
     const report=await diagnose(ports,ports.signal);
     return {output:{settings:report.settings??null,connectors:report.connectors??null,connectorPolicy:report.connectorPolicy??null,runtime:report.runtime??null,checks:report.checks},exitCode:report.summary.errors?1:0};
   }
+  if(args[0]==='auth'){
+    const mode=args[1],requested=args[2];
+    if(!['pi-subscription','api-key','--inherit'].includes(mode)||args.length!==2&&!(args.length===3&&mode==='api-key'&&validAuthProvider(requested)))throw usage();
+    const before=readConfigSnapshot(ports.agentDir,'authentication.json');
+    if(before.raw!==null)parseAuthPreference(before.raw);
+    let next:AuthPreference={schema:1};
+    if(mode==='pi-subscription')next={schema:1,mode};
+    if(mode==='api-key'){
+      // Never derive consent from a repository's config.json.
+      const user=settingsFrom(readConfigSnapshot(ports.agentDir,'config.json'));
+      const provider=requested??resolveProviderPreference(ports.env,user).value;
+      if(!validAuthProvider(provider))throw new Error('Proveedor API inválido. Elegí un proveedor de usuario válido.');
+      next={schema:1,mode,provider};
+    }
+    const status=await commitPreference({...ports,name:'authentication.json',before,next});
+    const effective=resolveAuthPreference(ports.env,readAuthPreference(ports.agentDir));
+    return {output:{status,effective,note:'API key: credencial externa; no se guarda ni se verifica. API facturable solo por selección explícita. Configurar proveedor/modelos compatibles.'},exitCode:status==='rejected'?1:0};
+  }
   if(args[0]==='runtime'){
     if(args.length!==3||!isRuntimeKey(args[1]))throw usage();
     const key=args[1],before=readConfigSnapshot(ports.agentDir,'runtime.json');
@@ -87,7 +107,7 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
     }else{
       if(args.length!==2||!safeLabel(args[1],64))throw usage();
       // An explicit API-key environment is required to select a non-OpenAI provider.
-      userProvider({...ports.env,YOUR_GEAR_PROVIDER:args[1]});
+      userProvider({...ports.env,YOUR_GEAR_PROVIDER:args[1]},readAuthPreference(ports.agentDir));
       if(Object.values(settings.agents??{}).some(role=>role.provider!==undefined&&role.provider.trim()!==args[1]))
         throw new Error('El proveedor propuesto contradice preferencias de agentes existentes. Revisá config.json antes de cambiarlo.');
       next={...settings,provider:args[1]};
