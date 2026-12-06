@@ -225,7 +225,7 @@ export class TuiSession{
     if(this.draft||this.preferencesEditing||this.exportEditing||this.settingsCenter?.editor)return;
     if(this.view==='history'){this.history=[];this.historyIndex=0;this.workflow=undefined;this.reconciliation=undefined;return this.query(['workflows'],'history');}
     if(this.view==='metrics'){this.metrics=undefined;return this.query(['telemetry','report',...this.windowArgs()],'metrics');}
-    if(this.view==='settings'){this.doctor=undefined;return this.query(['doctor','--json'],'settings');}
+    if(this.view==='settings'){this.settingsError='';this.doctor=undefined;return this.query(['doctor','--json'],'settings');}
     this.setNotice('No hay consulta local para esta vista.');
   }
   private query(args:readonly string[],view:View){this.queries[view]=empty();return this.begin(args,view);}
@@ -342,7 +342,7 @@ export class TuiSession{
       case 'workflow':if(view==='history')this.workflow=data.value;break;
       case 'reconciliation':if(view==='history'&&this.draft?.id===data.value.workflowId)this.reconciliation=data.value;break;
       case 'metrics':if(view==='metrics')this.metrics=data.value;break;
-      case 'doctor':if(view==='settings')this.doctor=data.value;break;
+      case 'doctor':if(view==='settings'){this.doctor=data.value;const s=this.settingsCenter;if(s)s.field=Math.min(s.field,Math.max(0,settingsFields(s.section,this.doctor).length-1));}break;
     }
   }
   private begin(args:readonly string[],view:View){

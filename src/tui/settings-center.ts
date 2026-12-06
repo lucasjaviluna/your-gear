@@ -27,7 +27,7 @@ export type SettingsEditor={field:SettingsField;choices:readonly string[];index:
 export type SettingsCenter={section:number;field:number;editor?:SettingsEditor};
 export function settingsFields(section:number,report?:DoctorReport):SettingsField[]{
   const selected=sections[section];if(!selected)return [];
-  const fields=selected.ids.flatMap(id=>descriptors.filter(e=>e.id===id));
+  const fields:SettingsField[]=selected.ids.flatMap(id=>descriptors.filter(e=>e.id===id));
   if(selected.label==='MCP'){
     const template=descriptors.find(e=>e.id==='connector.mcpServers')!;
     for(const row of report?.connectors?.mcp.servers??[]){
@@ -71,7 +71,7 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
   if(field.editor==='model'&&report?.availableModels?.length)choices=['--inherit',...report.availableModels.filter(m=>safeLabel(m))];
   // Start at the effective value when it is represented; no implicit saving.
   const current=fieldValue(field,report).value;
-  const selected=choices.indexOf(field.editor==='connector'?current==='disabled'?'off':'on':current);
+  const selected=choices.indexOf(field.editor==='connector'?['configured','not-configured','selection-required'].includes(current)?'on':'off':current);
   return {field,choices,index:Math.max(0,selected)};
 }
 /** Only schema-selected intents, never a command line. Domain service repeats
