@@ -6,7 +6,7 @@ import type {BasicModel,ModelCatalog} from '../model-selection.ts';
 import {editRuntimeFile,isRuntimeKey,parseRuntimeFile} from '../configuration/runtime-settings.ts';
 import {resolveRuntime} from '../configuration/service.ts';
 import {configurationSchema} from '../configuration/catalog.ts';
-import {validSecret,type CredentialStore} from '../configuration/credential-store.ts';
+import {validSecret,MAX_SECRET,type CredentialStore} from '../configuration/credential-store.ts';
 import {readAuthPreference,parseAuthPreference,resolveAuthPreference,assertAuthProvider,validAuthProvider,type AuthPreference} from '../configuration/authentication.ts';
 
 const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME]');
@@ -93,9 +93,9 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
       return {output:{status:'rejected',provider},exitCode:1};
     checkNotCancelled(ports.signal);
     if(operation==='set'){
-      const secret=await ports.askSecret!('Ingresá la nueva clave API de '+provider+' (entrada oculta; Esc cancela).');
+      const secret=await ports.askSecret!('Ingresá la nueva clave API de '+provider+' (entrada oculta; máx. '+(store.maxSecretBytes??MAX_SECRET)+' caracteres; Esc cancela).');
       checkNotCancelled(ports.signal);
-      if(!validSecret(secret))throw new Error('Credencial vacía o inválida; no se guardó.');
+      if(!validSecret(secret)||secret.length>(store.maxSecretBytes??MAX_SECRET))throw new Error('Credencial vacía, inválida o superior al límite del almacén; no se guardó.');
       // Revalidate the user binding after a potentially long interaction.
       const current=readAuthPreference(ports.agentDir);
       if(current.mode!=='api-key'||current.provider!==provider)throw new Error('Cambió el vínculo API; no se guardó la credencial.');
@@ -124,7 +124,7 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
     const status=await commitPreference({...ports,name:'authentication.json',before,next});
     let effective:ReturnType<typeof resolveAuthPreference>|undefined;
     try{effective=resolveAuthPreference(ports.env,readAuthPreference(ports.agentDir));}catch{/* doctor can explain concurrent changes */}
-    return {output:{status,effective,note:'API key: credencial externa; no se guarda ni se verifica. API facturable solo por selección explícita. Configurar proveedor/modelos compatibles.'},exitCode:status==='rejected'?1:0};
+    return {output:{status,effective,note:'API key: entorno o almacén seguro vinculado; esta acción no guarda ni verifica claves. API facturable solo por selección explícita. Configurar proveedor/modelos compatibles.'},exitCode:status==='rejected'?1:0};
   }
   if(args[0]==='runtime'){
     if(args.length!==3||!isRuntimeKey(args[1]))throw usage();
