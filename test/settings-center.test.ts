@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {visibleWidth} from '@earendil-works/pi-tui';
+import {TuiSession,parseLaunch} from '../src/tui/session.ts';
+import {sections,settingsFields,createSettingsEditor,settingsArgs} from '../src/tui/settings-center.ts';
+import {renderShell} from '../src/tui/layout.ts';
+import {binary} from '../src/presentation.ts';
+import type {DoctorReport} from '../src/developer/doctor.ts';
+
+const done={exitCode:0,cleanupFailed:false,cleanupUncertain:false};
+const section=(name:string)=>sections.findIndex(s=>s.label===name);
+const field=(name:string,id:string)=>settingsFields(section(name)).find(f=>f.id===id)!;
+test('sections expose actual schema fields, typed intents and read-only future options',()=>{
+  assert.equal(sections.length,13);
+  assert.deepEqual(settingsArgs(field('Resiliencia','runtime.maxRetries'),'2'),['config','runtime','maxRetries','2']);
+  assert.throws(()=>settingsArgs(field('Resiliencia','runtime.maxRetries'),'6'),/entero/);
+  assert.throws(()=>settingsArgs(field('Resiliencia','runtime.maxRetries'),'1; rm'),/entero/);
+  assert.deepEqual(settingsArgs(field('Tokens','runtime.maxReportedTokens'),'--inherit'),['config','runtime','maxReportedTokens','--inherit']);
+  assert.deepEqual(settingsArgs(field('Agent Memory','connector.memory'),'off'),['config','connector','memory','off']);
+  assert.throws(()=>settingsArgs(field('Agent Memory','registry.memory'),'anything'),/no editable/);
+  assert.throws(()=>settingsArgs(field('Autenticación','auth.apiKey'),'SECRET'),/no editable/);
+  assert.throws(()=>settingsArgs(field('Modelos','model.default'),'--version'),/modelo/);
+  assert.deepEqual(settingsArgs(field('Telemetría','runtime.telemetry'),'false'),['config','runtime','telemetry','false']);
+});
+test('model selector uses observed catalog and allows only typed model intent',()=>{
+  const report={availableModels:['fixture-model','other-model']} as DoctorReport;
+  const e=createSettingsEditor(field('Modelos','model.planner'),report)!;
+  assert.deepEqual(e.choices,['--inherit','fixture-model','other-model']);
+  assert.deepEqual(settingsArgs(e.field,e.choices[1]),['config','model','planner','fixture-model']);
+});
+test('settings center uses domain approval and refreshes only on success',async()=>{
+  const calls:string[][]=[];
+  const s=new TuiSession(parseLaunch([]),async(args,p,c)=>{
+    calls.push([...args]);
+    if(args[0]==='config'){
+      const approved=await p.approve('before/after',c.signal,()=>c.abort(),binary('preference'));
+      return {...done,exitCode:approved?0:1};
+    }
+    return done;
+  });
+  s.selectNext(-1);await s.openSettingsCenter();
+  s.moveSettingsSection(section('Agent Memory'));s.startSettingsEdit();
+  assert.equal(s.settingsCenter?.editor?.field.id,'connector.memory');
+  s.selectNext();assert.equal(s.view,'settings');
+  const rejected=s.saveSettingsValue('')!;
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  assert.equal(s.gate?.spec?.kind,'preference');
+  s.answer(s.gate!.id,'');await rejected;
+  assert.match(s.settingsError,/no aplicado/);
+  s.startSettingsEdit();s.moveSettingsChoice(1);
+  const accepted=s.saveSettingsValue('')!;
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  s.answer(s.gate!.id,'s');await accepted;
+  assert.deepEqual(calls,[['doctor','--json'],['config','connector','memory','off'],['config','connector','memory','on'],['doctor','--json']]);
+});
+test('cancel and invalid input do not invoke a mutation; forms remain bounded',async()=>{
+  let calls=0;const s=new TuiSession(parseLaunch([]),async()=>{calls++;return done;});
+  s.selectNext(-1);await s.openSettingsCenter();
+  s.moveSettingsSection(section('Resiliencia'));s.startSettingsEdit();
+  await s.saveSettingsValue('0');
+  assert.equal(calls,1);assert.match(s.settingsError,/entero/);
+  for(const width of [40,80,120]){
+    const frame=renderShell(s,width,12,{title:'YOUR GEAR',workspace:'fixture',inputLine:'> ',color:false});
+    assert.equal(frame.lines.length,12);assert.ok(frame.lines.every(line=>visibleWidth(line)<=width));
+    assert.match(frame.lines.join('\n'),/SETTINGS CENTER/);
+  }
+  s.cancelDraft();assert.equal(s.settingsCenter?.editor,undefined);
+  s.cancelDraft();assert.equal(s.settingsCenter,undefined);assert.equal(calls,1);
+});

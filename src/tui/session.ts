@@ -3,6 +3,7 @@ import type {GateSpec,Presentation} from '../presentation.ts';
 import {uuid} from '../telemetry/events.ts';
 import type {TelemetryEvent} from '../telemetry/events.ts';
 import {GearFailure} from '../reliability/failure.ts';
+import {sections,settingsFields,createSettingsEditor,settingsArgs,canInherit,type SettingsCenter} from './settings-center.ts';
 
 export const views=['session','plan','history','metrics','settings'] as const;
 export type View=typeof views[number];
@@ -136,6 +137,7 @@ export class TuiSession{
   execution?:Payload<'execution'>;tests:Payload<'test'>[]=[];verification?:Payload<'verification'>;
   history:Payload<'history'>=[];historyIndex=0;workflow?:Payload<'workflow'>;reconciliation?:Payload<'reconciliation'>;
   metrics?:Payload<'metrics'>;windowIndex=0;doctor?:Payload<'doctor'>;draft?:RecoveryDraft;preferencesEditing=false;exportEditing=false;showDiagnostics=false;
+  settingsCenter?:SettingsCenter;settingsError='';
   gateChoice=0;gateArmed=false;
   gate?:Gate;
   active=false;cancelling=false;closed=false;
@@ -152,7 +154,7 @@ export class TuiSession{
   }
   private notify(){try{this.changed();}catch{/* presentation only */}}
   selectNext(delta=1){
-    if(this.gate||this.closed||this.draft||this.preferencesEditing||this.exportEditing)return;
+    if(this.gate||this.closed||this.draft||this.preferencesEditing||this.exportEditing||this.settingsCenter)return;
     this.view=views[(views.indexOf(this.view)+delta+views.length)%views.length];this.notify();
   }
   setNotice(message:string){this.notice=message;this.notify();}
@@ -220,7 +222,7 @@ export class TuiSession{
   }
   refresh(){
     if(this.active||this.gate||this.closed)return;
-    if(this.draft||this.preferencesEditing||this.exportEditing)return;
+    if(this.draft||this.preferencesEditing||this.exportEditing||this.settingsCenter?.editor)return;
     if(this.view==='history'){this.history=[];this.historyIndex=0;this.workflow=undefined;this.reconciliation=undefined;return this.query(['workflows'],'history');}
     if(this.view==='metrics'){this.metrics=undefined;return this.query(['telemetry','report',...this.windowArgs()],'metrics');}
     if(this.view==='settings'){this.doctor=undefined;return this.query(['doctor','--json'],'settings');}
@@ -240,7 +242,48 @@ export class TuiSession{
     this.exportEditing=false;this.metrics=undefined;return this.query(['telemetry','export','otlp',...this.windowArgs(),'--endpoint',endpoint],'metrics');
   }
   toggleDiagnostics(){if(this.view==='session'&&!this.gate){this.showDiagnostics=!this.showDiagnostics;this.notify();}}
-  catalog(){if(this.closed||this.active||this.gate||this.view!=='settings'||this.preferencesEditing)return;this.doctor=undefined;return this.query(['doctor','--json','--models'],'settings');}
+  catalog(){if(this.closed||this.active||this.gate||this.view!=='settings'||this.preferencesEditing||this.settingsCenter?.editor)return;this.doctor=undefined;return this.query(['doctor','--json','--models'],'settings');}
+  openSettingsCenter(){
+    if(this.closed||this.active||this.gate||this.view!=='settings'||this.preferencesEditing)return;
+    this.settingsCenter={section:0,field:0};this.settingsError='';this.notify();
+    return this.refresh();
+  }
+  moveSettingsSection(delta:number){
+    const s=this.settingsCenter;if(!s||s.editor||this.active||this.gate||this.closed)return;
+    s.section=(s.section+delta+sections.length)%sections.length;s.field=0;this.settingsError='';this.notify();
+  }
+  moveSettingsField(delta:number){
+    const s=this.settingsCenter;if(!s||s.editor||this.active||this.gate||this.closed)return;
+    const count=settingsFields(s.section,this.doctor).length;
+    s.field=Math.max(0,Math.min(Math.max(0,count-1),s.field+delta));this.settingsError='';this.notify();
+  }
+  startSettingsEdit(){
+    const s=this.settingsCenter;if(!s||s.editor||this.active||this.gate||this.closed)return;
+    const field=settingsFields(s.section,this.doctor)[s.field];if(!field)return;
+    const editor=createSettingsEditor(field,this.doctor);
+    if(!editor){this.setNotice('Opción informativa: configuración externa o incremento pendiente.');return;}
+    s.editor=editor;this.settingsError='';this.notify();
+  }
+  moveSettingsChoice(delta:number){
+    const e=this.settingsCenter?.editor;if(!e||!e.choices.length||this.active||this.gate||this.closed)return;
+    e.index=(e.index+delta+e.choices.length)%e.choices.length;this.settingsError='';this.notify();
+  }
+  customSettingsModel(){
+    const e=this.settingsCenter?.editor;if(!e||e.field.editor!=='model'||!e.choices.length||this.active||this.gate||this.closed)return;
+    e.choices=[];e.index=0;this.notify();
+  }
+  async saveSettingsValue(value:string,inherit=false){
+    const s=this.settingsCenter,e=s?.editor;if(!s||!e||this.active||this.gate||this.closed)return;
+    let args:string[];
+    try{if(inherit&&!canInherit(e.field))throw new Error('Esta opción no admite herencia.');args=settingsArgs(e.field,inherit?'--inherit':e.choices.length?e.choices[e.index]:value);}
+    catch(error){this.settingsError=error instanceof Error?error.message:'Valor inválido.';this.notify();return;}
+    s.editor=undefined;this.settingsError='';this.doctor=undefined;this.notify();
+    const result=await this.query(args,'settings');
+    if(this.closed||this.settingsCenter!==s||this.active)return result;
+    if(result?.exitCode===0){await this.refresh();this.setNotice('Preferencia procesada; revisá el origen efectivo y el diagnóstico.');}
+    else{this.settingsError='Cambio no aplicado o invocación fallida. F5 vuelve a consultar.';this.notify();}
+    return result;
+  }
   editPreferences(){if(!this.closed&&!this.active&&!this.gate&&this.view==='settings'){this.preferencesEditing=true;this.notify();}}
   savePreferences(text:string){
     if(this.closed||this.active||!this.preferencesEditing)return;
@@ -262,7 +305,7 @@ export class TuiSession{
     }
     this.reconciliation=undefined;this.draft={id:row.id,step:'context',context:[],tests:[],remaining:''};this.notify();
   }
-  cancelDraft(){if(this.active||this.gate)return;this.draft=undefined;this.preferencesEditing=false;this.exportEditing=false;this.notify();}
+  cancelDraft(){if(this.active||this.gate)return;if(this.settingsCenter){if(this.settingsCenter.editor)this.settingsCenter.editor=undefined;else this.settingsCenter=undefined;this.settingsError='';this.notify();return;}this.draft=undefined;this.preferencesEditing=false;this.exportEditing=false;this.notify();}
   advanceRecovery(value:string){
     const d=this.draft;if(this.closed||!d||this.active||this.gate||d.step==='ready')return;
     if(d.step==='context'||d.step==='tests'){

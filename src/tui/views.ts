@@ -1,4 +1,5 @@
 import {safeText,windows,choices,type TuiSession} from './session.ts';
+import {sections,settingsFields,fieldValue,canEdit,canInherit} from './settings-center.ts';
 
 const shown=(value:unknown)=>value===null||value===undefined?'desconocido':safeText(String(value));
 const list=(label:string,items:readonly string[])=>[label,...(items.length?items.map((v,i)=>'  '+(i+1)+'. '+safeText(v)):['  (ninguno)'])];
@@ -104,7 +105,30 @@ export function metricLines(s:TuiSession):string[]{
   return lines;
 }
 export function settingsLines(s:TuiSession):string[]{
-  const lines=['CONFIGURACIÓN · usuario y entorno','F5 doctor offline | F6 catálogo Pi | F7 editar preferencias'];
+  if(s.settingsCenter){
+    const state=s.settingsCenter,section=sections[state.section],fields=settingsFields(state.section,s.doctor),field=state.editor?.field??fields[state.field];
+    const lines=['SETTINGS CENTER · '+(state.section+1)+'/'+sections.length+' '+section.label];
+    if(s.settingsError)lines.push('ERROR: '+safeText(s.settingsError));
+    if(!state.editor&&s.settingsError&&s.queries.settings?.text)lines.push(safeText(s.queries.settings.text.slice(-600)));
+    if(section.label==='Diagnóstico'){
+      const d=s.doctor;if(!d)return [...lines,'F5 para consultar Doctor.'];
+      return [...lines,'Errores '+d.summary.errors+' | avisos '+d.summary.warnings,...d.checks.flatMap(row=>['['+row.status+'] '+safeText(row.message),...(row.action?[safeText(row.action)]:[])])];
+    }
+    if(!field)return [...lines,'No hay opciones disponibles.'];
+    const info=fieldValue(field,s.doctor);
+    lines.push((state.editor?'EDITAR':'Opción '+(state.field+1)+'/'+fields.length)+': '+safeText(field.label),'Efectivo: '+safeText(info.value),'Origen: '+safeText(info.source),'Ámbito: '+field.scope+' | aplica: '+field.apply,safeText(field.description));
+    if(state.editor){
+      const e=state.editor;
+      if(e.choices.length)lines.push('Selección '+(e.index+1)+'/'+e.choices.length+': '+safeText(e.choices[e.index]),'Flechas para cambiar; Enter revisa.');
+      else lines.push('Ingresá un valor; Enter revisa.');
+      if(canInherit(field))lines.push('F8: quitar preferencia de usuario (heredar).');
+      if(field.editor==='model'&&e.choices.length)lines.push('F9: identificador manual.');
+      if(field.constraints!==undefined)lines.push('Restricciones: '+safeText(JSON.stringify(field.constraints)));
+      lines.push('Esc: cancelar edición. Se mantiene el gate de aprobación.');
+    }else lines.push(canEdit(field)?'Enter: editar preferencia de usuario.':'Informativo: '+field.editor+' (no editable en este corte).','←→ sección | ↑↓ opción | F5 actualizar | F6 catálogo');
+    return lines;
+  }
+  const lines=['CONFIGURACIÓN · usuario y entorno','F5 doctor offline | F6 catálogo Pi | F7 Settings Center'];
   if(s.preferencesEditing)lines.push('Ingresá array JSON: ["model","planner","MODEL_ID"], ["provider","openai"],',
     '["connector","mcp","off"] o ["model","planner","--inherit"]. Se pedirá aprobación.');
   const d=s.doctor;

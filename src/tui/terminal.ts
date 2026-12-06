@@ -54,8 +54,9 @@ export async function runTui(args:readonly string[]):Promise<number>{
     const id=session.gate?.id;
     if(gateId!==id){gateId=id;gateOffset=0;answer.setValue('');}
     if(lastView!==session.view){lastView=session.view;offset=undefined;}
-    const form=session.draft?.step??(session.preferencesEditing?'preferences':session.exportEditing?'endpoint':'');
-    if(form!==lastForm){lastForm=form;composer.setValue('');offset=undefined;}
+    const settingsEditor=session.settingsCenter?.editor;
+    const form=session.draft?.step??(settingsEditor?'setting:'+settingsEditor.field.id+':'+(settingsEditor.choices.length?'choice':'input'):session.preferencesEditing?'preferences':session.exportEditing?'endpoint':'');
+    if(form!==lastForm){lastForm=form;composer.setValue('');offset=session.settingsCenter?0:undefined;}
     tui.requestRender();
   });
   const color=runtimeEnv.NO_COLOR===undefined&&runtimeEnv.YOUR_GEAR_TUI_COLOR!=='0';
@@ -135,6 +136,19 @@ export async function runTui(args:readonly string[]):Promise<number>{
             else void session.sendMetrics(value);
           }
         }else if(!matchesKey(data,'enter'))edit(composer,data);
+      }else if(session.view==='settings'&&session.settingsCenter){
+        const e=session.settingsCenter.editor;
+        if(e){
+          if(matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.saveSettingsValue('',true);}
+          else if(matchesKey(data,'f9')&&!isKeyRepeat(data)){offset=0;session.customSettingsModel();}
+          else if(e.choices.length&&(matchesKey(data,'left')||matchesKey(data,'right')||matchesKey(data,'up')||matchesKey(data,'down'))){offset=0;session.moveSettingsChoice(matchesKey(data,'left')||matchesKey(data,'up')?-1:1);}
+          else if(matchesKey(data,'enter')&&!isKeyRepeat(data)){const value=composer.getValue();if(safeInput(value)){offset=0;void session.saveSettingsValue(value);}}
+          else if(!e.choices.length&&!matchesKey(data,'enter'))edit(composer,data);
+        }else if(matchesKey(data,'left')||matchesKey(data,'right')){offset=0;session.moveSettingsSection(matchesKey(data,'left')?-1:1);}
+        else if(matchesKey(data,'up')||matchesKey(data,'down')){offset=0;session.moveSettingsField(matchesKey(data,'up')?-1:1);}
+        else if(matchesKey(data,'enter')&&!isKeyRepeat(data)){offset=0;session.startSettingsEdit();}
+        else if(matchesKey(data,'f5')&&!isKeyRepeat(data)){offset=0;void session.refresh();}
+        else if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.catalog();}
       }else if(matchesKey(data,'f5')&&!isKeyRepeat(data)){offset=0;void session.refresh();}
       else if(session.view==='history'){
         if(matchesKey(data,'up')||matchesKey(data,'down')){offset=0;session.moveHistory(matchesKey(data,'up')?-1:1);}
@@ -147,7 +161,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
         else if(matchesKey(data,'f9')&&!isKeyRepeat(data))session.editEndpoint();
       }else if(session.view==='settings'){
         if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.catalog();}
-        else if(matchesKey(data,'f7')&&!isKeyRepeat(data))session.editPreferences();
+        else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=0;void session.openSettingsCenter();}
       }else if(session.view==='session'){
         if(matchesKey(data,'enter')&&!isKeyRepeat(data)){
           const value=composer.getValue();
