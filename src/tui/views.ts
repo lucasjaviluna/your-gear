@@ -30,6 +30,21 @@ export function planLines(s:TuiSession):string[]{
     for(const c of v.criteria)lines.push('Criterio '+(c.index+1)+' · '+c.status+': '+safeText(p?.acceptanceCriteria[c.index]??'(sin plan observado)'),
       '  '+safeText(c.reason),'  Evidencia citada: '+c.evidenceIds.map(safeText).join(', '));
     for(const e of v.evidence)lines.push('  '+e.id+' '+e.kind+' '+safeText(e.path)+(e.status?' · '+e.status:''));
+    const trace=v.requirementEvidence;
+    if(trace){
+      const ready=trace.rows.filter(row=>row.status==='ready-for-human-review').length;
+      lines.push('', 'TRAZABILIDAD SDD · '+ready+'/'+trace.rows.length+' fuentes listas para revisión',
+        'Disponibilidad de evidencia; no certifica cobertura semántica ni aceptación.',
+        'Digest: '+safeText(trace.digest));
+      for(const [i,row] of trace.rows.entries())lines.push(
+        (i+1)+'. '+safeText(row.delta.toUpperCase())+' · '+safeText(row.requirement)+' · '+safeText(row.status),
+        '  '+(row.kind==='operation'?'Operación: ':'Escenario: ')+safeText(row.scenario),
+        ...(row.renamedTo?['  Destino: '+safeText(row.renamedTo)]:[]),
+        '  Spec: '+safeText(row.path),
+        ...row.files.map(path=>'  Archivo: '+safeText(path)),
+        ...row.tests.map(path=>'  Test: '+safeText(path)),
+        '  '+safeText(row.reason));
+    }
   }
   return lines;
 }
