@@ -598,3 +598,7 @@ Dos builds independientes, comparación SHA-256 y manifest local. No constituye 
 ## Production readiness
 
 Ver [validación, piloto y criterios de release](docs/operations/readiness.md) y [soporte y recuperación](docs/operations/support.md). `npm run test:readiness`, `npm run eval:readiness` y `npm run security:inventory` son locales y sintéticos, sin credenciales. `npm run release:readiness -- --template` produce un checklist vacío asociado al commit actual; guardarlo fuera del repo. `npm run release:readiness -- --check EVIDENCIA.json` devuelve hold (2) si falta una prueba o decisión, inválido (1) para datos incorrectos/checkout sucio, o elegible para revisión autorizada (0). No publica, firma ni verifica de manera independiente las referencias declaradas. No declarar producción por CI verde.
+
+### Inventario de YTK Memory (9.D.5.A, primera entrega)
+
+`your-gear doctor --json` y Settings → Agent Memory → registro muestran el candidato de distribución v0.1.13 (Linux x64, Windows x64 y macOS arm64), presencia local no verificada, selección y estado de registro. No se consulta el registro cuando memoria está deshabilitada. El diagnóstico no instala, descarga, ejecuta ni autoriza YTK; no verifica su versión real. La instalación gestionada permanece bloqueada hasta aprobar confianza de firma y compatibilidad. El uso manual existente conserva sus gates.
