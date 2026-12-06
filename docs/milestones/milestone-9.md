@@ -19,7 +19,7 @@ Se avanza en Hito 9 tras integración del Hito 8 (PR #56, CI 47320463143), por d
 | 9.C.1 | Progreso, agentes, planes, herramientas y evidencia en tiempo real | Integrado (PR #59) |
 | 9.C.2 | Revisiones, approvals, rutas alternativas, errores y cancelación | Integrado (PR #59) |
 | 9.C.3 | Historial, recuperación, métricas, accesibilidad y compatibilidad de terminales | Integrado (PR #59) |
-| 9.D.1 | Servicio centralizado de configuración, schema tipado y resolución de precedencia | Primera entrega en revisión; alcance restante pendiente |
+| 9.D.1 | Servicio centralizado de configuración, schema tipado y resolución de precedencia | Primera entrega integrada (PR #66); segunda en revisión |
 | 9.D.2 | Settings Center TUI: formularios, selectores, validación y origen efectivo | Aprobado; pendiente |
 | 9.D.3 | First Run Wizard, autenticación guiada y almacenamiento seguro de credenciales | Aprobado; pendiente |
 | 9.D.4 | Configuración completa de proveedores y modelos por agente | Aprobado; pendiente |
@@ -438,7 +438,14 @@ Diez tests nuevos en test/tui-interactive.test.ts: snapshots semánticos, timeli
 
 Schema tipado de 13 preferencias no secretas de usuario (timeout total/operación, intentos, reintentos, base/tope, tokens reportados, telemetría/almacenamiento/cuota/retención, título/color). `~/.your-gear/runtime.json` usa `{ "schema": 1, "values": {} }`, sin migración obligatoria de config.json ni connectors.json. Ausencia equivale a defaults; entorno explícito prevalece (incluido NO_COLOR). El proyecto no puede activar almacenamiento/alterar presupuestos mediante este archivo. `config runtime KEY VALUE|--inherit` reutiliza escritura segura y aprobación existente. Doctor/Config show exponen valores efectivos, origen y momento de aplicación; TUI consulta Doctor, aplica apariencia a próxima apertura. Runtime usa snapshot por invocación sin modificar process.env. Precedencia de proveedor/modelos por rol comparte funciones con Doctor. Validadores previos permanecen; ayuda/versión/doctor no requieren runtime válido.
 
-Pendiente en 9.D.1: inventario completo de opciones/flags y registros, centralización restante de capacidades, revisión de ámbitos y auth (credenciales externas), formularios posteriores y pruebas reales. No se implementan instalación YTK, wizard, políticas automáticas de memoria ni builder de prompts. No declarar 9.D.1 cerrado ni CI aprobado hasta evidencia.
+Primera entrega integrada mediante PR #66; CI main [47592613067](https://github.com/lucasjaviluna/your-gear/actions/runs/47592613067) verde.
+
+### 9.D.1 — Segunda entrega: catálogo y lectura común
+
+- `config schema` expone metadata estática (sin valores reales, claves o registros privados) para las opciones runtime, proveedor/modelos/roles, auth, políticas y registros de conectores, dependencias externas y selecciones por invocación. Distingue opciones editables ahora, externas, de ejecución y planificadas; no inventa nuevas preferencias ni convierte flags en autoridad.
+- Lectura compartida de archivos de configuración: 32 KiB preferencias, 256 KiB registros, UTF-8 estricto, archivo regular sin hardlinks/enlace final, identidad/estado verificados al leer; propiedad y modo POSIX seguros para archivos de usuario. Doctor y runtime consumen las mismas fuentes de modelos; inventario de memoria/RAG reutiliza preflight, MCP comparte parser. No se leen registros deshabilitados por política global.
+- Compatibilidad: no cambia formatos ni precedencia; archivos inseguros, demasiado grandes o enlaces antes tolerados por lectores antiguos pasan a error explícito. No se promete sandbox ni verificación de ACL Windows. No se modifica la escritura de registros ni se ejecutan conectores.
+- Auth sigue externa hasta 9.D.3; formularios 9.D.2, registro/instalación YTK y políticas por proyecto/uso de memoria 9.D.5, edición de ámbito e import/export 9.D.8. No declarar aceptado por código o CI; queda revisión de catálogo frente a uso real y aceptación del candidato.
 
 ### Diseño y flujo de interacción
 
@@ -588,4 +595,4 @@ El criterio de producto es una experiencia de instalación y uso real: perfil li
 
 No se exige configurar controles internos de seguridad como preferencias desactivables. Las excepciones por limitación externa deben estar justificadas y guiadas desde la TUI. Los tests de unidad/CI son necesarios pero no sustituyen la experiencia de usuario real. El Hito 9.D debe implementarse antes de generar el candidato destinado al piloto integral de preproducción; su aceptación real forma parte de ese piloto y bloquea la decisión de producción de 10.C.4. Se permiten builds de desarrollo y pruebas focalizadas antes de 9.D. La entrega de 9.D.9 debe actualizar matriz/checklist ejecutable de readiness y guía pre-production si existe; esta decisión documental no modifica el gate ejecutable ni acredita resultados.
 
-**Estado:** plan aprobado; primera entrega 9.D.1 en revisión, resto de 9.D.1 y 9.D.2–9.D.9 pendientes de implementación y aceptación. No se modifica código, ni se genera/publica un release por esta decisión.
+**Estado:** plan aprobado; primera entrega 9.D.1 integrada, segunda en revisión; 9.D.2–9.D.9 pendientes de implementación y aceptación. No se genera/publica un release.

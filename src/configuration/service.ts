@@ -1,4 +1,4 @@
-import {readConfigSnapshot} from '../developer/preferences.ts';
+import {readConfigSnapshot} from './file.ts';
 import {GearFailure} from '../reliability/failure.ts';
 import {parseRuntimeFile,resolveRuntimePreferences,type RuntimeFile} from './runtime-settings.ts';
 

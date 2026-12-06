@@ -1,5 +1,5 @@
-import { readFileSync,realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import {realpathSync} from 'node:fs';
+import {readConfigSnapshot} from '../configuration/file.ts';
 import { isRecord } from '../connectors/policy.ts';
 
 export type RagDevConfig=Readonly<{origin:string;cwd:string;syntheticOnly:true}>;
@@ -10,9 +10,10 @@ export function validDevOrigin(value:unknown):value is string{
   return !!match&&match[0]===value&&Number(match[1])<=65535;
 }
 export function readRagDevConfig(cwd:string,agentDir:string):RagDevConfig|undefined{
-  let raw:string;
-  try{raw=readFileSync(join(agentDir,'rag.json'),'utf8');}
-  catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return undefined;throw new Error('No se pudo leer rag.json.');}
+  let raw:string|null;
+  try{raw=readConfigSnapshot(agentDir,'rag.json').raw;}
+  catch{throw new Error('No se pudo leer rag.json.');}
+  if(raw===null)return undefined;
   let value:unknown;
   try{value=JSON.parse(raw);}catch{throw new Error('rag.json inválido.');}
   if(!isRecord(value)||Object.keys(value).length!==1||!isRecord(value.workspaces))throw new Error('rag.json inválido.');

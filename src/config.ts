@@ -1,8 +1,8 @@
 import { GearFailure } from './reliability/failure.ts';
-import { readFileSync } from 'node:fs';
+import {readConfigSnapshot} from './configuration/file.ts';
 import { join } from 'node:path';
 
-export const USAGE = 'Uso: your-gear [--persist|--continue] [--skill ruta/SKILL.md] [--mcp servidor] "tu instrucción" | your-gear --auto [--context archivo] [--verify-test archivo] [--openspec-script RUTA_JS --change CHANGE --write-file archivo] -- "tu tarea" | your-gear --analyze-only "tu tarea" | your-gear --review-route "tu tarea" | your-gear --plan [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] "tu tarea" | your-gear --run-task [--record] [--memory] [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] --verify-test archivo [--verify-test otro] "tu tarea" | your-gear --recover | your-gear --recover ID [--memory] [--context archivo] --verify-test archivo [--verify-test otro] ["trabajo pendiente"] | your-gear openspec inspect RUTA_JS CHANGE | your-gear openspec review RUTA_JS CHANGE ARCHIVOS... | your-gear openspec plan RUTA_JS CHANGE ARCHIVOS... | your-gear openspec run RUTA_JS CHANGE --context archivo --write-file archivo --verify-test test.cjs --request "objetivo" | your-gear connectors list | your-gear connectors check [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear connectors probe [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear memory status|list|search CONSULTA|get ID | your-gear memory capture decision|discovery|pattern|preference TITULO CONTENIDO | your-gear workflows | your-gear workflow ID | your-gear workflow reconcile ID [--context archivo] | your-gear telemetry inspect ARCHIVO | your-gear telemetry list [--days N] | your-gear telemetry show RUN_ID | your-gear telemetry report [--days N] | your-gear telemetry prune --days N | your-gear telemetry export json|otlp [--days N] [--endpoint URL] | your-gear tui [--preview|--auto|--plan|--run-task] [--context ARCHIVO] [--verify-test ARCHIVO] | your-gear setup [--preview] | your-gear doctor [--models] [--json] | your-gear config show | your-gear config runtime KEY VALUE|--inherit | your-gear config model ROLE MODEL_ID|--inherit | your-gear config provider PROVIDER | your-gear config connector KIND on|off [MCP_NAME] | your-gear workspace status | your-gear auth status | your-gear models | your-gear --help | your-gear --version';
+export const USAGE = 'Uso: your-gear [--persist|--continue] [--skill ruta/SKILL.md] [--mcp servidor] "tu instrucción" | your-gear --auto [--context archivo] [--verify-test archivo] [--openspec-script RUTA_JS --change CHANGE --write-file archivo] -- "tu tarea" | your-gear --analyze-only "tu tarea" | your-gear --review-route "tu tarea" | your-gear --plan [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] "tu tarea" | your-gear --run-task [--record] [--memory] [--context-budget BYTES] [--context-only] [--recall CONSULTA|--bootstrap|--rag-dev CONSULTA] [--context archivo] --verify-test archivo [--verify-test otro] "tu tarea" | your-gear --recover | your-gear --recover ID [--memory] [--context archivo] --verify-test archivo [--verify-test otro] ["trabajo pendiente"] | your-gear openspec inspect RUTA_JS CHANGE | your-gear openspec review RUTA_JS CHANGE ARCHIVOS... | your-gear openspec plan RUTA_JS CHANGE ARCHIVOS... | your-gear openspec run RUTA_JS CHANGE --context archivo --write-file archivo --verify-test test.cjs --request "objetivo" | your-gear connectors list | your-gear connectors check [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear connectors probe [--optional] memory|rag|mcp NOMBRE|sdd RUTA_JS CHANGE | your-gear memory status|list|search CONSULTA|get ID | your-gear memory capture decision|discovery|pattern|preference TITULO CONTENIDO | your-gear workflows | your-gear workflow ID | your-gear workflow reconcile ID [--context archivo] | your-gear telemetry inspect ARCHIVO | your-gear telemetry list [--days N] | your-gear telemetry show RUN_ID | your-gear telemetry report [--days N] | your-gear telemetry prune --days N | your-gear telemetry export json|otlp [--days N] [--endpoint URL] | your-gear tui [--preview|--auto|--plan|--run-task] [--context ARCHIVO] [--verify-test ARCHIVO] | your-gear setup [--preview] | your-gear doctor [--models] [--json] | your-gear config show | your-gear config schema | your-gear config runtime KEY VALUE|--inherit | your-gear config model ROLE MODEL_ID|--inherit | your-gear config provider PROVIDER | your-gear config connector KIND on|off [MCP_NAME] | your-gear workspace status | your-gear auth status | your-gear models | your-gear --help | your-gear --version';
 
 export type AuthMode = 'pi-subscription' | 'api-key';
 export type Configuration = {
@@ -81,17 +81,18 @@ export function mergeSettings(user:FileSettings,project:FileSettings):FileSettin
   if(Object.keys(agents).length)result.agents=agents;
   return result;
 }
-export function readSettings(cwd:string,agentDir:string):FileSettings {
-  const read=(path:string)=>{
-    let raw:string;
-    try{raw=readFileSync(path,'utf8');}
-    catch(error){
-      if((error as NodeJS.ErrnoException).code==='ENOENT')return {};
-      throw new GearFailure('invalid-configuration','No se pudo leer la configuración: '+path);
-    }
-    return parseFileSettings(raw,path);
+export function readSettingsSources(cwd:string,agentDir:string){
+  const read=(dir:string,user:boolean)=>{
+    let raw:string|null;
+    try{raw=readConfigSnapshot(dir,'config.json',user).raw;}
+    catch{throw new GearFailure('invalid-configuration','No se pudo leer la configuración de '+(user?'usuario':'proyecto')+'.');}
+    return {present:raw!==null,settings:raw===null?{}:parseFileSettings(raw,user?'config.json de usuario':'config.json de proyecto')};
   };
-  return mergeSettings(read(join(agentDir,'config.json')),read(join(cwd,'.your-gear','config.json')));
+  const u=read(agentDir,true),p=read(join(cwd,'.your-gear'),false);
+  return {user:u.settings,project:p.settings,userPresent:u.present,projectPresent:p.present,merged:mergeSettings(u.settings,p.settings)};
+}
+export function readSettings(cwd:string,agentDir:string):FileSettings {
+  return readSettingsSources(cwd,agentDir).merged;
 }
 
 export function readConfiguration(args: readonly string[], env: NodeJS.ProcessEnv, settings: FileSettings = {}, role: ModelRole = 'default'): Configuration {

@@ -1,17 +1,15 @@
-import { readFileSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import {readConfigSnapshot} from '../configuration/file.ts';
+import {isAbsolute} from 'node:path';
 import { connectorIdentifier, isRecord, requireConnectorEnabled } from './policy.ts';
 
 export type McpServer = { name: string; command: string; args: string[]; tools: string[] };
 
 /** No SDK import or process launch. Configuration remains exclusively user-owned. */
 export function readMcpRegistry(agentDir: string): Record<string, unknown> | undefined {
-  let raw: string;
-  try { raw = readFileSync(join(agentDir, 'mcp.json'), 'utf8'); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw new Error('No se pudo leer la configuración MCP del usuario (mcp.json).');
-  }
+  let raw:string|null;
+  try{raw=readConfigSnapshot(agentDir,'mcp.json').raw;}
+  catch{throw new Error('No se pudo leer la configuración MCP del usuario (mcp.json).');}
+  if(raw===null)return undefined;
   let registry: unknown;
   try { registry = JSON.parse(raw); }
   catch { throw new Error('No se pudo leer la configuración MCP del usuario (mcp.json).'); }
