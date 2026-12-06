@@ -10,6 +10,7 @@ import {availableSubscriptionModels,type BasicModel,type ModelCatalog} from '../
 import {safeLabel} from './preferences.ts';
 import {onboardingState} from './onboarding.ts';
 import {readAuthPreference,resolveAuthPreference} from '../configuration/authentication.ts';
+import {nativeCredentialStore} from '../configuration/credential-store.ts';
 import {resolveRuntime} from '../configuration/service.ts';
 import {resolveRuntimePreferences,type RuntimeRow} from '../configuration/runtime-settings.ts';
 
@@ -37,7 +38,8 @@ export function readDeveloperSettings(location:Environment){
         providerSource:resolveProviderPreference(location.env,user,project).source,modelSource:resolveModelPreference(role,location.env,user,project).source};
     }catch(error){return {role,status:'error',failureCode:describeFailure(error).code};}
   });
-  return {userPresent,projectPresent,roles,stored,authentication,
+  const credentialStore=nativeCredentialStore(location.platform as NodeJS.Platform|undefined,location.env);
+  return {userPresent,projectPresent,roles,stored,authentication,credentialStore:{backend:credentialStore?.backend??null,status:credentialStore?'not-checked' as const:'unavailable' as const},
     authMode:authentication.mode,apiKeyConfigured:authentication.apiKeyConfigured};
 }
 /** Local diagnostic is independent of model credentials and budgets. Optional catalog
@@ -64,7 +66,7 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
     add('settings',settings.userPresent?'ok':'warning',settings.userPresent?'Preferencias de usuario legibles.':'Sin config.json del usuario; se usan defaults.',settings.userPresent?undefined:'your-gear setup');
     for(const role of settings.roles)add('model.'+role.role,role.status==='error'?'error':'ok',role.status==='error'?'Configuración efectiva no válida ('+role.failureCode+').':role.status==='automatic'?'Selección automática pendiente de catálogo.':'Preferencia configurada; disponibilidad no comprobada.',role.status==='error'?'your-gear config show':undefined);
     if(settings.authMode==='invalid')add('auth','error','Modo de autenticación no admitido.','Revisar YOUR_GEAR_AUTH_MODE.');
-    else if(settings.authMode==='api-key')add('auth',settings.apiKeyConfigured?'ok':'error',settings.apiKeyConfigured?'API key presente (no verificada).':'Falta la API key explícita.','Configurar YOUR_GEAR_API_KEY solo en entorno seguro; no compartir.');
+    else if(settings.authMode==='api-key')add('auth',settings.apiKeyConfigured?'ok':'error',settings.apiKeyConfigured?'API key presente (no verificada).':'No hay API key de entorno; almacén OS no consultado.','Usá Settings → Autenticación → Credencial API para comprobar el almacén, o YOUR_GEAR_API_KEY en entorno seguro.');
     else add('auth','not-checked','Suscripción Pi: no se ha consultado el login.','your-gear doctor --models o your-gear auth status');
   }catch{add('settings','error','Preferencias de usuario o proyecto ilegibles/inválidas.','Revisar .your-gear/config.json de ambos ámbitos y authentication.json de usuario; no se reparó automáticamente.');}
   let runtime:readonly RuntimeRow[]|undefined;

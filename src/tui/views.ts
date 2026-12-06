@@ -111,7 +111,7 @@ export function wizardLines(s:TuiSession):string[]{
   const lines=['FIRST RUN WIZARD · '+(steps.indexOf(w.step)+1)+'/5'];
   if(w.error)lines.push('ERROR: '+safeText(w.error));
   if(w.step==='welcome')return [...lines,'Bienvenido a Your Gear','Configuración de usuario: '+(d?.onboarding??'no consultada'),d?.onboarding==='configured'?'Se conservarán todas tus preferencias.':'No se escribe nada sin aprobar cada cambio.','Doctor offline: '+(d?d.summary.errors+' errores / '+d.summary.warnings+' avisos':'pendiente'),'Enter: continuar | Esc: omitir'];
-  if(w.step==='auth')return [...lines,'AUTENTICACIÓN','Modo efectivo: '+(d?.settings?.authMode??'desconocido'),'Proveedor API autorizado: '+safeText(d?.settings?.authentication?.boundProvider??'sin vínculo'),'API key: '+(d?.settings?.authMode==='api-key'?(d.settings.apiKeyConfigured?'presente, no verificada':'falta credencial externa'):'no requerida en suscripción'),'Pi: abrí pi en otra terminal y elegí /login → OpenAI → Sign in with ChatGPT.','F6: verificar catálogo autorizado (sin inferencia).','Seleccionado: '+(w.authChoice??'mantener modo efectivo'),'←→ elegir modo | F8 revisar cambio (API facturable).','API key: credencial externa; no ingreses claves aquí.','Estado catálogo: '+(d?.checks.find(c=>c.id==='catalog')?.status??'no verificado'),...(d?.checks.find(c=>c.id==='catalog')?.action?[safeText(d.checks.find(c=>c.id==='catalog')!.action!)]:[]),'Enter: continuar, incluso sin login verificado.'];
+  if(w.step==='auth')return [...lines,'AUTENTICACIÓN','Modo efectivo: '+(d?.settings?.authMode??'desconocido'),'Proveedor API autorizado: '+safeText(d?.settings?.authentication?.boundProvider??'sin vínculo'),'API key: '+(d?.settings?.authMode==='api-key'?(d.settings.apiKeyConfigured?'presente, no verificada':'falta credencial externa'):'no requerida en suscripción'),'Pi: abrí pi en otra terminal y elegí /login → OpenAI → Sign in with ChatGPT.','F6: verificar catálogo autorizado (sin inferencia).','Seleccionado: '+(w.authChoice??'mantener modo efectivo'),'←→ elegir modo | F8 revisar cambio (API facturable).','API key: Settings → Credencial API para almacén OS compatible; no ingreses claves en campos de modelo.','Estado catálogo: '+(d?.checks.find(c=>c.id==='catalog')?.status??'no verificado'),...(d?.checks.find(c=>c.id==='catalog')?.action?[safeText(d.checks.find(c=>c.id==='catalog')!.action!)]:[]),'Enter: continuar, incluso sin login verificado.'];
   if(w.step==='model'){
     const options=wizardChoices(d);
     return [...lines,'MODELO PREDETERMINADO',w.manual?'Ingresá identificador técnico (no credencial).':'Selección '+(w.index+1)+'/'+options.length+': '+safeText(options[w.index]?.label??'Automático'), 'F6: catálogo Pi | F9: alternar ID manual','El entorno y el proyecto pueden prevalecer.','Enter: revisar selección.'];
@@ -168,7 +168,7 @@ export function gateTitle(s:TuiSession){
   const titles={route:'Elegir estrategia',context:'Revisar contexto',plan:'Revisar plan',execution:'Autorizar ejecución',tool:'Autorizar operación',test:'Ejecutar prueba',
     disclosure:'Revisar envío de evidencia', 'final-review':'Aceptación final',recovery:'Recuperación vinculada',connector:'Autorizar conector',
     preference:'Cambiar preferencias',export:'Exportar al colector',generic:'Revisar operación'};
-  return 'REVISIÓN #'+g.id+' · '+(g.spec?titles[g.spec.kind]:g.kind);
+  return 'REVISIÓN #'+g.id+' · '+(g.kind==='secret'?'Entrada secreta':g.spec?titles[g.spec.kind]:g.kind);
 }
 export function gateChoiceLine(s:TuiSession){
   const opts=s.gate&&choices(s.gate);

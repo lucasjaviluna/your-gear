@@ -54,7 +54,7 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
     return {value:(id==='provider'?role.provider:role.model)??(id==='provider'?'Desconocido':'Automático'),source:source??field.source,...info,override:source?.startsWith('environment')||source?.startsWith('project')};
   }
   if(id==='auth.mode'){const a=report.settings?.authentication;return a?{value:a.mode,source:a.source,stored:a.stored??'Heredado',override:a.source==='environment'}:unknown;}
-  if(id==='auth.apiKey')return {value:report.settings?.apiKeyConfigured?'Configurada (no verificada)':'No configurada para modo API',source:field.source};
+  if(id==='auth.apiKey'){const a=report.settings;return {value:a?.apiKeyConfigured?'Entorno (no verificada)':a?.credentialStore?.backend?'Almacén no consultado':'Sin credencial de entorno',source:a?.credentialStore?.backend??'Entorno / almacén no disponible'};}
   if(id==='auth.pi')return {value:report.checks.find(c=>c.id==='catalog')?.status??'No verificado',source:field.source};
   const kind=field.server?'mcp':id.split('.')[1];
   if(kind==='memory'||kind==='mcp'||kind==='sdd'||kind==='rag'){
@@ -66,12 +66,13 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   return unknown;
 }
 export function canEdit(field:SettingsField){
-  return field.editor==='auth'||field.editor==='runtime'||field.editor==='model'||field.editor==='provider'||field.editor==='connector'&&(field.kind==='boolean');
+  return field.editor==='credential'||field.editor==='auth'||field.editor==='runtime'||field.editor==='model'||field.editor==='provider'||field.editor==='connector'&&(field.kind==='boolean');
 }
 export function canInherit(field:SettingsField){return field.editor==='auth'||field.editor==='runtime'||field.editor==='model'||field.editor==='connector'&&field.kind==='boolean';}
 export function createSettingsEditor(field:SettingsField,report?:DoctorReport):SettingsEditor|undefined{
   if(!canEdit(field))return undefined;
   let choices:readonly string[]=[];
+  if(field.editor==='credential')choices=['check','set','remove'];
   if(field.editor==='auth')choices=['pi-subscription','api-key','--inherit'];
   if(field.kind==='boolean')choices=field.editor==='connector'?['off','on','--inherit']:['false','true','--inherit'];
   if(field.editor==='model'&&report?.availableModels?.length)choices=['--inherit',...report.availableModels.filter(m=>safeLabel(m))];
@@ -97,6 +98,10 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
 export function settingsArgs(field:SettingsField,value:string):string[]{
   if(!canEdit(field))throw new Error('Opción no editable todavía.');
   if(value==='--inherit'&&!canInherit(field))throw new Error('Esta opción no admite herencia.');
+  if(field.editor==='credential'){
+    if(field.id!=='auth.apiKey'||!['check','set','remove'].includes(value))throw new Error('Acción de credencial inválida.');
+    return ['config','credential',value];
+  }
   if(field.editor==='auth'){
     if(field.id!=='auth.mode'||!['pi-subscription','api-key','--inherit'].includes(value))throw new Error('Modo de autenticación inválido.');
     return ['config','auth',value];

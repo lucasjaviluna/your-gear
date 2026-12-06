@@ -8,7 +8,7 @@ import {wizardChoices,wizardSetupArgs,type WizardState} from './wizard.ts';
 
 export const views=['session','plan','history','metrics','settings'] as const;
 export type View=typeof views[number];
-export type Gate=Readonly<{id:number;kind:'approval'|'review'|'setup';description:string;spec?:GateSpec}>;
+export type Gate=Readonly<{id:number;kind:'approval'|'review'|'setup'|'secret';description:string;spec?:GateSpec}>;
 export type Run=(args:readonly string[],ports:ApplicationPorts,controller:AbortController)=>Promise<ApplicationResult>;
 export const MAX_TEXT=64*1024,MAX_GATE=128*1024,MAX_PROMPT=16000;
 export type Launch=Readonly<{mode:'direct'|'auto'|'task'|'plan';prefix:readonly string[];preview:boolean}>;
@@ -114,7 +114,7 @@ export function recoveryArgs(draft:RecoveryDraft){
   return ['--recover',draft.id,...draft.context.flatMap(p=>['--context',p]),...draft.tests.flatMap(p=>['--verify-test',p]),'--',draft.remaining];
 }
 export function choices(gate:Gate){
-  if(gate.kind==='setup'||!gate.spec&&gate.kind==='review')return undefined;
+  if(gate.kind==='secret'||gate.kind==='setup'||!gate.spec&&gate.kind==='review')return undefined;
   if(gate.spec?.choices==='route')return [{label:'Cancelar',value:''},{label:'Aceptar recomendación',value:'s'},{label:'Simple',value:'simple'},{label:'Task',value:'task'},{label:'SDD',value:'sdd'},{label:'Aclarar',value:'clarify'}];
   if(gate.spec?.choices==='clarify')return [{label:'Cancelar',value:''},{label:'Confirmar aclaración',value:'s'}];
   return [{label:'Rechazar',value:''},{label:gate.spec?.kind==='final-review'?'Aceptar resultado':'Autorizar',value:'s'}];
@@ -347,7 +347,8 @@ export class TuiSession{
     s.editor=undefined;this.settingsError='';this.doctor=undefined;this.notify();
     const result=await this.query(args,'settings');
     if(this.closed||this.settingsCenter!==s||this.active)return result;
-    if(result?.exitCode===0){const refreshed=await this.refresh();if(!this.closed&&this.settingsCenter===s)this.setNotice(refreshed?.exitCode===0?'Preferencia procesada; revisá el origen efectivo.':'Preferencia procesada; diagnóstico con avisos/errores o no disponible.');}
+    if(result?.exitCode===0&&e.field.editor==='credential'){await this.refresh();if(!this.closed&&this.settingsCenter===s)this.setNotice(args[2]==='check'?'Credencial presente; no se verificó con el proveedor.':args[2]==='set'?'Guardado informado por almacén seguro; no verificado con proveedor.':'Retiro solicitado; verificá el gestor del sistema.');}
+    else if(result?.exitCode===0){const refreshed=await this.refresh();if(!this.closed&&this.settingsCenter===s)this.setNotice(refreshed?.exitCode===0?'Preferencia procesada; revisá el origen efectivo.':'Preferencia procesada; diagnóstico con avisos/errores o no disponible.');}
     else{this.settingsError='Cambio no aplicado o invocación fallida. F5 vuelve a consultar.';this.notify();}
     return result;
   }
@@ -430,7 +431,8 @@ export class TuiSession{
     const ports:ApplicationPorts={inputTTY:true,outputTTY:true,diagnosticTTY:true,output:()=>{},diagnostic:()=>{},observe,
       approve:async(description,signal,cancel,spec)=>(await this.ask('approval','¿Autorizar '+description+'? [s/N]',signal,cancel,spec)).trim().toLowerCase()==='s'&&!signal.aborted,
       ask:(description,signal,cancel,spec)=>this.ask('review',description,signal,cancel,spec),
-      askSetup:(description,signal,cancel)=>this.ask('setup',description,signal,cancel)};
+      askSetup:(description,signal,cancel)=>this.ask('setup',description,signal,cancel),
+      askSecret:(description,signal,cancel)=>this.ask('secret',description,signal,cancel)};
     const promise=Promise.resolve().then(()=>this.run(args,ports,controller)).then(result=>{
       if(view==='session')this.result=result;
       if(view==='history'&&this.draft?.step==='ready'&&result.exitCode!==0)this.reconciliation=undefined;
