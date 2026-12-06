@@ -168,6 +168,10 @@ El workflow `openspec run`, también destino de auto SDD, construye un catálogo
 
 REMOVED con encabezado o lista y RENAMED con pares FROM/TO se convierten en obligaciones de evidencia `kind: operation`, distintas de escenarios auténticos. Se conserva el destino de renombre, el mapeo explícito y el gate de plan. ADDED/MODIFIED requieren escenarios; los escenarios escritos de REMOVED se conservan además de la operación. No se amplían permisos. Se ignoran ejemplos en fences y se bloquean pares ambiguos, entradas duplicadas y specs sin operaciones reconocidas. Subconjunto conservador; frontmatter y formas ambiguas/no soportadas siguen bloqueadas. Los renombres puramente documentales sin evidencia de código pertinente no se convierten en tareas aceptadas por inventar tests. Evaluación estática de OpenSpec v2.2.0 y [laboratorio de lifecycle](../spikes/openspec-lifecycle-evaluation.md): Sync es agent-driven, Archive fusiona specs y mueve el change. Se propone mantener ambos externos, sin invocación implícita ni bypass de validación. CI nuevo, laboratorio real y decisión humana pendientes.
 
-## Consolidación de aceptación real (en revisión)
+## Consolidación de aceptación real (#79 integrado; CI 47716101329 verde)
 
 [Guía de cierre con candidato instalado](../spikes/milestone-3-closure-pilot.md): A7, SDD positivo y negativos en TUI, con evidencia de workflow, revisión humana, diffs y telemetría disponible. El evaluador de 28 casos emite reporte JSON con observaciones por caso, identidad de modelo/modo consistente, hash de fixture/entrada y versión/entorno. El benchmark usa clasificación sin tools y un cwd descartable; no ejecuta tareas. No reemplaza la evidencia del paquete completo ni autoriza un release. CI y pruebas reales de este incremento pendientes; lifecycle externo sigue siendo propuesta a confirmar.
+
+### Ajuste final de presentación TUI (en revisión)
+
+La vista Plan proyecta `requirementEvidence` del resultado tipado de verificación, incluyendo escenarios y operaciones REMOVED/RENAMED, estado, archivos/tests y contador de filas listas. No infiere aceptación, no interpreta stdout ni agrega permisos; la matriz se borra al iniciar otra solicitud. No se persiste el detalle en journal. CI de este ajuste y aceptación real pendientes.

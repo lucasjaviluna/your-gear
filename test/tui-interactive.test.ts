@@ -184,3 +184,33 @@ test('all views remain bounded at narrow sizes and gate category is rendered wit
   assert.match(frame.lines.join('\n'),/Ejecutar prueba/);assert.doesNotMatch(frame.lines.join('\n'),/\x1b/);
   s.confirmChoice(g.id,true,false);await run;
 });
+
+test('SDD Plan view renders scenario and operation evidence without granting acceptance or parsing text',async()=>{
+  let first=true;
+  const s=new TuiSession(parseLaunch([]),async(_args,p)=>{
+    if(first){
+      first=false;
+      emit(p,{kind:'verification',value:{status:'inconclusive',criteria:[],evidence:[],requirementEvidence:{digest:'trace-digest',rows:[
+        {requirementId:'r1',scenarioId:'s1',requirement:'Retry',scenario:'Transient failure',kind:'scenario',delta:'added',path:'openspec/changes/demo/specs/retry/spec.md',status:'ready-for-human-review',files:['retry.cjs'],tests:['retry.test.cjs'],reason:'Evidence available'},
+        {requirementId:'r2',scenarioId:'s2',requirement:'Old name',scenario:'Renombre: Old name → New name',kind:'operation',delta:'renamed',renamedTo:'New name',path:'openspec/changes/demo/specs/retry/spec.md',status:'test-failed',files:['retry.cjs'],tests:['retry.test.cjs'],reason:'Missing evidence\x1b[31m'},
+      ]}}});
+      p.observe?.({kind:'text',channel:'output',text:'{"status":"accepted"}'});
+      return {...done,exitCode:1,requestStatus:'inconclusive'};
+    }
+    return done;
+  });
+  await s.submit('work');
+  const lines=planLines(s).join('\n');
+  assert.match(lines,/TRAZABILIDAD SDD · 1\/2 fuentes listas para revisión/);
+  assert.match(lines,/Escenario: Transient failure/);
+  assert.match(lines,/RENAMED · Old name · test-failed/);
+  assert.match(lines,/Operación: Renombre/);
+  assert.match(lines,/Destino: New name/);
+  assert.match(lines,/Test: retry.test.cjs/);
+  assert.match(lines,/no certifica cobertura semántica ni aceptación/);
+  assert.doesNotMatch(lines,/\x1b/);
+  assert.doesNotMatch(lines,/"status":"accepted"/);
+  assert.equal(s.result?.requestStatus,'inconclusive');
+  await s.submit('another task');
+  assert.doesNotMatch(planLines(s).join('\n'),/TRAZABILIDAD SDD/);
+});
