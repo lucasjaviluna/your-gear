@@ -117,10 +117,11 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
     if(mode==='api-key'){
       // Never derive consent from a repository's config.json.
       const user=settingsFrom(readConfigSnapshot(ports.agentDir,'config.json'));
-      const provider=requested??resolveProviderPreference(ports.env,user).value;
+      const prior:AuthPreference=before.raw===null?{schema:1}:parseAuthPreference(before.raw);
+      const provider=requested??(prior.mode==='api-key'?prior.provider:resolveProviderPreference(ports.env,user).value);
       if(!validAuthProvider(provider))throw new Error('Proveedor API inválido. Elegí un proveedor de usuario válido.');
-      const prior=before.raw===null?{schema:1 as const}:parseAuthPreference(before.raw);
-      if(prior.mode==='api-key'&&prior.provider!==provider&&ports.env.YOUR_GEAR_API_KEY?.trim())
+      const priorProvider=prior.mode==='api-key'?prior.provider:resolveProviderPreference(ports.env,user).value;
+      if(priorProvider!==provider&&ports.env.YOUR_GEAR_API_KEY?.trim())
         throw new Error('Retirá el override YOUR_GEAR_API_KEY antes de cambiar el vínculo API; no se reutiliza una clave de entorno entre proveedores.');
       next={schema:1,mode,provider};
     }

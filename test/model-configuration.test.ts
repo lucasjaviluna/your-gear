@@ -9,6 +9,8 @@ import {readConfiguration,readSettings,resolveRoleProviderRestriction} from '../
 import {readAuthPreference} from '../src/configuration/authentication.ts';
 import {settingsFields,sections,fieldValue,settingsArgs,createSettingsEditor} from '../src/tui/settings-center.ts';
 import type {ModelCatalog,BasicModel} from '../src/model-selection.ts';
+import {TuiSession,parseLaunch} from '../src/tui/session.ts';
+import {binary} from '../src/presentation.ts';
 
 function fixture(t:{after:(fn:()=>void)=>void}){
   const root=mkdtempSync(join(tmpdir(),'gear-model-settings-')),cwd=join(root,'project'),agentDir=join(root,'user');
@@ -79,4 +81,32 @@ test('API binding can be changed explicitly before global provider, old env key 
   assert.equal(config.provider,'anthropic');assert.equal(config.apiKey,'fixture-key');
   const report=await diagnose(p,p.signal);
   assert.deepEqual(createSettingsEditor(field('Modelos','provider'),report)?.choices,['--inherit','anthropic']);
+});
+
+test('wizard explicit provider binding goes through approval and uses API catalog next',async t=>{
+  const p=fixture(t),calls:string[][]=[];
+  const apiCatalog=async():Promise<ModelCatalog<BasicModel>>=>({
+    isUsingSubscription:()=>assert.fail('no subscription'),getAvailable:async()=>assert.fail('no inference'),
+    getModel:()=>assert.fail('no model selection'),setRuntimeApiKey:async()=>assert.fail('no key'),
+    getModels:provider=>[{provider,id:'fixture-model'}],
+  });
+  const s=new TuiSession(parseLaunch([]),async(args,ports,controller)=>{
+    calls.push([...args]);
+    const result=await runDeveloperCommand(args,{...p,signal:controller.signal,apiCatalog,approve:description=>ports.approve(description,controller.signal,()=>controller.abort(),binary('preference'))});
+    if(args[0]==='doctor')ports.observe?.({kind:'presentation',data:{kind:'doctor',value:result.output as Awaited<ReturnType<typeof diagnose>>}});
+    return {exitCode:result.exitCode,cleanupFailed:false,cleanupUncertain:false};
+  });
+  await s.openWizard();await s.advanceWizard();s.toggleWizardProvider();
+  const invalid=await s.advanceWizard('https://bad');
+  assert.equal(invalid,undefined);assert.equal(calls.length,1);
+  const rejected=s.advanceWizard('anthropic');await new Promise<void>(r=>setImmediate(r));s.answer(s.gate!.id,'');await rejected;
+  assert.equal(readAuthPreference(p.agentDir).mode,undefined);
+  const accepted=s.advanceWizard('anthropic');await new Promise<void>(r=>setImmediate(r));s.answer(s.gate!.id,'s');await accepted;
+  assert.deepEqual(readAuthPreference(p.agentDir),{schema:1,mode:'api-key',provider:'anthropic'});
+  assert.equal(s.wizard?.providerEditing,false);
+  await s.wizardDiagnostic(true);
+  assert.deepEqual(s.doctor?.availableModels,['fixture-model']);
+  await s.advanceWizard();
+  assert.equal(s.wizard?.step,'model');assert.equal(calls.at(-1)?.[2],'--api-catalog');
+  s.cancelDraft();
 });

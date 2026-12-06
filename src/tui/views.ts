@@ -133,10 +133,11 @@ export function settingsLines(s:TuiSession):string[]{
     }
     if(!field)return [...lines,'No hay opciones disponibles.'];
     const info=fieldValue(field,s.doctor);
-    lines.push((state.editor?'EDITAR':'Opción '+(state.field+1)+'/'+fields.length)+': '+safeText(field.label),'Efectivo: '+safeText(info.value),'Origen: '+safeText(info.source));
+    const role=section.label==='Modelos'?s.doctor?.settings?.roles.find(r=>r.role===(field.id==='provider'?'default':field.id.split('.')[1])):undefined;
+    lines.push((state.editor?'EDITAR':'Opción '+(state.field+1)+'/'+fields.length)+': '+safeText(field.label),(role?.status==='error'?'Candidato (bloqueado): ':'Efectivo: ')+safeText(info.value),'Origen: '+safeText(info.source));
     if(info.stored!==undefined)lines.push('Guardado (usuario): '+safeText(info.stored));
     if(section.label==='Modelos'){
-      const a=s.doctor?.settings?.authentication,role=s.doctor?.settings?.roles.find(r=>r.role===field.id.split('.')[1]);
+      const a=s.doctor?.settings?.authentication;
       if(a)lines.push('Auth: '+a.mode+' | vínculo API: '+safeText(a.boundProvider??'ninguno'));
       if(role?.status==='error')lines.push('Ruta bloqueada: '+(role.failureCode??'configuración inválida'));
       if(s.doctor?.modelCatalog){const m=s.doctor.modelCatalog;lines.push('Catálogo '+safeText(m.provider)+' · '+m.source+' · '+m.total+' IDs'+(m.truncated?' (lista acotada)':'')+' · acceso no verificado');}

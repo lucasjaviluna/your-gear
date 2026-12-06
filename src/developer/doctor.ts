@@ -134,9 +134,9 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
       // Check against full catalog, not truncated display.
       const ids=new Set(models.filter(m=>m.provider==='openai'&&safeLabel(m.id)).map(m=>m.id));
       modelCatalog={source:'pi-subscription',provider:'openai',verifiedAccess:false,total:ids.size,truncated:ids.size>availableModels.length};
-      add('catalog',models.length?'ok':'error',models.length?'Catálogo compatible observado en Pi; no se ejecutó inferencia.':'Pi no reportó modelos compatibles.','your-gear models');
+      add('catalog',ids.size?'ok':'error',ids.size?'Catálogo compatible observado en Pi; no se ejecutó inferencia.':'Pi no reportó modelos compatibles.','your-gear models');
       for(const role of settings.roles)if(role.status!=='error'){
-        const available=role.model===null?models.length>0:ids.has(role.model!);
+        const available=role.model===null?ids.size>0:ids.has(role.model!);
         add('catalog.'+role.role,available?'ok':'error',available?'Preferencia presente en catálogo.':'Preferencia no disponible en catálogo.','your-gear config model '+role.role+' MODEL_ID');
       }
     }catch(error){abort();const code=describeFailure(error).code;

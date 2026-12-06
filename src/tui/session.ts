@@ -251,7 +251,7 @@ export class TuiSession{
     return this.query(['doctor','--json'],'settings');
   }
   wizardDiagnostic(models=false){
-    const w=this.wizard;if(!w||this.active||this.gate||this.closed||w.step==='review')return;
+    const w=this.wizard;if(!w||this.active||this.gate||this.closed||(w.step==='review'||w.providerEditing))return;
     const flag=this.doctor?.settings?.authMode==='api-key'?'--api-catalog':'--models';
     w.index=0;w.error=undefined;this.doctor=undefined;
     return this.query(models?['doctor','--json',flag]:['doctor','--json'],'settings');

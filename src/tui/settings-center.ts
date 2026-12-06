@@ -47,7 +47,7 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   if(id==='auth.provider'){const a=report.settings?.authentication;return a?{value:a.boundProvider??'Sin vínculo API',stored:a.boundProvider??'Sin vínculo API',source:'user binding'}:unknown;}
   if(id.startsWith('provider.')){
     const role=report.settings?.roles.find(r=>r.role===id.slice(9));if(!role)return unknown;
-    const saved=report.settings?.stored?.roleProviders.find(r=>r.role===role.role)?.value;
+    const saved=report.settings?.stored?.roleProviders?.find(r=>r.role===role.role)?.value;
     return {value:role.restriction??(role.restriction===null?'Heredado':'Inválido'),source:role.restrictionSource??field.source,stored:saved===null?'Heredado':saved??'No disponible',override:role.restrictionSource==='project-role'};
   }
   if(id==='provider'||id.startsWith('model.')){
@@ -63,7 +63,7 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   }
   if(id==='auth.mode'){const a=report.settings?.authentication;return a?{value:a.mode,source:a.source,stored:a.stored??'Heredado',override:a.source==='environment'}:unknown;}
   if(id==='auth.apiKey'){const a=report.settings;return {value:a?.apiKeyConfigured?'Entorno (no verificada)':a?.credentialStore?.backend?'Almacén no consultado':'Sin credencial de entorno',source:a?.apiKeyConfigured?'environment':a?.credentialStore?.backend??'Entorno / almacén no disponible'};}
-  if(id==='auth.pi')return {value:report.checks.find(c=>c.id==='catalog')?.status??'No verificado',source:field.source};
+  if(id==='auth.pi')return {value:report.modelCatalog?.source==='api-static'?'No verificado (modo API)':report.checks.find(c=>c.id==='catalog')?.status??'No verificado',source:field.source};
   const kind=field.server?'mcp':id.split('.')[1];
   if(kind==='memory'||kind==='mcp'||kind==='sdd'||kind==='rag'){
     const status=field.server?report.connectors?.mcp.servers.find(s=>s.name===field.server)?.status:report.connectors?.[kind].status;
@@ -84,7 +84,7 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
   if(field.editor==='auth')choices=['pi-subscription','api-key','--inherit'];
   const auth=report?.settings?.authentication;
   // Only authorized provider options; technical entry remains available for explicit API binding.
-  const candidate=auth?.mode==='pi-subscription'?'openai':auth?.mode==='api-key'?auth.boundProvider??report?.settings?.providerCandidate.value:undefined;
+  const candidate=auth?.mode==='pi-subscription'?'openai':auth?.mode==='api-key'?auth.boundProvider??report?.settings?.providerCandidate?.value:undefined;
   if((field.editor==='provider'||field.editor==='role-provider')&&validAuthProvider(candidate))choices=['--inherit',candidate];
   if(field.kind==='boolean')choices=field.editor==='connector'?['off','on','--inherit']:['false','true','--inherit'];
   if(field.editor==='model'&&report?.availableModels?.length)choices=['--inherit',...report.availableModels.filter(m=>safeLabel(m))];
@@ -97,7 +97,7 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
   }else if(field.editor==='auth')saved=report?.settings?.authentication?.stored;
   else if(field.editor==='auth-provider')saved=auth?.boundProvider;
   else if(field.editor==='provider')saved=report?.settings?.stored?.provider;
-  else if(field.editor==='role-provider')saved=report?.settings?.stored?.roleProviders.find(r=>r.role===field.id.slice(9))?.value;
+  else if(field.editor==='role-provider')saved=report?.settings?.stored?.roleProviders?.find(r=>r.role===field.id.slice(9))?.value;
   else if(field.editor==='model')saved=report?.settings?.stored?.models.find(r=>r.role===field.id.slice(6))?.value;
   else if(field.editor==='connector'){
     const row=report?.connectorPolicy?.find(r=>r.kind===(field.server?'mcp':field.id.slice('connector.'.length))&&r.server===field.server);
