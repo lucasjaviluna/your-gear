@@ -62,6 +62,6 @@ test('ambiguous, incomplete or empty deltas fail closed',()=>{
     '## Notes\n### Requirement: A',
     '## REMOVED Requirements\n```markdown\n- ### Requirement: A',
   ];
-  for(const content of invalid)assert.throws(()=>parseOpenSpecRequirements('demo',[spec(content)]),undefined,content);
+  for(const content of invalid)assert.throws(()=>parseOpenSpecRequirements('demo',[spec(content)]),content);
   assert.throws(()=>parseOpenSpecRequirements('demo',[spec('## REMOVED Requirements\n- ### Requirement: A'),{path:'openspec/changes/demo/specs/empty/spec.md',content:'## ADDED Requirements'}]));
 });
