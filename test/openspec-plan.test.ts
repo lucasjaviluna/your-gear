@@ -150,3 +150,21 @@ test('SDD run reviews exact scenario bindings and blocks absent or foreign evide
     }}),/mapeo SDD|asociaciones SDD/);
   }
 });
+
+test('SDD planning includes explicit removal and rename operations in approved trace',async t=>{
+  const f=fixture(t);
+  writeFileSync(join(f.cwd,files[3]),'## REMOVED Requirements\n- `### Requirement: Legacy greeting`\n## RENAMED Requirements\n- FROM: `### Requirement: Old greeting`\n- TO: `### Requirement: New greeting`\n');
+  writeFileSync(join(f.cwd,'app.js'),'old');writeFileSync(join(f.cwd,'app.test.js'),'test');
+  const result=await planOpenSpec({...f.options,contextFiles:['app.js'],writePaths:['app.js'],verificationTests:['app.test.js'],request:'remove legacy behavior and preserve new greeting',
+    complete:async message=>{
+      const {scenarioCatalog}=JSON.parse(message);
+      assert.deepEqual(scenarioCatalog.map((row:{kind:string;delta:string;renamedTo?:string})=>[row.kind,row.delta,row.renamedTo]),[
+        ['operation','removed',undefined],['operation','renamed','New greeting'],
+      ]);
+      return JSON.stringify({...draft,evidenceRequirements:[{files:['app.js'],tests:['app.test.js']}],
+        scenarioBindings:scenarioCatalog.map((row:{scenarioId:string})=>({scenarioId:row.scenarioId,files:['app.js'],tests:['app.test.js']}))});
+    }});
+  assert.equal(result.status,'planned');
+  if(!('plan' in result))assert.fail('missing plan');
+  assert.equal(result.trace?.bindings.length,2);assert.equal(result.traceDecision?.digest,result.trace?.digest);
+});
