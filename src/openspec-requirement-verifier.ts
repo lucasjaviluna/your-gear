@@ -70,7 +70,7 @@ export function parseOpenSpecRequirements(change:string,files:readonly OpenSpecS
       }
       if(fenceMatch){fence={marker:fenceMatch[1][0],length:fenceMatch[1].length};append(line);continue;}
       const trimmed=line.trim(),header=headingName(trimmed);
-      const section=/^##\s+(ADDED|MODIFIED|REMOVED|RENAMED) Requirements$/i.exec(header);
+      const section=/^##\s*(ADDED|MODIFIED|REMOVED|RENAMED)\s+Requirements$/i.exec(header);
       if(section){closeSection();delta=deltaByHeading[section[1].toUpperCase()];continue;}
       if(/^#{1,2}(?:\s|$)/.test(header)){closeSection();delta=undefined;continue;}
       if(delta==='renamed'){
@@ -86,6 +86,8 @@ export function parseOpenSpecRequirements(change:string,files:readonly OpenSpecS
         if(trimmed)throw new Error('Formato RENAMED OpenSpec no admitido.');
         continue;
       }
+      if(delta!=='removed'&&removalName(line))throw new Error('Eliminación fuera de sección REMOVED.');
+      if(renameLine(line))throw new Error('Renombre fuera de sección RENAMED.');
       const removed=delta==='removed'?removalName(line):undefined;
       if(removed!==undefined){flushRequirement();output.push(create('removed',removed));continue;}
       const requirement=/^###\s*Requirement:\s*(.+)$/i.exec(header);
