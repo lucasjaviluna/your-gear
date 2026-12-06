@@ -50,6 +50,8 @@ test('credential mutation requires gate and separate secret input; no output con
   const ports={cwd,agentDir,env:{},interactive:true,signal,credentialStore:store,ask:async()=>assert.fail('ordinary input'),askSecret:async()=>{prompts++;return 'fixture-private-key';},approve:async()=>false};
   const denied=await runDeveloperCommand(['config','credential','set'],ports);
   assert.equal(denied.exitCode,1);assert.equal(prompts,0);
+  await assert.rejects(runDeveloperCommand(['config','credential','set'],{...ports,approve:async()=>true,askSecret:async()=>''}),/vacía/);
+  assert.equal(secret,'');
   await assert.rejects(runDeveloperCommand(['config','credential','set','fixture-private-key'],ports),/Uso/);
   const saved=await runDeveloperCommand(['config','credential','set'],{...ports,approve:async()=>true});
   assert.equal(secret,'fixture-private-key');assert.doesNotMatch(JSON.stringify(saved),/fixture-private-key/);

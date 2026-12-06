@@ -63,7 +63,7 @@ function reason<T>(state:CliState,operation:ReasoningOperation,action:()=>Promis
 
 async function main(controller: AbortController, state: CliState, args: readonly string[], handoff?: AutoHandoff): Promise<void> {
   const ports=state.ports;
-  const executorText=(text:string)=>observeApplication(ports.observe,{kind:'agent-text',role:'executor',text});
+  const executorText=(text:string)=>{for(const secret of state.managedSecrets)text=text.replaceAll(secret,'[REDACTED]');observeApplication(ports.observe,{kind:'agent-text',role:'executor',text});};
   const present=(data:Presentation)=>{if(ports.observe)try{observeApplication(ports.observe,{kind:'presentation',data:structuredClone(data)});}catch{/* presentation only */}};
   const observer:WorkflowObserver|undefined=state.telemetry?event=>state.telemetry?.workflow(event):undefined;
   const approve=(description:string,spec:GateSpec=binary('generic'))=>measureGate('approval',()=>ports.approve(description,controller.signal,()=>controller.abort(),spec),controller.signal,observer);

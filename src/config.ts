@@ -97,7 +97,8 @@ export function readSettings(cwd:string,agentDir:string):FileSettings {
   return readSettingsSources(cwd,agentDir).merged;
 }
 
-export function readConfiguration(args: readonly string[], env: NodeJS.ProcessEnv, settings: FileSettings = {}, role: ModelRole = 'default', auth:AuthPreference={schema:1},managedKey?:string): Configuration {
+/** Validate model/auth routing without reading or requiring a credential. Diagnostic only until readConfiguration supplies a key. */
+export function readModelConfiguration(args:readonly string[],env:NodeJS.ProcessEnv,settings:FileSettings={},role:ModelRole='default',auth:AuthPreference={schema:1}):Omit<Configuration,'apiKey'> {
   const prompt = args.join(' ').trim();
   if (!prompt || prompt === '--help' || prompt === '-h') {
     throw new GearFailure('invalid-configuration', USAGE);
@@ -118,13 +119,16 @@ export function readConfiguration(args: readonly string[], env: NodeJS.ProcessEn
     if (provider !== 'openai') {
       throw new GearFailure('invalid-configuration', 'Por ahora, pi-subscription solo admite OpenAI / Sign in with ChatGPT. Claude OAuth no está autorizado en este harness.');
     }
-    // Ignore any API key in this mode: explicit opt-in required for billed API usage.
-    return { prompt, provider, modelId, authMode };
   }
+  return {prompt,provider,modelId,authMode};
+}
 
+export function readConfiguration(args:readonly string[],env:NodeJS.ProcessEnv,settings:FileSettings={},role:ModelRole='default',auth:AuthPreference={schema:1},managedKey?:string):Configuration{
+  const config=readModelConfiguration(args,env,settings,role,auth);
+  if(config.authMode==='pi-subscription')return config;
   const apiKey = env.YOUR_GEAR_API_KEY?.trim() || (auth.mode==='api-key'?managedKey:undefined);
   if (!apiKey) {
     throw new GearFailure('authentication-required', 'Para auth api-key, configurá YOUR_GEAR_API_KEY o una credencial segura vinculada. No compartas ni registres su valor.');
   }
-  return { prompt, provider, modelId, authMode, apiKey };
+  return {...config,apiKey};
 }

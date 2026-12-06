@@ -306,6 +306,15 @@ export class TuiSession{
     this.wizard=undefined;this.view='session';this.setNotice('Onboarding cerrado. Enviá una tarea cuando estés listo.');
   }
   private observedOnboarding(){return this.doctor?.onboarding;}
+  async wizardCredential(){
+    const w=this.wizard;if(!w||w.step!=='auth'||this.active||this.gate||this.closed||w.authChoice)return;
+    if(!this.doctor?.settings?.authentication?.boundProvider){w.error='Elegí y aprobá primero un proveedor API.';this.notify();return;}
+    const result=await this.query(['config','credential','set'],'settings');
+    if(this.closed||this.wizard!==w)return result;
+    if(result?.exitCode===0){await this.wizardDiagnostic();this.setNotice('Guardado informado por almacén seguro; no verificado con proveedor.');}
+    else{w.error='No se confirmó el guardado. Revisá gestor de credenciales o entorno.';this.notify();}
+    return result;
+  }
   async wizardSettings(){
     if(!this.wizard||this.wizard.step!=='finish'||this.active||this.gate||this.closed)return;
     this.wizard=undefined;return this.openSettingsCenter();
