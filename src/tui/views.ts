@@ -116,12 +116,17 @@ export function settingsLines(s:TuiSession):string[]{
     }
     if(!field)return [...lines,'No hay opciones disponibles.'];
     const info=fieldValue(field,s.doctor);
-    lines.push((state.editor?'EDITAR':'Opción '+(state.field+1)+'/'+fields.length)+': '+safeText(field.label),'Efectivo: '+safeText(info.value),'Origen: '+safeText(info.source),'Ámbito: '+field.scope+' | aplica: '+field.apply,safeText(field.description));
+    lines.push((state.editor?'EDITAR':'Opción '+(state.field+1)+'/'+fields.length)+': '+safeText(field.label),'Efectivo: '+safeText(info.value),'Origen: '+safeText(info.source));
+    if(info.stored!==undefined)lines.push('Guardado (usuario): '+safeText(info.stored));
+    if(info.override)lines.push('Una capa superior prevalece; editar usuario no cambia ese override.');
+    if(info.status)lines.push('Registro: '+safeText(info.status)+' · salud no verificada');
+    if(!state.editor){const start=Math.max(0,Math.min(state.field-1,fields.length-3));lines.push('Opciones cercanas:',...fields.slice(start,start+3).map((f,i)=>(start+i===state.field?'> ':'  ')+safeText(f.label)));}
+    lines.push('Ámbito: '+field.scope+' | aplica: '+field.apply,safeText(field.description));
     if(state.editor){
       const e=state.editor;
-      if(e.choices.length)lines.push('Selección '+(e.index+1)+'/'+e.choices.length+': '+safeText(e.choices[e.index]),'Flechas para cambiar; Enter revisa.');
+      if(e.choices.length)lines.splice(2,0,'Selección '+(e.index+1)+'/'+e.choices.length+': '+safeText(e.choices[e.index]),'Flechas para cambiar; Enter revisa.');
       else lines.push('Ingresá un valor; Enter revisa.');
-      if(canInherit(field))lines.push('F8: quitar preferencia de usuario (heredar).');
+      if(canInherit(field))lines.push('F8: quitar preferencia de usuario (heredar). Revisá el default efectivo.');
       if(field.editor==='model'&&e.choices.length)lines.push('F9: identificador manual.');
       if(field.constraints!==undefined)lines.push('Restricciones: '+safeText(JSON.stringify(field.constraints)));
       lines.push('Esc: cancelar edición. Se mantiene el gate de aprobación.');

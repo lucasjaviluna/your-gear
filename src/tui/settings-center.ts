@@ -23,39 +23,44 @@ export const sections=[
   {label:'Diagnóstico',ids:[]},
 ] as const;
 export type SettingsField=Descriptor&{server?:string};
-export type SettingsEditor={field:SettingsField;choices:readonly string[];index:number};
+export type SettingsEditor={field:SettingsField;choices:readonly string[];index:number;initial:string};
 export type SettingsCenter={section:number;field:number;editor?:SettingsEditor};
 export function settingsFields(section:number,report?:DoctorReport):SettingsField[]{
   const selected=sections[section];if(!selected)return [];
   const fields:SettingsField[]=selected.ids.flatMap(id=>descriptors.filter(e=>e.id===id));
   if(selected.label==='MCP'){
     const template=descriptors.find(e=>e.id==='connector.mcpServers')!;
-    for(const row of report?.connectors?.mcp.servers??[]){
-      if(connectorIdentifier(row.name)&&row.name.length<=64)fields.push({...template,id:'connector.mcpServer.'+row.name,label:'MCP: '+row.name,kind:'boolean',server:row.name});
-    }
+    const names=[...new Set([...(report?.connectors?.mcp.servers??[]).map(r=>r.name),...(report?.connectorPolicy??[]).flatMap(r=>r.server?[r.server]:[])])].filter(name=>connectorIdentifier(name)&&name.length<=64).sort().slice(0,128);
+    for(const name of names)fields.push({...template,id:'connector.mcpServer.'+name,label:'MCP: '+name,kind:'boolean',server:name});
   }
   return fields;
 }
-export function fieldValue(field:SettingsField,report?:DoctorReport):{value:string;source:string}{
+export function fieldValue(field:SettingsField,report?:DoctorReport):{value:string;source:string;stored?:string;status?:string;override?:boolean}{
   const unknown={value:'No consultado',source:field.source};
   if(!report)return unknown;
   const id=field.id;
   if(id.startsWith('runtime.')){
     const row=report.runtime?.find(r=>'runtime.'+r.key===id);
-    return row?{value:row.status==='invalid'?'Inválido':row.value===null?'Sin límite':String(row.value),source:row.source}:unknown;
+    return row?{value:row.status==='invalid'?'Inválido':row.value===null?'Sin límite':String(row.value),source:row.source,stored:row.stored===undefined?'Heredado':String(row.stored),override:row.source==='environment'}:unknown;
   }
   if(id==='provider'||id.startsWith('model.')){
     const role=report.settings?.roles.find(r=>r.role===(id==='provider'?'default':id.slice(6)));
     if(!role)return unknown;
-    if(role.status==='error')return {value:'Inválido',source:field.source};
-    return id==='provider'?{value:role.provider??'Desconocido',source:role.providerSource??field.source}:{value:role.model??'Automático',source:role.modelSource??field.source};
+    const stored=report.settings?.stored;
+    const saved=id==='provider'?stored?.provider:stored?.models.find(r=>r.role===role.role)?.value;
+    const info={stored:saved===null?'Heredado':saved??'No disponible'};
+    if(role.status==='error')return {value:'Inválido',source:field.source,...info};
+    const source=id==='provider'?role.providerSource:role.modelSource;
+    return {value:(id==='provider'?role.provider:role.model)??(id==='provider'?'Desconocido':'Automático'),source:source??field.source,...info,override:source?.startsWith('environment')||source?.startsWith('project')};
   }
   if(id==='auth.mode')return {value:report.settings?.authMode??'Desconocido',source:field.source};
   if(id==='auth.apiKey')return {value:report.settings?.apiKeyConfigured?'Configurada (no verificada)':'No configurada para modo API',source:field.source};
   if(id==='auth.pi')return {value:report.checks.find(c=>c.id==='catalog')?.status??'No verificado',source:field.source};
-  const kind=id.split('.')[1];
+  const kind=field.server?'mcp':id.split('.')[1];
   if(kind==='memory'||kind==='mcp'||kind==='sdd'||kind==='rag'){
     const status=field.server?report.connectors?.mcp.servers.find(s=>s.name===field.server)?.status:report.connectors?.[kind].status;
+    const policy=report.connectorPolicy?.find(r=>r.kind===kind&&r.server===field.server);
+    if(field.editor==='connector'&&field.kind==='boolean'&&policy)return {value:policy.enabled?'on':'off',source:policy.source,stored:policy.stored===null?'Heredado':policy.stored?'on':'off',status:status??'No inspeccionado',override:policy.source==='global-deny'};
     if(status)return {value:status,source:field.source+' (solo configuración)'};
   }
   return unknown;
@@ -63,16 +68,27 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
 export function canEdit(field:SettingsField){
   return field.editor==='runtime'||field.editor==='model'||field.editor==='provider'||field.editor==='connector'&&(field.kind==='boolean');
 }
-export function canInherit(field:SettingsField){return field.editor==='runtime'||field.editor==='model';}
+export function canInherit(field:SettingsField){return field.editor==='runtime'||field.editor==='model'||field.editor==='connector'&&field.kind==='boolean';}
 export function createSettingsEditor(field:SettingsField,report?:DoctorReport):SettingsEditor|undefined{
   if(!canEdit(field))return undefined;
   let choices:readonly string[]=[];
-  if(field.kind==='boolean')choices=field.editor==='connector'?['off','on']:['false','true','--inherit'];
+  if(field.kind==='boolean')choices=field.editor==='connector'?['off','on','--inherit']:['false','true','--inherit'];
   if(field.editor==='model'&&report?.availableModels?.length)choices=['--inherit',...report.availableModels.filter(m=>safeLabel(m))];
-  // Start at the effective value when it is represented; no implicit saving.
-  const current=fieldValue(field,report).value;
-  const selected=choices.indexOf(field.editor==='connector'?['configured','not-configured','selection-required'].includes(current)?'on':'off':current);
-  return {field,choices,index:Math.max(0,selected)};
+  // Start with the user's saved preference, never copy an override into a file.
+  const info=fieldValue(field,report);
+  let saved:string|null|undefined;
+  if(field.editor==='runtime'){
+    const row=report?.runtime?.find(r=>'runtime.'+r.key===field.id);
+    if(row)saved=row.stored===undefined?null:String(row.stored);
+  }else if(field.editor==='provider')saved=report?.settings?.stored?.provider;
+  else if(field.editor==='model')saved=report?.settings?.stored?.models.find(r=>r.role===field.id.slice(6))?.value;
+  else if(field.editor==='connector'){
+    const row=report?.connectorPolicy?.find(r=>r.kind===(field.server?'mcp':field.id.slice('connector.'.length))&&r.server===field.server);
+    if(row)saved=row.stored===null?null:row.stored?'on':'off';
+  }
+  const initial=saved??'';
+  const selected=choices.indexOf(saved===null?'--inherit':saved??(field.editor==='connector'?'off':info.value));
+  return {field,choices,index:Math.max(0,selected),initial};
 }
 /** Only schema-selected intents, never a command line. Domain service repeats
  * validation, approval, snapshot and concurrency checks before persistence. */
@@ -100,6 +116,6 @@ export function settingsArgs(field:SettingsField,value:string):string[]{
     return ['config','model',role,value];
   }
   const kind=field.server?'mcp':field.id.slice('connector.'.length);
-  if(!['memory','mcp','sdd','rag'].includes(kind)||!['on','off'].includes(value)||field.server&&!connectorIdentifier(field.server))throw new Error('Selección de conector inválida.');
+  if(!['memory','mcp','sdd','rag'].includes(kind)||!['on','off','--inherit'].includes(value)||field.server&&!connectorIdentifier(field.server))throw new Error('Selección de conector inválida.');
   return ['config','connector',kind,value,...(field.server?[field.server]:[])];
 }
