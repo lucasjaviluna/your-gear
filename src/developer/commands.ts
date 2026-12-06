@@ -9,15 +9,15 @@ import {configurationSchema} from '../configuration/catalog.ts';
 import {validSecret,MAX_SECRET,type CredentialStore} from '../configuration/credential-store.ts';
 import {readAuthPreference,parseAuthPreference,resolveAuthPreference,assertAuthProvider,validAuthProvider,type AuthPreference} from '../configuration/authentication.ts';
 
-const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME]');
+const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models|--api-catalog] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER|--inherit | config role-provider ROLE PROVIDER|--inherit | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME]');
 type Ports=Environment&{signal:AbortSignal;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
   askSecret?:(description:string)=>Promise<string>;credentialStore?:CredentialStore;
-  catalog?:()=>Promise<ModelCatalog<BasicModel>>};
+  catalog?:()=>Promise<ModelCatalog<BasicModel>>;apiCatalog?:()=>Promise<ModelCatalog<BasicModel>>};
 type Result={output:unknown;exitCode:number;text?:boolean};
 const guide=[
   'Instalación local: Node.js >=22.19.0; desde el repositorio npm ci y npm run build; npm pack e instalar el .tgz con npm install -g.',
   'Suscripción: iniciar Pi, /login → OpenAI → Sign in with ChatGPT. No copiar tokens ni credenciales.',
-  'API key: solo si elegís YOUR_GEAR_AUTH_MODE=api-key y configurás YOUR_GEAR_API_KEY en el entorno. No se guarda aquí.',
+  'API key: elegí modo y proveedor API explícitamente (Settings/Autenticación), guardá la clave en el almacén OS o usá entorno explícito. No se guarda en preferencias.',
   'Consultar catálogo con your-gear models o your-gear doctor --models; seleccionar modelos con your-gear config model ROLE MODEL_ID.',
   'Consultar your-gear config show, your-gear doctor y your-gear connectors list. Los conectores requieren registro y aprobaciones propias.',
   'Prueba inicial elegida por el usuario: your-gear "Respondé hola y no uses herramientas".',
@@ -53,13 +53,13 @@ async function setup(args:readonly string[],ports:Ports):Promise<Result>{
   const status=await commitPreference({...ports,name:'config.json',before,next:preferences});
   return {output:{status,preferences,next:guide},exitCode:status==='rejected'?1:0};
 }
-function editModel(settings:FileSettings,role:ModelRole,model:string):FileSettings{
+function editRoleSetting(settings:FileSettings,role:ModelRole,value:string,field:'model'|'provider'):FileSettings{
   const next:FileSettings=structuredClone(settings);
   if(role==='default'){
-    if(model==='--inherit')delete next.model;else next.model=model;
+    if(value==='--inherit')delete next[field];else next[field]=value;
   }else{
     const agents=next.agents??{},entry={...agents[role]};
-    if(model==='--inherit')delete entry.model;else entry.model=model;
+    if(value==='--inherit')delete entry[field];else entry[field]=value;
     if(Object.keys(entry).length)agents[role]=entry;else delete agents[role];
     if(Object.keys(agents).length)next.agents=agents;else delete next.agents;
   }
@@ -119,6 +119,9 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
       const user=settingsFrom(readConfigSnapshot(ports.agentDir,'config.json'));
       const provider=requested??resolveProviderPreference(ports.env,user).value;
       if(!validAuthProvider(provider))throw new Error('Proveedor API inválido. Elegí un proveedor de usuario válido.');
+      const prior=before.raw===null?{schema:1 as const}:parseAuthPreference(before.raw);
+      if(prior.mode==='api-key'&&prior.provider!==provider&&ports.env.YOUR_GEAR_API_KEY?.trim())
+        throw new Error('Retirá el override YOUR_GEAR_API_KEY antes de cambiar el vínculo API; no se reutiliza una clave de entorno entre proveedores.');
       next={schema:1,mode,provider};
     }
     const status=await commitPreference({...ports,name:'authentication.json',before,next});
@@ -136,26 +139,36 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
     if(status!=='rejected')try{effective=resolveRuntime(ports.agentDir,ports.env).rows.find(row=>row.key===key);}catch{/* doctor can explain */}
     return {output:{status,key,effective,note:'Preferencia de usuario; entorno explícito prevalece. Se aplica a próxima ejecución o próxima apertura TUI.'},exitCode:status==='rejected'?1:0};
   }
-  if(args[0]==='model'||args[0]==='provider'){
+  if(args[0]==='model'||args[0]==='provider'||args[0]==='role-provider'){
     const before=readConfigSnapshot(ports.agentDir,'config.json'),settings=settingsFrom(before);
     assertSettingsLabels(settings);
     let next:FileSettings;
     if(args[0]==='model'){
       if(args.length!==3||!modelRoles.includes(args[1] as ModelRole)||(args[2]!=='--inherit'&&!safeLabel(args[2])))throw usage();
-      next=editModel(settings,args[1] as ModelRole,args[2]);
+      next=editRoleSetting(settings,args[1] as ModelRole,args[2],'model');
+    }else if(args[0]==='role-provider'){
+      const role=args[1] as ModelRole,value=args[2];
+      if(args.length!==3||role==='default'||!modelRoles.includes(role)||value!=='--inherit'&&!validAuthProvider(value))throw usage();
+      if(value!=='--inherit'){
+        const provider=userProvider({...ports.env,YOUR_GEAR_PROVIDER:resolveProviderPreference(ports.env,settings).value},readAuthPreference(ports.agentDir));
+        if(value!==provider)throw new Error('La restricción del rol debe coincidir con el proveedor general autorizado. No se cambia autenticación por agente.');
+      }
+      next=editRoleSetting(settings,role,value,'provider');
     }else{
-      if(args.length!==2||!safeLabel(args[1],64))throw usage();
-      // An explicit API-key environment is required to select a non-OpenAI provider.
-      userProvider({...ports.env,YOUR_GEAR_PROVIDER:args[1]},readAuthPreference(ports.agentDir));
-      if(Object.values(settings.agents??{}).some(role=>role.provider!==undefined&&role.provider.trim()!==args[1]))
-        throw new Error('El proveedor propuesto contradice preferencias de agentes existentes. Revisá config.json antes de cambiarlo.');
-      next={...settings,provider:args[1]};
+      if(args.length!==2||args[1]!=='--inherit'&&!validAuthProvider(args[1]))throw usage();
+      if(args[1]==='--inherit')next=editRoleSetting(settings,'default','--inherit','provider');
+      else{
+        userProvider({...ports.env,YOUR_GEAR_PROVIDER:args[1]},readAuthPreference(ports.agentDir));
+        if(Object.values(settings.agents??{}).some(role=>role.provider!==undefined&&role.provider.trim()!==args[1]))
+          throw new Error('El proveedor propuesto contradice preferencias de agentes existentes. Heredá las restricciones de roles incompatibles desde Settings antes de cambiarlo.');
+        next={...settings,provider:args[1]};
+      }
     }
     const status=await commitPreference({...ports,name:'config.json',before,next});
     // Do not make a committed update appear failed due to a concurrent project change.
     let effective:ReturnType<typeof readDeveloperSettings>|undefined;
     if(status!=='rejected')try{effective=readDeveloperSettings(ports);}catch{/* doctor can explain */}
-    return {output:{status,effective,next:'your-gear doctor --models',note:'Preferencias de usuario; proyecto/entorno pueden prevalecer. No se ha comprobado disponibilidad ni cambiado autenticación.'},exitCode:status==='rejected'?1:0};
+    return {output:{status,effective,next:'your-gear doctor --models (Pi) o --api-catalog (API, local)',note:'Preferencias de usuario; proyecto/entorno pueden prevalecer. No se ha comprobado disponibilidad ni cambiado autenticación.'},exitCode:status==='rejected'?1:0};
   }
   if(args[0]==='connector'){
     const kind=args[1] as ConnectorKind,name=args[3],flag=args[2];
@@ -180,9 +193,11 @@ export async function runDeveloperCommand(args:readonly string[],ports:Ports):Pr
   if(args[0]==='config')return config(args.slice(1),ports);
   if(args[0]==='doctor'){
     const flags=args.slice(1);
-    if(flags.some(f=>f!=='--models'&&f!=='--json')||new Set(flags).size!==flags.length)throw usage();
-    if(flags.includes('--models')&&!ports.catalog)throw new Error('Catálogo Pi no disponible.');
-    const report=await diagnose(ports,ports.signal,flags.includes('--models')?ports.catalog:undefined);
+    if(flags.some(f=>f!=='--models'&&f!=='--api-catalog'&&f!=='--json')||new Set(flags).size!==flags.length||flags.includes('--models')&&flags.includes('--api-catalog'))throw usage();
+    const api=flags.includes('--api-catalog');
+    const factory=api?ports.apiCatalog:flags.includes('--models')?ports.catalog:undefined;
+    if((api||flags.includes('--models'))&&!factory)throw new Error('Catálogo Pi no disponible.');
+    const report=await diagnose(ports,ports.signal,factory,api?'api-static':'subscription');
     return {output:flags.includes('--json')?report:formatDoctor(report),text:!flags.includes('--json'),exitCode:report.summary.errors?1:0};
   }
   throw usage();

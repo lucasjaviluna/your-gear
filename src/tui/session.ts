@@ -5,6 +5,7 @@ import type {TelemetryEvent} from '../telemetry/events.ts';
 import {GearFailure} from '../reliability/failure.ts';
 import {sections,settingsFields,createSettingsEditor,settingsArgs,canInherit,type SettingsCenter} from './settings-center.ts';
 import {wizardChoices,wizardSetupArgs,type WizardState} from './wizard.ts';
+import {validAuthProvider} from '../configuration/authentication.ts';
 
 export const views=['session','plan','history','metrics','settings'] as const;
 export type View=typeof views[number];
@@ -243,7 +244,7 @@ export class TuiSession{
     this.exportEditing=false;this.metrics=undefined;return this.query(['telemetry','export','otlp',...this.windowArgs(),'--endpoint',endpoint],'metrics');
   }
   toggleDiagnostics(){if(this.view==='session'&&!this.gate){this.showDiagnostics=!this.showDiagnostics;this.notify();}}
-  catalog(){if(this.closed||this.active||this.gate||this.view!=='settings'||this.preferencesEditing||this.settingsCenter?.editor)return;this.doctor=undefined;return this.query(['doctor','--json','--models'],'settings');}
+  catalog(){if(this.closed||this.active||this.gate||this.view!=='settings'||this.preferencesEditing||this.settingsCenter?.editor)return;const flag=this.doctor?.settings?.authMode==='api-key'?'--api-catalog':'--models';this.doctor=undefined;return this.query(['doctor','--json',flag],'settings');}
   openWizard(){
     if(this.closed||this.active||this.gate||this.wizard||this.settingsCenter||this.draft||this.preferencesEditing||this.exportEditing)return;
     this.view='settings';this.wizard={step:'welcome',index:0,manual:false};this.doctor=undefined;this.notify();
@@ -251,19 +252,24 @@ export class TuiSession{
   }
   wizardDiagnostic(models=false){
     const w=this.wizard;if(!w||this.active||this.gate||this.closed||w.step==='review')return;
+    const flag=this.doctor?.settings?.authMode==='api-key'?'--api-catalog':'--models';
     w.index=0;w.error=undefined;this.doctor=undefined;
-    return this.query(models?['doctor','--json','--models']:['doctor','--json'],'settings');
+    return this.query(models?['doctor','--json',flag]:['doctor','--json'],'settings');
   }
   moveWizardChoice(delta:number){
     const w=this.wizard;if(!w||w.step!=='model'||w.manual||this.active||this.gate||this.closed)return;
     const count=wizardChoices(this.doctor).length;w.index=(w.index+delta+count)%count;w.error=undefined;this.notify();
   }
-  moveWizardAuth(){
+  toggleWizardProvider(){
     const w=this.wizard;if(!w||w.step!=='auth'||this.active||this.gate||this.closed)return;
+    w.providerEditing=!w.providerEditing;w.error=undefined;this.notify();
+  }
+  moveWizardAuth(){
+    const w=this.wizard;if(!w||w.step!=='auth'||w.providerEditing||this.active||this.gate||this.closed)return;
     w.authChoice=(w.authChoice??(this.doctor?.settings?.authMode==='api-key'?'api-key':'pi-subscription'))==='api-key'?'pi-subscription':'api-key';w.error=undefined;this.notify();
   }
   async applyWizardAuth(){
-    const w=this.wizard;if(!w||w.step!=='auth'||!w.authChoice||this.active||this.gate||this.closed)return;
+    const w=this.wizard;if(!w||w.step!=='auth'||w.providerEditing||!w.authChoice||this.active||this.gate||this.closed)return;
     const result=await this.query(['config','auth',w.authChoice],'settings');
     if(this.closed||this.wizard!==w)return result;
     if(result?.exitCode!==0){w.error='Cambio de autenticación no aplicado o fallido.';this.notify();return result;}
@@ -278,6 +284,13 @@ export class TuiSession{
     w.error=undefined;
     if(w.step==='welcome'){w.step='auth';this.notify();return;}
     if(w.step==='auth'){
+      if(w.providerEditing){
+        if(!validAuthProvider(value)){w.error='Identificador de proveedor API inválido.';this.notify();return;}
+        const result=await this.query(['config','auth','api-key',value],'settings');
+        if(this.closed||this.wizard!==w)return result;
+        if(result?.exitCode!==0){w.error='No se aprobó el vínculo API o falló el cambio.';this.notify();return result;}
+        w.providerEditing=false;w.authChoice=undefined;await this.wizardDiagnostic();this.notify();return result;
+      }
       if(w.authChoice){w.error='F8 revisa el cambio de modo; Esc omite el asistente. No se guarda con Enter.';this.notify();return;}
       if(this.doctor?.onboarding==='configured'){w.step='finish';this.notify();return;}
       if(this.doctor?.onboarding!=='new'){w.error='Configuración no verificable. F5 para diagnóstico; Esc para salir sin modificar.';this.notify();return;}
@@ -307,7 +320,7 @@ export class TuiSession{
   }
   private observedOnboarding(){return this.doctor?.onboarding;}
   async wizardCredential(){
-    const w=this.wizard;if(!w||w.step!=='auth'||this.active||this.gate||this.closed||w.authChoice)return;
+    const w=this.wizard;if(!w||w.step!=='auth'||w.providerEditing||this.active||this.gate||this.closed||w.authChoice)return;
     if(!this.doctor?.settings?.authentication?.boundProvider){w.error='Elegí y aprobá primero un proveedor API.';this.notify();return;}
     const result=await this.query(['config','credential','set'],'settings');
     if(this.closed||this.wizard!==w)return result;

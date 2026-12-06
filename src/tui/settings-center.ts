@@ -1,6 +1,7 @@
 import {configurationSchema} from '../configuration/catalog.ts';
 import {isRuntimeKey,runtimeSchema} from '../configuration/runtime-settings.ts';
 import {modelRoles} from '../config.ts';
+import {validAuthProvider} from '../configuration/authentication.ts';
 import {safeLabel} from '../developer/preferences.ts';
 import {connectorIdentifier} from '../connectors/policy.ts';
 import type {DoctorReport} from '../developer/doctor.ts';
@@ -9,7 +10,7 @@ type Descriptor=ReturnType<typeof configurationSchema>['entries'][number];
 const descriptors=configurationSchema().entries;
 export const sections=[
   {label:'General',ids:['external.term','external.piTuiLog','execution.tui']},
-  {label:'Autenticación',ids:['auth.mode','auth.apiKey','auth.pi']},
+  {label:'Autenticación',ids:['auth.mode','auth.apiKey','auth.pi','auth.provider']},
   {label:'Modelos',ids:descriptors.filter(e=>e.group==='models').map(e=>e.id)},
   {label:'MCP',ids:['connector.mcp','connector.mcpServers','registry.mcp','execution.tools']},
   {label:'Agent Memory',ids:['connector.memory','registry.memory','execution.memory']},
@@ -43,13 +44,20 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
     const row=report.runtime?.find(r=>'runtime.'+r.key===id);
     return row?{value:row.status==='invalid'?'Inválido':row.value===null?'Sin límite':String(row.value),source:row.source,stored:row.stored===undefined?'Heredado':String(row.stored),override:row.source==='environment'}:unknown;
   }
+  if(id==='auth.provider'){const a=report.settings?.authentication;return a?{value:a.boundProvider??'Sin vínculo API',stored:a.boundProvider??'Sin vínculo API',source:'user binding'}:unknown;}
+  if(id.startsWith('provider.')){
+    const role=report.settings?.roles.find(r=>r.role===id.slice(9));if(!role)return unknown;
+    const saved=report.settings?.stored?.roleProviders.find(r=>r.role===role.role)?.value;
+    return {value:role.restriction??(role.restriction===null?'Heredado':'Inválido'),source:role.restrictionSource??field.source,stored:saved===null?'Heredado':saved??'No disponible',override:role.restrictionSource==='project-role'};
+  }
   if(id==='provider'||id.startsWith('model.')){
     const role=report.settings?.roles.find(r=>r.role===(id==='provider'?'default':id.slice(6)));
     if(!role)return unknown;
     const stored=report.settings?.stored;
     const saved=id==='provider'?stored?.provider:stored?.models.find(r=>r.role===role.role)?.value;
     const info={stored:saved===null?'Heredado':saved??'No disponible'};
-    if(role.status==='error')return {value:'Inválido',source:field.source,...info};
+    // Preserve candidate and source even if authentication or a role restriction blocks execution.
+    if(role.status==='error'&&(id==='provider'?role.provider===undefined:role.model===undefined))return {value:'Inválido',source:field.source,...info};
     const source=id==='provider'?role.providerSource:role.modelSource;
     return {value:(id==='provider'?role.provider:role.model)??(id==='provider'?'Desconocido':'Automático'),source:source??field.source,...info,override:source?.startsWith('environment')||source?.startsWith('project')};
   }
@@ -66,14 +74,18 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   return unknown;
 }
 export function canEdit(field:SettingsField){
-  return field.editor==='credential'||field.editor==='auth'||field.editor==='runtime'||field.editor==='model'||field.editor==='provider'||field.editor==='connector'&&(field.kind==='boolean');
+  return field.editor==='credential'||field.editor==='auth-provider'||field.editor==='role-provider'||field.editor==='auth'||field.editor==='runtime'||field.editor==='model'||field.editor==='provider'||field.editor==='connector'&&(field.kind==='boolean');
 }
-export function canInherit(field:SettingsField){return field.editor==='auth'||field.editor==='runtime'||field.editor==='model'||field.editor==='connector'&&field.kind==='boolean';}
+export function canInherit(field:SettingsField){return field.editor==='provider'||field.editor==='role-provider'||field.editor==='auth'||field.editor==='runtime'||field.editor==='model'||field.editor==='connector'&&field.kind==='boolean';}
 export function createSettingsEditor(field:SettingsField,report?:DoctorReport):SettingsEditor|undefined{
   if(!canEdit(field))return undefined;
   let choices:readonly string[]=[];
   if(field.editor==='credential')choices=['check','set','remove'];
   if(field.editor==='auth')choices=['pi-subscription','api-key','--inherit'];
+  const auth=report?.settings?.authentication;
+  // Only authorized provider options; technical entry remains available for explicit API binding.
+  const candidate=auth?.mode==='pi-subscription'?'openai':auth?.mode==='api-key'?auth.boundProvider??report?.settings?.providerCandidate.value:undefined;
+  if((field.editor==='provider'||field.editor==='role-provider')&&validAuthProvider(candidate))choices=['--inherit',candidate];
   if(field.kind==='boolean')choices=field.editor==='connector'?['off','on','--inherit']:['false','true','--inherit'];
   if(field.editor==='model'&&report?.availableModels?.length)choices=['--inherit',...report.availableModels.filter(m=>safeLabel(m))];
   // Start with the user's saved preference, never copy an override into a file.
@@ -83,13 +95,16 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
     const row=report?.runtime?.find(r=>'runtime.'+r.key===field.id);
     if(row)saved=row.stored===undefined?null:String(row.stored);
   }else if(field.editor==='auth')saved=report?.settings?.authentication?.stored;
+  else if(field.editor==='auth-provider')saved=auth?.boundProvider;
   else if(field.editor==='provider')saved=report?.settings?.stored?.provider;
+  else if(field.editor==='role-provider')saved=report?.settings?.stored?.roleProviders.find(r=>r.role===field.id.slice(9))?.value;
   else if(field.editor==='model')saved=report?.settings?.stored?.models.find(r=>r.role===field.id.slice(6))?.value;
   else if(field.editor==='connector'){
     const row=report?.connectorPolicy?.find(r=>r.kind===(field.server?'mcp':field.id.slice('connector.'.length))&&r.server===field.server);
     if(row)saved=row.stored===null?null:row.stored?'on':'off';
   }
   const initial=saved??'';
+  if(field.editor==='model'&&saved&&safeLabel(saved)&&choices.length&&!choices.includes(saved))choices=[...choices,saved];
   const selected=choices.indexOf(saved===null?'--inherit':saved??(field.editor==='connector'?'off':info.value));
   return {field,choices,index:Math.max(0,selected),initial};
 }
@@ -117,9 +132,15 @@ export function settingsArgs(field:SettingsField,value:string):string[]{
     }
     return ['config','runtime',key,value];
   }
-  if(field.editor==='provider'){
-    if(!safeLabel(value,64))throw new Error('Identificador de proveedor inválido.');
-    return ['config','provider',value];
+  if(field.editor==='auth-provider'){
+    if(field.id!=='auth.provider'||!validAuthProvider(value))throw new Error('Identificador de proveedor API inválido.');
+    return ['config','auth','api-key',value];
+  }
+  if(field.editor==='provider'||field.editor==='role-provider'){
+    if(value!=='--inherit'&&!validAuthProvider(value))throw new Error('Identificador de proveedor inválido.');
+    if(field.editor==='provider')return ['config','provider',value];
+    const role=field.id.slice(9);if(role==='default'||!modelRoles.some(r=>r===role))throw new Error('Rol inválido.');
+    return ['config','role-provider',role,value];
   }
   if(field.editor==='model'){
     const role=field.id.slice(6);

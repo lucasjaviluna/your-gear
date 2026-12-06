@@ -111,13 +111,14 @@ export function wizardLines(s:TuiSession):string[]{
   const lines=['FIRST RUN WIZARD · '+(steps.indexOf(w.step)+1)+'/5'];
   if(w.error)lines.push('ERROR: '+safeText(w.error));
   if(w.step==='welcome')return [...lines,'Bienvenido a Your Gear','Configuración de usuario: '+(d?.onboarding??'no consultada'),d?.onboarding==='configured'?'Se conservarán todas tus preferencias.':'No se escribe nada sin aprobar cada cambio.','Doctor offline: '+(d?d.summary.errors+' errores / '+d.summary.warnings+' avisos':'pendiente'),'Enter: continuar | Esc: omitir'];
-  if(w.step==='auth')return [...lines,'AUTENTICACIÓN','Modo efectivo: '+(d?.settings?.authMode??'desconocido'),'Proveedor API autorizado: '+safeText(d?.settings?.authentication?.boundProvider??'sin vínculo'),'API key: '+(d?.settings?.authMode==='api-key'?(d.settings.apiKeyConfigured?'presente, no verificada':'almacén no consultado / falta entorno'):'no requerida en suscripción'),'Pi: abrí pi en otra terminal y elegí /login → OpenAI → Sign in with ChatGPT.','F6: verificar catálogo autorizado (sin inferencia).','Seleccionado: '+(w.authChoice??'mantener modo efectivo'),'←→ elegir modo | F8 revisar cambio (API facturable).','F7: guardar clave oculta del proveedor API vinculado (si hay almacén compatible). No ingreses claves en campos de modelo.','Estado catálogo: '+(d?.checks.find(c=>c.id==='catalog')?.status??'no verificado'),...(d?.checks.find(c=>c.id==='catalog')?.action?[safeText(d.checks.find(c=>c.id==='catalog')!.action!)]:[]),'Enter: continuar, incluso sin login verificado.'];
+  if(w.step==='auth'&&w.providerEditing)return [...lines,'VINCULAR PROVEEDOR API','Ingresá ID técnico del proveedor (p. ej. openai).','Enter: revisar autorización API facturable; F9: cancelar campo.','No se consulta ni se copia una clave. El proveedor general debe coincidir.'];
+  if(w.step==='auth')return [...lines,'AUTENTICACIÓN','Modo efectivo: '+(d?.settings?.authMode??'desconocido'),'Proveedor API autorizado: '+safeText(d?.settings?.authentication?.boundProvider??'sin vínculo'),'API key: '+(d?.settings?.authMode==='api-key'?(d.settings.apiKeyConfigured?'presente, no verificada':'almacén no consultado / falta entorno'):'no requerida en suscripción'),'Pi: abrí pi en otra terminal y elegí /login → OpenAI → Sign in with ChatGPT.','F6: catálogo Pi o catálogo local API (sin inferencia).','F9: vincular un proveedor API explícito.','Seleccionado: '+(w.authChoice??'mantener modo efectivo'),'←→ elegir modo | F8 revisar cambio (API facturable).','F7: guardar clave oculta del proveedor API vinculado (si hay almacén compatible). No ingreses claves en campos de modelo.','Estado catálogo: '+(d?.checks.find(c=>c.id==='catalog')?.status??'no verificado'),...(d?.checks.find(c=>c.id==='catalog')?.action?[safeText(d.checks.find(c=>c.id==='catalog')!.action!)]:[]),'Enter: continuar, incluso sin login verificado.'];
   if(w.step==='model'){
     const options=wizardChoices(d);
-    return [...lines,'MODELO PREDETERMINADO',w.manual?'Ingresá identificador técnico (no credencial).':'Selección '+(w.index+1)+'/'+options.length+': '+safeText(options[w.index]?.label??'Automático'), 'F6: catálogo Pi | F9: alternar ID manual','El entorno y el proyecto pueden prevalecer.','Enter: revisar selección.'];
+    return [...lines,'MODELO PREDETERMINADO',w.manual?'Ingresá identificador técnico (no credencial).':'Selección '+(w.index+1)+'/'+options.length+': '+safeText(options[w.index]?.label??'Automático'), 'F6: catálogo | F9: alternar ID manual',d?.modelCatalog?'Catálogo '+safeText(d.modelCatalog.provider)+' · '+d.modelCatalog.source+' · acceso no verificado':'Sin catálogo observado; ID manual disponible','El entorno y el proyecto pueden prevalecer.','Enter: revisar selección.'];
   }
   if(w.step==='review')return [...lines,'REVISAR CONFIGURACIÓN','Modelo solicitado: '+safeText(w.model??'Automático'),'Se crea config.json de usuario solo si no existe.','No cambia el modo de auth ya elegido, conectores ni telemetría.','Enter: solicitar aprobación exacta; Esc: omitir.'];
-  return [...lines,'CONFIGURACIÓN LOCAL PRESENTE','Login y disponibilidad no certificados por el setup.','YTK y otros componentes: instalación opcional en 9.D.5.','F7: Settings (límites, telemetría, políticas y modelos).','F6: comprobar catálogo Pi; F5: Doctor offline.','Enter: ir a Sesión. Prueba inicial manual: Respondé hola y no uses herramientas.'];
+  return [...lines,'CONFIGURACIÓN LOCAL PRESENTE','Login y disponibilidad no certificados por el setup.','YTK y otros componentes: instalación opcional en 9.D.5.','F7: Settings (límites, telemetría, políticas y modelos).','F6: consultar catálogo; F5: Doctor offline.','Enter: ir a Sesión. Prueba inicial manual: Respondé hola y no uses herramientas.'];
 }
 export function settingsLines(s:TuiSession):string[]{
   if(s.wizard)return wizardLines(s);
@@ -134,6 +135,13 @@ export function settingsLines(s:TuiSession):string[]{
     const info=fieldValue(field,s.doctor);
     lines.push((state.editor?'EDITAR':'Opción '+(state.field+1)+'/'+fields.length)+': '+safeText(field.label),'Efectivo: '+safeText(info.value),'Origen: '+safeText(info.source));
     if(info.stored!==undefined)lines.push('Guardado (usuario): '+safeText(info.stored));
+    if(section.label==='Modelos'){
+      const a=s.doctor?.settings?.authentication,role=s.doctor?.settings?.roles.find(r=>r.role===field.id.split('.')[1]);
+      if(a)lines.push('Auth: '+a.mode+' | vínculo API: '+safeText(a.boundProvider??'ninguno'));
+      if(role?.status==='error')lines.push('Ruta bloqueada: '+(role.failureCode??'configuración inválida'));
+      if(s.doctor?.modelCatalog){const m=s.doctor.modelCatalog;lines.push('Catálogo '+safeText(m.provider)+' · '+m.source+' · '+m.total+' IDs'+(m.truncated?' (lista acotada)':'')+' · acceso no verificado');}
+      else lines.push('F6 consulta catálogo; ID manual si no está disponible.');
+    }
     if(info.override)lines.push('Una capa superior prevalece; editar usuario no cambia ese override.');
     if(info.status)lines.push('Registro: '+safeText(info.status)+' · salud no verificada');
     if(!state.editor){const start=Math.max(0,Math.min(state.field-1,fields.length-3));lines.push('Opciones cercanas:',...fields.slice(start,start+3).map((f,i)=>(start+i===state.field?'> ':'  ')+safeText(f.label)));}
@@ -149,7 +157,7 @@ export function settingsLines(s:TuiSession):string[]{
     }else lines.push(canEdit(field)?'Enter: editar preferencia de usuario.':'Informativo: '+field.editor+' (no editable en este corte).','←→ sección | ↑↓ opción | F5 actualizar | F6 catálogo');
     return lines;
   }
-  const lines=['CONFIGURACIÓN · usuario y entorno','F5 doctor offline | F6 catálogo Pi | F7 Settings Center | F9 Wizard'];
+  const lines=['CONFIGURACIÓN · usuario y entorno','F5 doctor offline | F6 catálogo | F7 Settings Center | F9 Wizard'];
   if(s.preferencesEditing)lines.push('Ingresá array JSON: ["model","planner","MODEL_ID"], ["provider","openai"],',
     '["connector","mcp","off"] o ["model","planner","--inherit"]. Se pedirá aprobación.');
   const d=s.doctor;
@@ -158,7 +166,7 @@ export function settingsLines(s:TuiSession):string[]{
     for(const row of d.checks)lines.push('['+row.status+'] '+row.id+' · '+safeText(row.message),...(row.action?['  '+safeText(row.action)]:[]));
     for(const role of d.settings?.roles??[])lines.push(role.role+' · '+role.status+' · '+shown(role.provider)+'/'+shown(role.model)+' · origen '+shown(role.modelSource));
     if(d.runtime){lines.push('','PREFERENCIAS RUNTIME · usuario');for(const row of d.runtime)lines.push(row.key+' · '+(row.status==='invalid'?'inválido':shown(row.value===null?'sin límite':String(row.value)))+' · origen '+row.source+' · '+row.apply);}
-    if(d.availableModels)lines.push(...list('Catálogo compatible observado',d.availableModels));
+    if(d.availableModels)lines.push(...list('Catálogo '+(d.modelCatalog?.source??'Pi')+' · '+safeText(d.modelCatalog?.provider??'openai')+' · acceso no verificado',d.availableModels));
   }else if(s.queries.settings?.text)lines.push(s.queries.settings.truncated?'[Inicio omitido por límite local]':'',s.queries.settings.text);
   else lines.push('F5 para consultar preferencias y diagnóstico.');
   return lines;
