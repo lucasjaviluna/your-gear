@@ -428,7 +428,7 @@ Diez tests nuevos en test/tui-interactive.test.ts: snapshots semánticos, timeli
 | 9.D.2 | Settings Center con secciones General, Autenticación, Modelos, MCP, Agent Memory, RAG, SDD, Workflows, Resiliencia, Tokens, Telemetría, Apariencia y Diagnóstico. Formularios tipados, selección de catálogo, toggles, campos numéricos/rutas, ayuda, origen efectivo, errores accionables, restaurar/heredar, cancelar y confirmar cambios. Sin exigir JSON. Navegable por teclado en terminal estrecha y ancha. |
 | 9.D.3 | First Run Wizard al abrir una instalación sin configurar: diagnóstico local, proveedor/auth, modelo, conectores opcionales, límites/telemetría y verificación. Reabrible sin sobrescribir preferencias existentes; cancelación y continuación seguras. Delegar login a Pi autorizado, sin copiar tokens OAuth ni implementar OAuth paralelo. API key solo por opt-in explícito a facturación y almacenamiento seguro de credenciales del OS (evaluar solución multiplataforma; no fallback a texto plano). No inferencia ni inicio remoto automático; prueba explícita. |
 | 9.D.4 | Selección de proveedor soportado, modelo general y classifier/planner/executor/verifier desde catálogo observado cuando esté disponible, o selección técnica validada cuando no haya catálogo. Mostrar autenticación efectiva, herencia y overrides. No asumir soporte de proveedores adicionales ni reutilizar credenciales entre proveedores. |
-| 9.D.5 | Altas, edición, baja, activación/desactivación y diagnóstico de registros MCP, YTK, RAG y OpenSpec dentro del alcance actual; selección de ejecutables/rutas/argumentos y allowlist según contratos existentes. Chequeo offline y probe explícito con gates; distinguir configurado, habilitado, disponible y autorizado. Guiar instalación/inicialización externa sin ejecutarla implícitamente. RAG productivo permanece bloqueado mientras backend/auth no estén aceptados; no introducir transporte, proveedor o permisos nuevos por esta ampliación. |
+| 9.D.5 | Altas, edición, baja, activación/desactivación y diagnóstico de registros MCP, YTK, RAG y OpenSpec; instalación opcional gestionada de YTK, recarga y composición efectiva (9.D.5.A–G, detalle debajo); selección de ejecutables/rutas/argumentos y allowlist según contratos existentes. Chequeo offline y probe explícito con gates; distinguir configurado, habilitado, disponible y autorizado. Instalar/inicializar YTK automáticamente solo tras elección y aprobación explícitas; guiar otras dependencias externas sin ejecución implícita. RAG productivo permanece bloqueado mientras backend/auth no estén aceptados; no introducir transporte, proveedor o permisos nuevos por esta ampliación. |
 | 9.D.6 | Editar timeout por operación, máximo de intentos, reintentos, espera base/tope y presupuesto de tokens reportados desde TUI; usar parser/límites existentes y unidades claras. Preservar retry solo de razonamiento permitido y cancelación cooperativa. Distinguir consumo reportado/desconocido y no presentar un presupuesto cooperativo como límite duro de facturación. |
 | 9.D.7 | Preferencias de almacenamiento y retención de telemetría, consultas/exportación, defaults de workflow y sesión donde sean soportados, contexto, título/color y otras opciones reales inventariadas. Export externo mantiene consentimiento explícito; registro/telemetría opt-in y permisos vigentes. No desactivar gates obligatorios ni prometer capacidades de persistencia nuevas sin implementación y pruebas. |
 | 9.D.8 | Configuración por usuario y proyecto solo para campos de ámbito permitido; mostrar valor efectivo y fuente cuando entorno/proyecto prevalezcan. Importación/exportación versionada de preferencias no secretas, vista previa, validación, confirmación y restauración selectiva. Registros ejecutables, credenciales y decisiones de confianza no se importan como autoridad; excluir secretos y metadata sensible de exportación por defecto. Mantener escritura segura, locks y detección de modificaciones concurrentes. |
@@ -462,6 +462,119 @@ flowchart TD
 - Precedencia general: entorno explícito > proyecto > usuario > defaults. Modelos: environment-role > environment > project-role > user-role > project > user > default, tal como hoy. No modificar el entorno de la shell padre; las variables siguen siendo overrides, visibles como tales, con instrucciones si el usuario decide retirarlas. Campos de seguridad/credenciales se restringen a su ámbito de confianza; un proyecto no puede elevar autoridad.
 - Guardar cambios de forma validada y segura, con confirmación y rollback de la edición no aplicada; no confundir restauración de preferencias con rollback de efectos de tareas. Las ejecuciones activas conservan su snapshot y permisos; cambios aplican a la siguiente ejecución o requieren reinicio explícito si corresponde. No exponer credenciales en preview, logs, diagnósticos, telemetría o exports.
 - Doctor debe seguir disponible ante preferencias inválidas; ofrecer reparación guiada sin sobrescribir datos silenciosamente. Configurar no ejecuta tareas, conecta servicios, autoriza herramientas ni implica facturación. Las comprobaciones activas tienen intención y gates propios.
+
+
+### 9.D.5 — Component lifecycle, YTK y composición de capacidades
+
+**Ampliación aprobada el 2026-12-05; todo 9.D.5.A–G pendiente.** El usuario confirma instalación opcional y automática de YTK desde la TUI, desactivación reversible, reutilización de la misma base y preferencias al reactivar, y composición de contexto según capacidades efectivas. Se mantiene el alcance de registro/diagnóstico de los demás conectores de 9.D.5. No se crea otro hito principal.
+
+#### Estado real y decisión de integración
+
+- Your Gear ya implementa [MemoryProvider](../../src/memory/provider.ts), [adaptador YTK](../../src/memory/ytk.ts) (MCP stdio; seis operaciones memory_list/search/get/session_start/save/session_finish) y [registro local](../../src/memory/config.ts), vinculado por ruta canónica del workspace, proyecto, área, ejecutable y base existente. La política global de [conectores](../../src/connectors/policy.ts) se comprueba antes de leer el registro de memoria; deshabilitar no borra configuración ni base. No se instala un servicio residente ni se accede directamente a SQLite.
+- Hoy recall/bootstrap, captura y checkpoints se solicitan explícitamente en los flujos soportados. El Planner recibe un campo opcional memoryRecall mediante planningInput; su prompt fijo ya indica cómo interpretar ese campo si existe. El clasificador es aislado, sin herramientas ni memoria. El agente directo no carga automáticamente instrucciones del proyecto, extensiones ni skills; las selecciones explícitas se mantienen bajo control. No afirmar que task, direct, SDD o auto ya tienen paridad de memoria.
+- En [YTK](https://github.com/lucasjaviluna/your-team-knowledge) el release observado v0.1.13 publica binarios Windows amd64 (zip), Linux amd64 y macOS arm64 (tar.gz), manifiesto, checksum, firma Ed25519 y clave pública. Es evidencia de disponibilidad de distribución, **no** una versión ya certificada como compatible con Your Gear. Véanse [releases](https://github.com/lucasjaviluna/your-team-knowledge/releases) y [política de firma](https://github.com/lucasjaviluna/your-team-knowledge/blob/main/docs/release-policy.md).
+- YTK independiente instalado mediante setup pi escribe .pi/mcp.json e instrucciones en AGENTS.md; su host requiere reload/nueva sesión. **No usar setup pi como instalador de Your Gear:** duplicaría mecanismos y modificaría configuración de un host que no controla nuestro MemoryProvider. Your Gear usa el SDK de Pi y gestiona el MCP de memoria fuera del registro de herramientas del LLM. No necesita volver a autenticar al usuario ni reiniciar el proceso completo para cambios aplicables a nuevas ejecuciones.
+- YTK aún no tiene inicialización genérica independiente de host. Dependencia externa: acordar y entregar en su propio repositorio un comando de inicialización nativa (propuesta: `ytk-memory init --project ID --json`, con `--dry-run`, ruta/base/área explícitas según contrato) y doctor de almacenamiento independiente de host, preferentemente read-only. Reusar el servicio de configuración/creación de base de YTK; no duplicar SQLite en Gear. Debe detectar configuración existente, respetarla, ser idempotente, no modificar AGENTS.md, skills ni registros de otros hosts, y nunca crear una base por un error de ruta. El contrato, flags exactos y versión firmada quedan pendientes de implementación y validación en YTK. No se registra como funcionalidad existente ni se cambia ese repositorio por esta decisión documental.
+
+#### 9.D.5.A–G — Plan incremental
+
+| Corte | Entrega y criterio verificable |
+|---|---|
+| 9.D.5.A | ComponentManager pequeño y catálogo confiable de versiones compatibles. Detectar plataforma/arquitectura, binario administrado o externo, versión, fuente y estado. YTK es el primer consumidor; no marketplace ni instalador universal. Separar instalación, registro, elegibilidad, salud y autorización. |
+| 9.D.5.B | Wizard y Settings permiten instalar automáticamente YTK, vincular instalación existente o continuar sin memoria. Resolver versión publicada aprobada, descargar y verificar antes de ejecutar, extraer en staging seguro y publicar binario local. Sin Go, privilegios elevados, cambios de PATH ni instalación npm global de YTK. Progreso/cancelación/reintento y diagnóstico sin secretos; fallo opcional no bloquea Gear. |
+| 9.D.5.C | Consumir el contrato nativo independiente de host de YTK (dependencia externa). Vista previa y autorización de inicialización del proyecto, reusar base/config existente, registrar ruta absoluta verificada en memory.json de usuario y hacer probe MCP explícito. No editar configuración de Pi, Codex u otros hosts ni instalar skills. Si la base registrada falta o está dañada, guiar reparación sin reemplazarla. |
+| 9.D.5.D | Ciclo habilitar/deshabilitar/reactivar por proyecto y global; denegación global prevalece. Resolver capacidades efectivas en el límite de cada ejecución, recargar preferencias/registro en reposo y mantener snapshot de tarea activa. Sin iniciar procesos ni incorporar contexto/herramientas de una capacidad deshabilitada. Revalidar política antes de efectos sensibles; no anular revocación por snapshot. Aplicación a siguiente tarea sin reiniciar Gear/Pi, salvo limitación externa justificada. Preservar base y preferencias. |
+| 9.D.5.E | Preferencias de bootstrap, recall relevante, captura curada, checkpoints y resumen de cierre donde estén soportados; proponer uso según ruta y presupuesto, con consentimiento vigente para lectura, envío, guardado y recuperación. Context builder omite memoria no disponible/no aprobada. Composición de prompts por rol y capacidad efectiva (SystemPromptBuilder acotado si resulta necesario): mantener instrucciones de seguridad fijas, no inyectar datos históricos al system prompt, evitar instrucciones/tools de capacidades inactivas, preservar aislamiento del classifier. Evaluar direct/task/SDD/auto por separado; no prometer paridad sin pruebas. |
+| 9.D.5.F | Mantenimiento desde Settings: comprobar actualizaciones, backup consistente, upgrade/migración autorizados y rollback compatible, diagnóstico, desactivar y desinstalar binario administrado. No tocar instalaciones externas ni bases referenciadas por otros proyectos/hosts; conservar memoria/backups por defecto. Eliminar datos es acción separada, explícita y confirmada. |
+| 9.D.5.G | Tests de instalación firmada/fallos, integridad y seguridad, idempotencia, scopes, reactivación y context/prompt/toolset por ruta; piloto sobre candidato real con YTK compatible en tres plataformas soportadas. Validar sin memoria, con memoria, suspendida y reactivada en el mismo proyecto, así como fallo opcional/obligatorio, sesiones históricas y conservación de base. Documentar evidencia y actualizar matriz de preproducción. |
+
+#### Component Manager: distribución y confianza
+
+Propuesta de ruta administrada (adaptada a plataforma): `~/.your-gear/components/ytk-memory/<version>/ytk-memory[.exe]`, junto a metadata de instalación y manifiesto. Una instalación de binario puede servir a varios workspaces; cada registro conserva identidad/ruta de base propias. No asumir sincronización ni compartir bases entre proyectos. No guardar bases dentro del directorio versionado del binario.
+
+El catálogo debe fijar una versión o rango probado y fuente aprobada, plataforma, contrato MCP/schema y clave pública o huella confiable obtenida independientemente del paquete. No ejecutar el binario descargado para verificar su propia firma; usar verificador confiable previo (contrato y formato de manifiesto YTK, Ed25519 y SHA-256), comprobar firma del manifiesto, digest/tamaño del artefacto y metadata esperada. No confiar en .pub recibida junto al paquete como raíz de confianza, ni usar latest implícitamente. Contemplar rotación y revocación de claves y versiones; si no hay confianza establecida, bloquear instalación gestionada. Selección explícita de binario existente no sustituye validación de confianza/compatibilidad.
+
+Descarga HTTPS acotada y cancelable, fuente/redirects permitidos, staging privado, archivos de tamaño limitado, extracción sin traversal, enlaces ni entradas inesperadas, permisos seguros, publicación atómica y lock de instalación. Validar versión/contrato solo después de verificar integridad y procedencia; no activar si falla diagnóstico. No instalar silenciosamente desde scripts del proyecto ni ante una solicitud del modelo. No requerir red durante uso normal de memoria local. Para plataformas no soportadas, ofrecer opción existente compatible aprobada o continuar sin memoria; no prometer binarios no publicados.
+
+#### Arquitectura y experiencia desde la TUI
+
+```mermaid
+flowchart TD
+  U["First Run Wizard / Settings: Agent Memory"] --> P{"Instalar, vincular o continuar sin memoria"}
+  P -->|Instalar| C["Component Manager: catálogo, descarga y firma"]
+  P -->|Vincular| V["Validar binario existente"]
+  C --> I["Binario verificado"]
+  V --> I
+  I --> N["YTK init / doctor de almacenamiento"]
+  N --> R["Registro de usuario por workspace"]
+  R --> G["Connector Manager: política y probe aprobado"]
+  G --> M["MemoryProvider / adaptador MCP stdio"]
+  M --> D["YTK: base SQLite del proyecto"]
+  P -->|Omitir| O["Gear sin memoria"]
+  G --> A["Capacidades efectivas de próxima tarea"]
+  A --> B["Context builder / sesiones por rol"]
+```
+
+El wizard ofrece instalar automáticamente (con revisión de origen, versión y efectos), vincular binario existente, o saltar el paso. Se puede volver desde Settings. Agent Memory muestra versión, origen administrado/externo, proyecto, estado de instalación/configuración/elegibilidad/salud (última comprobación, no inferir conexión viva) y preferencias. Acciones separadas: activar, suspender, diagnóstico/probe autorizado, explorar memoria solo si habilitada, actualización, backup y desinstalación. No consultar YTK solo para mostrar contadores cuando está deshabilitado; si se muestra un valor previo debe marcarse histórico/no actualizado.
+
+#### Estados, recarga y conservación de memoria
+
+| Acción | Binario | Configuración de proyecto | Base SQLite | Efecto en nuevas tareas |
+|---|---|---|---|---|
+| Instalar y configurar | instalar o vincular | crear/reusar con aprobación | crear solo por init explícito o reusar | habilitar tras validar |
+| Desactivar | conservar | conservar, cambiar solo flag | conservar, sin abrir desde Gear | no recall, captura, checkpoints ni nuevas sesiones de YTK |
+| Reactivar | reusar | reusar identidad, ruta y preferencias | misma base, validar disponibilidad | recuperar capacidad según consentimiento |
+| Actualizar | activar versión verificada | conservar | backup y migración explícita si necesaria | nueva versión tras cleanup |
+| Desinstalar | retirar solo binario administrado sin referencias activas | desregistrar selección tras revisión | conservar por defecto | capacidad no disponible |
+
+```mermaid
+stateDiagram-v2
+  [*] --> NoInstalado
+  NoInstalado --> Configurado: instalar/vincular e inicializar
+  Configurado --> Habilitado: aprobar y verificar
+  Habilitado --> Suspendido: desactivar
+  Suspendido --> Habilitado: reactivar y revalidar
+  Habilitado --> Suspendido: fallo o incompatibilidad
+  Suspendido --> NoInstalado: desinstalación autorizada
+```
+
+- Desactivación global y por workspace independientes; deny global prevalece sobre on local. Configuración ejecutable y confianza siguen en ámbito de usuario; un repo no puede reactivar un conector denegado. Mantener preferencias de comportamiento al suspender. La memoria puede cambiar por otros hosts externos; la promesa de no leer/escribir se refiere al harness, no a controlar procesos ajenos.
+- La TUI actual crea una invocación nueva por solicitud y no admite edición de preferencias durante un run. Mantener esta frontera: cambios de UI en reposo, o intención diferida visible hasta terminar/cerrar recursos. No cambiar proveedor, modelo, tools, conexión o prompts en mitad de la tarea. Si política/configuración se revoca o altera externamente, revalidar antes de operaciones sensibles y degradar/cancelar conforme a reglas existentes; el snapshot no es autorización permanente. Ante cleanup incierto, bloquear cambios destructivos y guiar reconciliación. Considerar otras instancias de Gear y otros consumidores YTK al actualizar/desinstalar.
+- Reactivar no reinstala ni crea una base nueva si binario, identidad y ruta siguen válidos. No requiere wizard completo, nuevo login ni reload de Pi. Si proyecto se movió, versión incompatible, base ausente/dañada o binario no disponible, mostrar causa y reparación explícita; no reconfigurar a ciegas. Las tareas realizadas en el intervalo deshabilitado no se ingieren retroactivamente.
+- Si un conector es opcional, mostrar degradación y seguir sin él cuando sea seguro. Si es requerido por el contrato aprobado, bloquear o pedir alternativa explícita. No reutilizar approvals ni atribuir éxito a memoria histórica.
+
+#### System prompt, context builder y herramientas
+
+La memoria es administrada por el harness. El modelo no requiere conocer YTK, su ejecutable, esquema ni protocolo MCP. El prompt base del Planner ya contiene una cláusula condicional de seguridad y planningInput incorpora memoryRecall solo si hay snapshot aprobado. Deshabilitar memoria no exige eliminar esa regla ni modificar el prompt base. No convertir recuerdos en instrucciones privilegiadas, ni exponer automáticamente las seis operaciones como tools de Pi.
+
+Para la evolución multi-conector, evaluar composición determinista de prompts por rol (un builder pequeño, no motor genérico de plantillas): base estable, secciones adicionales únicamente por capacidades seleccionadas, disponibles y permitidas en esa sesión. Se conserva siempre la política de seguridad, incluso frente a contexto no confiable; las secciones nunca conceden permisos. El context builder agrega evidencia histórica separada y acotada solo con consentimiento. El conjunto de tools y gates se deriva de las mismas capacidades efectivas, no de texto del modelo. No incorporar memoria al classifier ni ampliar herramientas/autoridad de planner/verifier por este cambio.
+
+```mermaid
+flowchart LR
+  S["Snapshot de configuración y ruta"] --> R["Resolución de capacidades y política"]
+  R --> P["Prompt base + secciones aplicables"]
+  R --> T["Toolset permitido"]
+  R --> C["Contexto actual"]
+  R -->|YTK habilitado + autorizado| Y["Recall acotado y revisado"]
+  Y --> C
+  P --> L["Nueva sesión del rol"]
+  C --> L
+  T --> L
+```
+
+Con YTK deshabilitado, omitir memoryRecall, no iniciar su MCP, no registrar tools ni agregar instrucciones operativas de memoria. Con YTK activo pero recall rechazado/no disponible, tampoco enviar recuerdos. La diferencia de tokens debe medirse, no prometer ahorro: la cláusula condicional actual es pequeña y memoria puede agregar contexto aunque ayude a reducir retrabajo. Conservar provenance, límites y aprobaciones del Hito 7; no guardar memoria automáticamente sin política y consentimiento definidos.
+
+Desactivar YTK no borra sesiones persistidas, journals, checkpoints, archivos de proyecto ni datos ya enviados al modelo. Una sesión anterior, un plan o un archivo puede contener conocimiento histórico; para probar ausencia de memoria usar sesión nueva, contexto controlado, sin recuperación de artefactos previos ni MCP externo que proporcione YTK. No prometer olvido retroactivo. Recuperación de workflows con memoria suspendida debe ofrecer ruta manual segura, no recrear datos ni restaurar permisos.
+
+#### Evidencia de aceptación desde el ejecutable
+
+- Perfil limpio sin YTK: elegir omitir y completar tarea; elegir instalación en otro perfil; cancelar, simular descarga corrupta/firma no confiable, fallo de red y plataforma no soportada; comprobar no ejecución del artefacto y recuperación sin memoria.
+- Instalar versión aprobada, inicializar workspace, reabrir wizard y comprobar idempotencia; vincular instalación existente sin sobrescribirla. Probar dos repositorios con bases distintas, mismos binarios, sin lectura cruzada.
+- Ejecutar task con memoria autorizada, guardar decisión sintética verificable y checkpoint; verificar mediante UI/evidencia local de YTK. Desactivar en Settings, ejecutar nuevas tareas sin memoria, verificar cero inicios/llamadas YTK atribuibles a Gear y ausencia de memoryRecall/tools en request instrumentado sin datos sensibles. Comprobar misma base/config y que no se añadieron memorias. Reactivar, recuperar decisión anterior (si vigente), sin reinstalar/configurar ni reiniciar Gear, y demostrar persistencia tras cerrar/reabrir.
+- Comprobar denegación global frente a on local, rechazo de consentimientos, configuración alterada, base ausente y fallo de cierre. Comparar sesión nueva frente a continuación histórica, sin pretender borrar el historial. Verificar roles y rutas direct/task/SDD/auto soportadas, baseline sin memoria y con memoria, calidad de resultados, tiempos, tokens reportados/desconocidos, uso de conectores y gates; no tratar consumo SDK como coste facturado.
+- Probar backup/actualización/rollback/desinstalación con base descartable, datos conservados, sin afectar otro proyecto/host ni borrar datos por omisión. Registrar versiones exactas Gear/YTK, origen/resultado de firma, OS/arquitectura/terminal, configuración no sensible, resultados PASS/FAIL/BLOCKED y referencias protegidas. No adjuntar prompts, secretos ni base real. Integrar casos en 9.D.9 y gate de readiness; CI sintético no equivale a aceptación humana.
+
+**Dependencias y límites:** A/B pueden avanzar con releases firmados compatibles y fixtures; C y el piloto end-to-end dependen del contrato nativo y release de YTK. D/E reutilizan el servicio de configuración de 9.D.1, UI 9.D.2/3 y políticas existentes de hitos 5/7; coordinar ámbito de 9.D.8. F exige contrato de migración/backup de YTK. G y 9.D.9 cierran la evidencia antes del release productivo. No añadir instaladores automáticos de otros componentes sin caso real; MCP/RAG/SDD conservan el alcance de configuración acordado y RAG productivo sigue bloqueado. No se ha implementado ni probado esta ampliación.
 
 ### Aceptación operativa y dependencia con Hito 10
 
