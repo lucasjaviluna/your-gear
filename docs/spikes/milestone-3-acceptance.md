@@ -1,5 +1,7 @@
 # Aceptación manual — Hito 3 (workflows)
 
+**Actualización 2026-12-06:** usar la [guía consolidada de cierre con candidato instalado](milestone-3-closure-pilot.md) para A7, SDD y evaluación ampliada. Las ejecuciones anteriores se conservan como historial. Los PR #77 y #78 están integrados con CI verde; falta aceptación real del nuevo alcance.
+
 ## Ejecución SDD real 3.E.4.B — 2026-12-01
 
 En Windows, Node 22.23.2, OpenSpec 2.2.0 y Pi `openai/gpt-5.6-luna`, el workflow `e2951928-e5ae-40da-b403-898a6f9c2cd2` ejecutó un change `add-retry` en un fixture descartable. Codex revisó y aprobó los gates por delegación del usuario: proveedor, artefactos, contexto, divulgación, plan, inicio, operaciones, test, evidencia y revisión final. El ejecutor modificó únicamente `retry.cjs`; `retry.test.cjs` ejecutó tres escenarios y pasó con código 0, sin salida truncada. El verificador respaldó 3/3 criterios con la spec, implementación y prueba; resultado `accepted`, código 0. El journal confirmó el estado y las decisiones. Esta evidencia cubre el caso observado, no acredita cobertura general ni reemplaza revisión humana presencial. No se ejecutó sync/archive. Las pruebas automatizadas específicas también cubren rechazo de inicio, contexto alterado, prueba no vinculada y escritura fuera de scope.
