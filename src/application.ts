@@ -160,6 +160,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const { snapshotOpenSpec } = await import('./openspec-inspect.ts');
       const { safePreview, runSelectedTest } = await import('./verification-evidence.ts');
       const { verifyTask } = await import('./verification.ts');
+      const { traceEvidence } = await import('./openspec-trace.ts');
       const { createWorkflowJournal } = await import('./workflow-journal.ts');
       const run = parseOpenSpecRunArgs(args.slice(2));
       await preflightSdd();
@@ -227,13 +228,15 @@ async function main(controller: AbortController, state: CliState, args: readonly
         state.status = result.status;
         ports.output(safePreview(result)+'\n'); state.exitCode=1; return;
       }
+      if(!result.trace||!result.traceDecision)throw new Error('Falta trazabilidad SDD aprobada.');
+      const trace=result.trace,traceDecision=result.traceDecision;
       const context=refreshSddContext(cwd,result.source,controller.signal);
       journal.transition('plan-review'); state.lifecycle?.enter('plan-review');
       journal.record({kind:'plan',digest:result.plan.digest,version:result.plan.version,criteria:result.plan.acceptanceCriteria.length,decision:'approved'});
       const executorConfig=readConfiguration(['SDD execution'],process.env,settings,'executor',auth,managedKey);
       state.lifecycle?.enter('execution-review');
       const execution=await executeApprovedOpenSpec({cwd,request:run.request,source:result.source,context,plan:result.plan,
-        planDecision:result.planDecision,verificationTests:run.verificationTests},{ask,signal:controller.signal,
+        planDecision:result.planDecision,verificationTests:run.verificationTests,trace,traceDecision},{ask,signal:controller.signal,
         refreshContext:()=>refreshSddContext(cwd,result.source,controller.signal),execute:async(message,writeScope)=>{
           journal.transition('execution-review');
           journal.record({kind:'effect-baseline',files:effectBaseline(context)});
@@ -258,19 +261,30 @@ async function main(controller: AbortController, state: CliState, args: readonly
       journal.record({kind:'execution',blockedCalls:execution.report.blockedCalls,toolErrors:execution.report.toolErrors});
       journal.transition('verifying'); state.lifecycle?.enter('verifying');
       const tests:TestEvidence[]=[];
+      const postExecution=refreshSddContext(cwd,result.source,controller.signal);
       if(!execution.report.blockedCalls&&!execution.report.toolErrors) for(const path of run.verificationTests){
+        if(context.entries.find(e=>e.path===path)?.content!==postExecution.entries.find(e=>e.path===path)?.content || refreshSddContext(cwd,result.source,controller.signal).digest!==postExecution.digest){
+          tests.push({path,status:'stale',exitCode:null,stdout:'',stderr:'',outputTruncated:false});
+          break;
+        }
         const evidence=await runSelectedTest(cwd,path,async (description,spec)=>{
           const answer=await ask(description,spec);
+          if(refreshSddContext(cwd,result.source,controller.signal).digest!==postExecution.digest)throw new Error('El contexto SDD cambió durante la aprobación de pruebas.');
           journal.record({kind:'verification-gate',gate:'test',approved:answer.trim().toLowerCase()==='s'});
           return answer;
-        },controller.signal); tests.push(evidence);present({kind:'test',value:testSummary(evidence)});
+        },controller.signal);
+        if(refreshSddContext(cwd,result.source,controller.signal).digest!==postExecution.digest)evidence.status='stale';
+        tests.push(evidence);present({kind:'test',value:testSummary(evidence)});
         observe(observer,{kind:'test-result',status:evidence.status});
         journal.record({kind:'test',status:evidence.status,exitCode:evidence.exitCode,outputTruncated:evidence.outputTruncated});
         if(evidence.status!=='exit-zero')break;
       }
       const after=refreshSddContext(cwd,result.source,controller.signal);
+      if(after.digest!==postExecution.digest)for(const test of tests)if(test.status==='exit-zero')test.status='stale';
+      const requirementEvidence=traceEvidence(trace,traceDecision,result.source,context,after,result.plan,run.verificationTests,tests);
+      ports.diagnostic('Your Gear SDD trace: '+JSON.stringify({digest:requirementEvidence.digest,total:requirementEvidence.rows.length,ready:requirementEvidence.rows.filter(r=>r.status==='ready-for-human-review').length})+'\n');
       const verifierConfig=readConfiguration(['SDD verification'],process.env,settings,'verifier',auth,managedKey);
-      const verification=await verifyTask({request:run.request,plan:result.plan,report:execution.report,before:context,after,tests},{ask,
+      const verification=await verifyTask({request:run.request,plan:result.plan,report:execution.report,before:context,after,tests,requirementEvidence},{ask,
         signal:controller.signal,refreshDigest:()=>refreshSddContext(cwd,result.source,controller.signal).digest,
         onDecision:(gate,approved)=>journal.record({kind:'verification-gate',gate,approved}),complete:async message=>{
           const runtime=await getRuntime(),model=await selectModel(verifierConfig,runtime);

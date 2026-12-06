@@ -25,4 +25,8 @@ Quedan fuera de este corte y deben evaluarse por separado con la versión fijada
 
 ## Estado
 
-El primer corte aislado se integró mediante PR #32 con una prueba automatizada de trazabilidad. Sigue sin integración en CLI ni ejecución o evaluación real de sync/archive. No declara completo 3.E.4.C ni el Hito 3.
+El primer corte aislado se integró mediante PR #32 con una prueba automatizada de trazabilidad. El siguiente corte conecta el parser y la matriz con `openspec run` (en revisión); sync/archive siguen sin ejecución o evaluación real. No declara completo 3.E.4.C ni el Hito 3.
+
+## Integración en revisión (2026-12-06)
+
+En lugar de solicitar entrada manual de cada asociación, el planner propone un mapeo explícito por ID estable de escenario y el usuario lo aprueba junto al plan. La matriz no se deduce por similitud ni se importa de runs anteriores. `traceDecision` vincula la aprobación al digest de la matriz, ligada al plan y change. Se incluyen nombres y rutas en la revisión local, y evidencia de ejecución del mismo intento en la revisión de divulgación y final. Solo los escenarios con archivos presentes y tests exitosos/completos quedan `ready-for-human-review`. La revisión semántica y los gates siguen siendo obligatorios. El límite actual requiere escenarios explícitos, incluso para deltas de eliminación/renombre: las variantes sin escenario se bloquean de manera conservadora y requieren evaluación de compatibilidad. Pendiente CI y aceptación con proveedor real.
