@@ -2,6 +2,8 @@
 
 Base: main 12cfb0756e46d1239a316bfcb7e5255c7aaf78be, PR #61 integrado, CI de PR 47550835877 verde. Esta entrega prepara y automatiza controles; no acredita pilotos no realizados. RC privado, no publicación ni distribución automática.
 
+**Dependencia aprobada 2026-12-05:** completar la implementación de [9.D](../milestones/milestone-9.md#9d--configuration--developer-onboarding-plan-aprobado-pendiente) antes de generar el candidato destinado al piloto integral. Validar 9.D desde el ejecutable instalado, con perfil limpio, sin configurar JSON o variables manualmente para el recorrido normal. Registrar tareas reales equivalentes con/sin SDD, tiempos, tokens y resultado. La aceptación real de 9.D es bloqueante de producción; actualizar checklist ejecutable y guía de preproducción en 9.D.9. Esta anotación no cambia el script actual ni acredita pruebas.
+
 ## 10.C.1 Matriz de aceptación
 
 | Hito / requisito | Evidencia automatizada (fixture, no inferencia real) | Evidencia humana o externa requerida |
@@ -16,6 +18,7 @@ Base: main 12cfb0756e46d1239a316bfcb7e5255c7aaf78be, PR #61 integrado, CI de PR 
 | 7 memoria y RAG | context-engine, recall-quality, rag-dev, context-evaluation | [piloto 7](../milestones/milestone-7.md) con YTK real, baseline/recall, backend RAG de laboratorio sintético; RAG productivo sigue bloqueado por backend y auth |
 | 8 telemetría | telemetry-* y cuota/historial sintéticos | [piloto 8](../milestones/milestone-8.md) contrastar uso SDK, Collector real, revisión privacidad |
 | 9 TUI/DX | developer-experience, tui-foundation/interactive | [piloto 9](../milestones/milestone-9.md) onboarding, terminales reales, rechazo, recuperación, teclado/resize |
+| 9.D configuración/onboarding (pendiente) | por implementar: schema/precedencia, formularios, credenciales, conectores, migración y regresión | instalación limpia, wizard y Settings completos, persistencia, fallos seguros, tareas reales con/sin SDD y métricas; ver Hito 9.D |
 | 10 A/B | release.test, pack:check, release:upgrade-check, security-hardening, security:inventory | [release](release.md), [auditoría](security-review.md), permisos OS, avisos fechados y licencia |
 
 Los resultados históricos siguen en sus documentos. A7, 3.E.4.C, RAG productivo y demás puntos pendientes no se cierran por esta matriz. El checklist es conservador: exige todos los casos definidos; no permite sustituir un piloto por un test automatizado. RAG lab no autoriza RAG productivo; cualquier distribución debe excluir/inhabilitar su uso productivo mientras ese backend no esté aceptado.
