@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import type {ContextSnapshot} from './context-engine.ts';
 import type {Plan} from './plan.ts';
 import type {OpenSpecPlanSource} from './openspec-plan.ts';
-import {parseOpenSpecRequirements,assessRequirementEvidence,type ScenarioEvidenceBinding,type TestResultRef} from './openspec-requirement-verifier.ts';
+import {parseOpenSpecRequirements,assessRequirementEvidence,requirementTraceItems,type ScenarioEvidenceBinding,type TestResultRef} from './openspec-requirement-verifier.ts';
 
 export type SddTrace={schema:1;planDigest:string;treeDigest:string;bindings:ScenarioEvidenceBinding[];digest:string};
 export type SddTraceDecision={status:'approved';digest:string};
@@ -12,7 +12,7 @@ export function sddRequirements(source:OpenSpecPlanSource,context:ContextSnapsho
   return parseOpenSpecRequirements(source.change,context.entries.filter(e=>e.path.startsWith(prefix)));
 }
 export function scenarioCatalog(source:OpenSpecPlanSource,context:ContextSnapshot){
-  return sddRequirements(source,context).flatMap(r=>r.scenarios.map(s=>({scenarioId:s.id,requirementId:r.id,path:r.path,requirement:r.name,scenario:s.name})));
+  return sddRequirements(source,context).flatMap(r=>requirementTraceItems(r).map(s=>({scenarioId:s.id,requirementId:r.id,path:r.path,requirement:r.name,scenario:s.name,kind:s.kind,delta:r.delta,...(r.renamedTo?{renamedTo:r.renamedTo}:{})})));
 }
 export function createSddTrace(raw:unknown,source:OpenSpecPlanSource,context:ContextSnapshot,plan:Plan,tests:readonly string[]):SddTrace{
   const requirements=sddRequirements(source,context);
@@ -47,7 +47,7 @@ export function traceEvidence(trace:SddTrace,decision:SddTraceDecision,source:Op
   const rows=assessRequirementEvidence({requirements,bindings:trace.bindings,contextPaths:after.entries.map(e=>e.path),selectedTests:tests,testResults:results});
   return {digest:trace.digest,rows:rows.map(r=>{
     const requirement=requirements.find(q=>q.id===r.requirementId)!;
-    return {...r,requirement:requirement.name,scenario:requirement.scenarios.find(s=>s.id===r.scenarioId)!.name,path:requirement.path};
+    return {...r,requirement:requirement.name,scenario:requirementTraceItems(requirement).find(s=>s.id===r.scenarioId)!.name,path:requirement.path,kind:requirementTraceItems(requirement).find(s=>s.id===r.scenarioId)!.kind,delta:requirement.delta,...(requirement.renamedTo?{renamedTo:requirement.renamedTo}:{})};
   })};
 }
 export type SddRequirementEvidence=ReturnType<typeof traceEvidence>;
