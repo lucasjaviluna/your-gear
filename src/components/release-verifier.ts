@@ -15,6 +15,7 @@ type Manifest={
 export type ReleaseBundle={
   archive:Uint8Array;manifest:Uint8Array;signature:Uint8Array;publicKey:Uint8Array;checksum:Uint8Array;
 };
+export type ReleaseMetadata=Omit<ReleaseBundle,'archive'>;
 export type ReleaseTrust={
   /** SHA-256 of raw 32-byte Ed25519 public key, independently pinned by the distributor.
    * Never derive this argument from the release assets or a project configuration. */
@@ -39,12 +40,11 @@ function canonical(m:Manifest,signature:string){
 /** Pure verification, no network/filesystem/process execution and no side effects.
  * A valid signature is not compatibility approval or permission to install.
  * The production catalog still has no trusted root. */
-export function verifyYtkRelease(bundle:ReleaseBundle,trust:ReleaseTrust|undefined,
+export function verifyYtkReleaseMetadata(bundle:ReleaseMetadata,trust:ReleaseTrust|undefined,
   platform:string=process.platform,arch:string=process.arch){
   const catalog=ytkCatalog(platform,arch),target=catalog.target;
   if(!target)throw new Error('Plataforma YTK no soportada por el catálogo.');
   if(!trust||!hex(trust.publicKeySha256,64))throw new Error('Falta una raíz de confianza YTK independiente.');
-  if(!bundle.archive.length||bundle.archive.length>MAX_RELEASE_BYTES)throw fail();
   const raw=strictText(bundle.manifest,MAX_MANIFEST_BYTES);
   let m:Manifest;
   try{m=JSON.parse(raw) as Manifest;}catch{throw fail();}
@@ -65,8 +65,17 @@ export function verifyYtkRelease(bundle:ReleaseBundle,trust:ReleaseTrust|undefin
   if(hash(publicBytes)!==trust.publicKeySha256)throw fail();
   const key=createPublicKey({key:Buffer.concat([spkiPrefix,publicBytes]),format:'der',type:'spki'});
   if(!verify(null,Buffer.from(canonical(m,''),'utf8'),key,Buffer.from(m.signature,'hex')))throw fail();
-  if(hash(bundle.archive)!==m.sha256)throw fail();
   return {artifact:target.asset,version:catalog.version,sha256:m.sha256,
     publicKeySha256:trust.publicKeySha256,schemaVersion:'1' as const,protocolVersion:'1' as const,
-    verification:'signature-and-digest-valid' as const,installationAllowed:false as const};
+    verification:'signature-valid' as const,installationAllowed:false as const};
+}
+
+/** The signed metadata can be checked before requesting a large archive.
+ * Only a subsequent digest check verifies the archive itself. */
+export function verifyYtkRelease(bundle:ReleaseBundle,trust:ReleaseTrust|undefined,
+  platform:string=process.platform,arch:string=process.arch){
+  if(!bundle.archive.length||bundle.archive.length>MAX_RELEASE_BYTES)throw fail();
+  const metadata=verifyYtkReleaseMetadata(bundle,trust,platform,arch);
+  if(hash(bundle.archive)!==metadata.sha256)throw fail();
+  return {...metadata,verification:'signature-and-digest-valid' as const};
 }
