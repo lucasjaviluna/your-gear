@@ -3,8 +3,10 @@ import {connectorIdentifier,connectorEnabled,type ConnectorKind,type ConnectorPo
 import {readConfigSnapshot,settingsFrom,policyFrom,commitPreference,checkNotCancelled,safeLabel,assertSettingsLabels} from './preferences.ts';
 import {diagnose,formatDoctor,readDeveloperSettings,type Environment} from './doctor.ts';
 import type {BasicModel,ModelCatalog} from '../model-selection.ts';
+import {editRuntimeFile,isRuntimeKey,parseRuntimeFile} from '../configuration/runtime-settings.ts';
+import {resolveRuntime} from '../configuration/service.ts';
 
-const usage=()=>new Error('Uso: your-gear setup [--preview] | doctor [--models] [--json] | config show | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config connector memory|mcp|sdd|rag on|off [MCP_NAME]');
+const usage=()=>new Error('Uso: your-gear setup [--preview] | doctor [--models] [--json] | config show | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER | config connector memory|mcp|sdd|rag on|off [MCP_NAME]');
 type Ports=Environment&{signal:AbortSignal;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
   catalog?:()=>Promise<ModelCatalog<BasicModel>>};
 type Result={output:unknown;exitCode:number;text?:boolean};
@@ -59,7 +61,17 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
   if(args.length===1&&args[0]==='show'){
     // One snapshot for effective settings and diagnostics; malformed config remains diagnosable.
     const report=await diagnose(ports,ports.signal);
-    return {output:{settings:report.settings??null,connectors:report.connectors??null,checks:report.checks},exitCode:report.summary.errors?1:0};
+    return {output:{settings:report.settings??null,connectors:report.connectors??null,runtime:report.runtime??null,checks:report.checks},exitCode:report.summary.errors?1:0};
+  }
+  if(args[0]==='runtime'){
+    if(args.length!==3||!isRuntimeKey(args[1]))throw usage();
+    const key=args[1],before=readConfigSnapshot(ports.agentDir,'runtime.json');
+    const file=before.raw===null?{schema:1 as const,values:{}}:parseRuntimeFile(before.raw);
+    const next=editRuntimeFile(file,key,args[2]);
+    const status=await commitPreference({...ports,name:'runtime.json',before,next});
+    let effective;
+    if(status!=='rejected')try{effective=resolveRuntime(ports.agentDir,ports.env).rows.find(row=>row.key===key);}catch{/* doctor can explain */}
+    return {output:{status,key,effective,note:'Preferencia de usuario; entorno explícito prevalece. Se aplica a próxima ejecución o próxima apertura TUI.'},exitCode:status==='rejected'?1:0};
   }
   if(args[0]==='model'||args[0]==='provider'){
     const before=readConfigSnapshot(ports.agentDir,'config.json'),settings=settingsFrom(before);

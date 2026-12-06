@@ -112,6 +112,7 @@ export function settingsLines(s:TuiSession):string[]{
     lines.push('Errores '+d.summary.errors+' | avisos '+d.summary.warnings+' | no verificados '+d.summary.notChecked);
     for(const row of d.checks)lines.push('['+row.status+'] '+row.id+' · '+safeText(row.message),...(row.action?['  '+safeText(row.action)]:[]));
     for(const role of d.settings?.roles??[])lines.push(role.role+' · '+role.status+' · '+shown(role.provider)+'/'+shown(role.model)+' · origen '+shown(role.modelSource));
+    if(d.runtime){lines.push('','PREFERENCIAS RUNTIME · usuario');for(const row of d.runtime)lines.push(row.key+' · '+(row.status==='invalid'?'inválido':shown(row.value===null?'sin límite':String(row.value)))+' · origen '+row.source+' · '+row.apply);}
     if(d.availableModels)lines.push(...list('Catálogo compatible observado',d.availableModels));
   }else if(s.queries.settings?.text)lines.push(s.queries.settings.truncated?'[Inicio omitido por límite local]':'',s.queries.settings.text);
   else lines.push('F5 para consultar preferencias y diagnóstico.');

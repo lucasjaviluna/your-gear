@@ -32,6 +32,10 @@ Opcionalmente, crear `~/.your-gear/config.json` o `.your-gear/config.json` dentr
 
 El proyecto prevalece sobre el usuario y las variables `YOUR_GEAR_PROVIDER` y `YOUR_GEAR_MODEL` prevalecen sobre ambos. Se rechazan opciones desconocidas y JSON inválido. La autenticación y las claves se configuran mediante las variables de entorno documentadas; los archivos no pueden activar el modo API ni almacenar claves.
 
+### Preferencias runtime de usuario (9.D.1, primera entrega)
+
+Los límites, telemetría y apariencia pueden persistirse sin editar el entorno mediante `your-gear config runtime KEY VALUE` (TTY y aprobación; `--inherit` quita solo la preferencia). Ejemplos: `your-gear config runtime maxRetries 2`, `your-gear config runtime telemetry true`. El archivo local `~/.your-gear/runtime.json` usa schema 1; el entorno mantiene precedencia y el proyecto no puede definir estas preferencias. `config show` o `doctor --json` muestran valor y origen; apariencia se aplica al volver a abrir TUI, límites/telemetría a próxima ejecución. Booleanos true/false, enteros decimales y título sin controles. Autenticación y claves siguen externas. No guarda secretos ni modifica la shell. Los formularios corresponden a 9.D.2.
+
 ### Paquete local
 
 Con las dependencias de desarrollo instaladas, `npm pack` compila el CLI y genera un tarball. Para probarlo, instalá ese archivo con `npm install -g --ignore-scripts --omit=dev ./your-gear-0.1.0-rc.1.tgz` y ejecutá `your-gear` en una terminal. En Windows, macOS y Linux se requiere Node.js 22.19 o superior. `your-gear --help` y `your-gear --version` permiten comprobar la instalación sin credenciales. Para generar e instalar el paquete en un prefijo temporal y verificar su ejecutable sin publicar ni modificar instalaciones globales, ejecutar `npm run pack:check`. El paquete sigue marcado como privado (UNLICENSED); publicación y decisión de licencia pendientes. Para generar el candidato verificable, seguir la [guía de release](docs/operations/release.md); npm pack de desarrollo no equivale a un release.

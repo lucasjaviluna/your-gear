@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { type ApplicationPorts, type ApplicationResult, observeApplication } from './application-ports.ts';
 import { readConfiguration, readSettings, USAGE } from './config.ts';
+import {resolveRuntime} from './configuration/service.ts';
 import { analysisPrompt } from './assessment.ts';
 import type { AutoHandoff } from './auto-request.ts';
 import { approveContext, collectContext, collectContextSelection, parsePlanningArgs } from './context-engine.ts';
@@ -33,7 +34,7 @@ import {binary,testSummary,type GateSpec,type Presentation} from './presentation
 import { createTelemetry,invocationKind,TELEMETRY_PREFIX,type Telemetry } from './telemetry/events.ts';
 import type { FailureCode } from './reliability/failure.ts';
 
-type CliState = { ports:ApplicationPorts; exitCode:number; telemetry?:Telemetry; telemetryStorage?:ReturnType<typeof createTelemetryStorage>; lock?: WorkspaceLock; journalUncertain?: boolean; budget?: OperationBudget; journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
+type CliState = { ports:ApplicationPorts; exitCode:number; runtimeEnv:NodeJS.ProcessEnv; telemetry?:Telemetry; telemetryStorage?:ReturnType<typeof createTelemetryStorage>; lock?: WorkspaceLock; journalUncertain?: boolean; budget?: OperationBudget; journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
 
 function ensureWorkspace(state:CliState,signal:AbortSignal){
   if(signal.aborted)throw new GearFailure('cancelled','La ejecución fue cancelada.');
@@ -690,7 +691,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         const evaluation=planningEvaluation({
           request:classificationRequest,contextDigest:context.digest,assessment,
           environment:{classifier:[model.provider,model.id,config.authMode],planner:[plannerModel.provider,plannerModel.id,plannerConfig.authMode],system:PLANNER_SYSTEM_PROMPT,contextPolicy,
-            limits:[process.env.YOUR_GEAR_TIMEOUT_MS??null,afterPlanning.timeoutMs,afterPlanning.maxAttempts,afterPlanning.maxRetries,afterPlanning.retryBaseMs,afterPlanning.retryCapMs,afterPlanning.maxReportedTokens]},
+            limits:[state.runtimeEnv.YOUR_GEAR_TIMEOUT_MS??null,afterPlanning.timeoutMs,afterPlanning.maxAttempts,afterPlanning.maxRetries,afterPlanning.retryBaseMs,afterPlanning.retryCapMs,afterPlanning.maxReportedTokens]},
           verificationTests,inputDigest:plan.inputDigest,planDigest:plan.digest,recallStatus,localBytes:context.bytes,
           recallBytes:recall?.bytes??0,criteria:plan.acceptanceCriteria.length,unknowns:plan.unknowns.length,
           before:beforePlanning,after:afterPlanning,elapsedMs:performance.now()-planningStarted,
@@ -839,7 +840,7 @@ export async function runApplication(args:readonly string[],host:ApplicationPort
     output:text=>{host.output(text);observeApplication(host.observe,{kind:'text',channel:'output',text});},
     diagnostic:text=>{host.diagnostic(text);observeApplication(host.observe,{kind:'text',channel:'diagnostic',text});},
   };
-  const workflowState:CliState={ports,exitCode:0};
+  const workflowState:CliState={ports,exitCode:0,runtimeEnv:{}};
   let stopDeadline=()=>{};
   let failureReported=false;
   let telemetryFailure:FailureCode|undefined;
@@ -847,12 +848,13 @@ export async function runApplication(args:readonly string[],host:ApplicationPort
   try{
     if(controller.signal.aborted)throw new GearFailure('cancelled','La ejecución fue cancelada.');
     if(args[0]!=='telemetry'&&!developerCommand(args)&&!(args.length===1&&['--help','-h','--version'].includes(args[0]))){
-      const enabled=process.env.YOUR_GEAR_TELEMETRY==='1';
-      if(enabled&&process.env.YOUR_GEAR_TELEMETRY_STORAGE==='1'){
+      workflowState.runtimeEnv=resolveRuntime(join(homedir(),'.your-gear'),process.env).env;
+      const enabled=workflowState.runtimeEnv.YOUR_GEAR_TELEMETRY==='1';
+      if(enabled&&workflowState.runtimeEnv.YOUR_GEAR_TELEMETRY_STORAGE==='1'){
         const warn=()=>{try{ports.diagnostic('Your Gear: almacenamiento de telemetría no disponible; continúa sin guardar más eventos.\n');}catch{/* observation only */}};
         try{
           const {createTelemetryStorage,readStorageLimits}=await import('./telemetry/storage.ts');
-          workflowState.telemetryStorage=createTelemetryStorage(join(homedir(),'.your-gear'),readStorageLimits(process.env),warn);
+          workflowState.telemetryStorage=createTelemetryStorage(join(homedir(),'.your-gear'),readStorageLimits(workflowState.runtimeEnv),warn);
         }catch{warn();}
       }
       if(enabled||host.observe)workflowState.telemetry=createTelemetry(invocationKind(args),event=>{
@@ -865,8 +867,8 @@ export async function runApplication(args:readonly string[],host:ApplicationPort
     }
   // Preserve standalone informational flags, independent of execution configuration.
   if (args[0]!=='telemetry' && !developerCommand(args) && !(args.length === 1 && ['--help','-h','--version'].includes(args[0]))) {
-    const timeout=readDeadlineMs(process.env.YOUR_GEAR_TIMEOUT_MS);
-    workflowState.budget=createOperationBudget(controller,readOperationLimits(process.env),text=>{ports.diagnostic(text);},event=>workflowState.telemetry?.operation(event));
+    const timeout=readDeadlineMs(workflowState.runtimeEnv.YOUR_GEAR_TIMEOUT_MS);
+    workflowState.budget=createOperationBudget(controller,readOperationLimits(workflowState.runtimeEnv),text=>{ports.diagnostic(text);},event=>workflowState.telemetry?.operation(event));
     stopDeadline=startDeadline(controller,timeout);
   }
   try { await main(controller,workflowState,args); }

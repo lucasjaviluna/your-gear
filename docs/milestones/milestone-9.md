@@ -19,7 +19,7 @@ Se avanza en Hito 9 tras integración del Hito 8 (PR #56, CI 47320463143), por d
 | 9.C.1 | Progreso, agentes, planes, herramientas y evidencia en tiempo real | Integrado (PR #59) |
 | 9.C.2 | Revisiones, approvals, rutas alternativas, errores y cancelación | Integrado (PR #59) |
 | 9.C.3 | Historial, recuperación, métricas, accesibilidad y compatibilidad de terminales | Integrado (PR #59) |
-| 9.D.1 | Servicio centralizado de configuración, schema tipado y resolución de precedencia | Aprobado; pendiente |
+| 9.D.1 | Servicio centralizado de configuración, schema tipado y resolución de precedencia | Primera entrega en revisión; alcance restante pendiente |
 | 9.D.2 | Settings Center TUI: formularios, selectores, validación y origen efectivo | Aprobado; pendiente |
 | 9.D.3 | First Run Wizard, autenticación guiada y almacenamiento seguro de credenciales | Aprobado; pendiente |
 | 9.D.4 | Configuración completa de proveedores y modelos por agente | Aprobado; pendiente |
@@ -434,6 +434,12 @@ Diez tests nuevos en test/tui-interactive.test.ts: snapshots semánticos, timeli
 | 9.D.8 | Configuración por usuario y proyecto solo para campos de ámbito permitido; mostrar valor efectivo y fuente cuando entorno/proyecto prevalezcan. Importación/exportación versionada de preferencias no secretas, vista previa, validación, confirmación y restauración selectiva. Registros ejecutables, credenciales y decisiones de confianza no se importan como autoridad; excluir secretos y metadata sensible de exportación por defecto. Mantener escritura segura, locks y detección de modificaciones concurrentes. |
 | 9.D.9 | Matriz completa variable/opción → formulario o excepción documentada → fuente efectiva → prueba. Tests de resolución, escritura, permisos, no exposición de secretos, regresión CLI/TUI y migración; piloto desde candidato instalado con usuario limpio en Windows, Linux, macOS y terminal VS Code. Documentar instalación, wizard, Settings y evidencia de tareas reales con/sin SDD y telemetría. No marcar aceptado por CI sin evidencia humana. |
 
+### 9.D.1 — Primera entrega: preferencias runtime y resolución compartida
+
+Schema tipado de 13 preferencias no secretas de usuario (timeout total/operación, intentos, reintentos, base/tope, tokens reportados, telemetría/almacenamiento/cuota/retención, título/color). `~/.your-gear/runtime.json` usa `{ "schema": 1, "values": {} }`, sin migración obligatoria de config.json ni connectors.json. Ausencia equivale a defaults; entorno explícito prevalece (incluido NO_COLOR). El proyecto no puede activar almacenamiento/alterar presupuestos mediante este archivo. `config runtime KEY VALUE|--inherit` reutiliza escritura segura y aprobación existente. Doctor/Config show exponen valores efectivos, origen y momento de aplicación; TUI consulta Doctor, aplica apariencia a próxima apertura. Runtime usa snapshot por invocación sin modificar process.env. Precedencia de proveedor/modelos por rol comparte funciones con Doctor. Validadores previos permanecen; ayuda/versión/doctor no requieren runtime válido.
+
+Pendiente en 9.D.1: inventario completo de opciones/flags y registros, centralización restante de capacidades, revisión de ámbitos y auth (credenciales externas), formularios posteriores y pruebas reales. No se implementan instalación YTK, wizard, políticas automáticas de memoria ni builder de prompts. No declarar 9.D.1 cerrado ni CI aprobado hasta evidencia.
+
 ### Diseño y flujo de interacción
 
 La TUI consume un servicio compartido, no escribe archivos directamente ni implementa reglas paralelas. No se prescribe biblioteca de formularios, almacén de credenciales específico ni layout definitivo antes de evaluar compatibilidad. Se reutilizan los contratos de preferencias, diagnóstico, conectores, aprobación y runtime existentes.
@@ -582,4 +588,4 @@ El criterio de producto es una experiencia de instalación y uso real: perfil li
 
 No se exige configurar controles internos de seguridad como preferencias desactivables. Las excepciones por limitación externa deben estar justificadas y guiadas desde la TUI. Los tests de unidad/CI son necesarios pero no sustituyen la experiencia de usuario real. El Hito 9.D debe implementarse antes de generar el candidato destinado al piloto integral de preproducción; su aceptación real forma parte de ese piloto y bloquea la decisión de producción de 10.C.4. Se permiten builds de desarrollo y pruebas focalizadas antes de 9.D. La entrega de 9.D.9 debe actualizar matriz/checklist ejecutable de readiness y guía pre-production si existe; esta decisión documental no modifica el gate ejecutable ni acredita resultados.
 
-**Estado:** plan aprobado; 9.D.1–9.D.9 pendientes de implementación y aceptación. No se modifica código, ni se genera/publica un release por esta decisión.
+**Estado:** plan aprobado; primera entrega 9.D.1 en revisión, resto de 9.D.1 y 9.D.2–9.D.9 pendientes de implementación y aceptación. No se modifica código, ni se genera/publica un release por esta decisión.
