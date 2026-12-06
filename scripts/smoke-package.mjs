@@ -164,6 +164,26 @@ try {
     assert.equal(config.settings.roles[0].modelSource,'project');
     assert.match(dx(['doctor']).stdout,/Resumen:/);
   } finally {writeFileSync(projectConfig,originalProjectConfig);}
+  // Exercise persisted settings through the installed executable. The project
+  // config is intentionally invalid, so no credentials or inference are needed.
+  const runtimeFile=join(agent,'runtime.json');
+  try {
+    writeFileSync(runtimeFile,JSON.stringify({schema:1,values:{maxModelAttempts:3,telemetry:true}}));
+    const persisted=npm(['run','--silent','smoke','--','--analyze-only','hola'],workspace,1,{...isolated,YOUR_GEAR_MAX_MODEL_ATTEMPTS:undefined,YOUR_GEAR_TELEMETRY:undefined});
+    assert.match(persisted.stderr,/JSON inválida/);
+    assert.match(persisted.stderr,/"maxAttempts":3/);
+    assert.match(persisted.stderr,/Your Gear telemetry:/);
+    const override=npm(['run','--silent','smoke','--','--analyze-only','hola'],workspace,1,{...isolated,YOUR_GEAR_MAX_MODEL_ATTEMPTS:'2',YOUR_GEAR_TELEMETRY:'0'});
+    assert.match(override.stderr,/"maxAttempts":2/);
+    assert.doesNotMatch(override.stderr,/Your Gear telemetry:/);
+    assert.match(dx(['config','runtime','maxModelAttempts','4'],1).stderr,/terminal interactiva/);
+    assert.equal(JSON.parse(readFileSync(runtimeFile,'utf8')).values.maxModelAttempts,3);
+    writeFileSync(runtimeFile,'{"schema":1,"values":{"apiKey":"PRIVATE_RUNTIME_SECRET"}}');
+    assert.equal(dx(['--version']).stdout.trim(),manifest.version);
+    const invalidRuntime=dx(['doctor','--json'],1);
+    assert.equal(JSON.parse(invalidRuntime.stdout).checks.find(c=>c.id==='runtime-settings').status,'error');
+    assert.doesNotMatch(invalidRuntime.stdout+invalidRuntime.stderr,/PRIVATE_RUNTIME_SECRET/);
+  } finally {rmSync(runtimeFile,{force:true});}
   const telemetryHome=join(agent,'telemetry');
   const localTelemetry=(args,status=0,extra={})=>npm(['run','--silent','smoke','--',...args],workspace,status,{...isolated,...extra});
   assert.equal(JSON.parse(localTelemetry(['telemetry','list']).stdout).files.length,0);
