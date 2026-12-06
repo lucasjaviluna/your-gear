@@ -68,6 +68,8 @@ Entrega B: [modelo de amenazas, evidencia, matriz de datos, dependencias y contr
 
 ## 10.C — Validation & Production Readiness
 
+**Dependencia aprobada 2026-12-05:** [Hito 9.D — Configuration & Developer Onboarding](milestone-9.md#9d--configuration--developer-onboarding-plan-aprobado-pendiente) pendiente de implementación. Completarlo antes del candidato para el piloto integral de preproducción; la aceptación real de 9.D se realiza sobre ese candidato y bloquea la decisión de producción (10.C.4). No invalida pruebas focalizadas ni evidencia histórica. En 9.D.9 actualizar matriz, guía de preproducción y checklist ejecutable; la anotación documental no equivale a un nuevo gate automatizado.
+
 - C.1: matriz de evidencias de Hitos 0–9, cerrar A7/3.E.4.C y pilotos de task, auto, SDD, YTK, RAG lab, recovery, presupuesto, observabilidad y TUI. Separar fixture automatizado de modelo/conector real y validar fallos/cancelación. Registrar escenarios bloqueados por proveedor/credenciales/datos, no inventar aceptación. RAG productivo requiere su backend y auth reales; el laboratorio no los sustituye.
 - C.2: baseline de latencia/CPU/RSS y límites de recursos, tamaños y cuotas, stress/concurrencia y larga sesión con cancelación; reproducibilidad de medición, umbrales acordados tras observar datos, no cifras ficticias.
 - C.3: piloto opt-in con desarrolladores y workspaces descartables, Windows/Linux/macOS/VS Code, suscripción/credenciales autorizadas, conectores y Collector real; recopilar evidencia mínima sin prompts ni secretos. Usabilidad, instalación/update/rollback real, privacidad y recuperación. No lanzar a toda la organización por aprobar el CI.

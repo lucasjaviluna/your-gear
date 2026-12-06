@@ -65,8 +65,8 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 | 6    | Reliability & Resilience   | 6.A–C integrados; CI verde; aceptación real pendiente |
 | 7    | Advanced Context & Memory  | 7.A–B y 7.C laboratorio integrados; RAG productivo y aceptación pendientes |
 | 8    | Telemetry & Observability  | 8.A–C integrados; piloto pendiente |
-| 9    | Developer Experience & TUI | 9.A–C integrados; aceptación real pendiente |
-| 10   | Production Readiness       | 10.A/B integrados; 10.C.1–4 en revisión; aceptación real y release pendientes |
+| 9    | Developer Experience & TUI | 9.A–C integrados; 9.D aprobado, pendiente; aceptación real pendiente |
+| 10   | Production Readiness       | 10.A/B integrados; 10.C.1–4 en revisión; piloto integral y release bloqueados por 9.D y aceptación real |
 
 Los siguientes cortes son una descomposición inicial de la visión acordada. El alcance exacto y las pruebas se detallarán antes de implementar cada uno; no implican una API, dependencia o biblioteca elegida.
 
@@ -129,6 +129,8 @@ Ver [Hito 9 — detalle y diagramas TUI](milestones/milestone-9.md). Se avanza p
 - 9.A.1 setup inicial e instalación local; 9.A.2 doctor/diagnóstico y catálogo Pi explícito; 9.A.3 selección de modelos por rol/proveedor y flags de conectores (integrados, PR #57 CI 47324073066).
 - 9.B.1 evaluación y spike con Pi TUI 1.6.0; 9.B.2 shell visual, componentes y navegación; 9.B.3 límite de aplicación, streaming, eventos e interacción compartida CLI/TUI (integrados, PR #58 CI 47467395671; elección provisional hasta piloto de terminales reales).
 - 9.C.1 timeline, fases observadas, streaming directo/ejecutor y vistas semánticas de plan/evidencia; 9.C.2 revisiones tipadas con opciones y confirmación, errores y cancelación; 9.C.3 historial seleccionado, recuperación manual con reconciliación, métricas/ventanas/export y preferencias desde TUI (integrados, PR #59 CI 47469270955). Piloto real de terminales, accesibilidad y modelos/SDK pendiente; no declarar aceptación por CI.
+
+- **9.D — Configuration & Developer Onboarding (aprobado 2026-12-05, pendiente):** 9.D.1 Servicio centralizado de configuración, schema tipado y resolución de precedencia; 9.D.2 Settings Center TUI: formularios, selectores, validación y origen efectivo; 9.D.3 First Run Wizard, autenticación guiada y almacenamiento seguro de credenciales; 9.D.4 Configuración completa de proveedores y modelos por agente; 9.D.5 Registro, configuración y diagnóstico de MCP, memoria, RAG y OpenSpec; 9.D.6 Resiliencia, deadlines, reintentos y presupuestos de consumo; 9.D.7 Telemetría, workflows y preferencias visuales; 9.D.8 Ámbitos usuario/proyecto, importación/exportación y restauración segura; 9.D.9 Pruebas integrales, compatibilidad, documentación y aceptación. Ver [detalle, arquitectura y aceptación](milestones/milestone-9.md#9d--configuration--developer-onboarding-plan-aprobado-pendiente). Configuración cotidiana completa desde TUI sin JSON ni variables manuales; autenticación externa imprescindible guiada, sin ampliar autoridad. Completar implementación antes del candidato de piloto integral; aceptación real de 9.D bloquea producción.
 
 **Criterio:** desarrollador configura y realiza/recupera una tarea mediante una sesión amigable, sin aprender comandos internos; las mismas políticas rigen CLI/TUI y no hay bypass headless. Validar usabilidad y compatibilidad con personas y terminales reales.
 

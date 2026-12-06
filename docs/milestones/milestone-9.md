@@ -19,6 +19,15 @@ Se avanza en Hito 9 tras integración del Hito 8 (PR #56, CI 47320463143), por d
 | 9.C.1 | Progreso, agentes, planes, herramientas y evidencia en tiempo real | Integrado (PR #59) |
 | 9.C.2 | Revisiones, approvals, rutas alternativas, errores y cancelación | Integrado (PR #59) |
 | 9.C.3 | Historial, recuperación, métricas, accesibilidad y compatibilidad de terminales | Integrado (PR #59) |
+| 9.D.1 | Servicio centralizado de configuración, schema tipado y resolución de precedencia | Aprobado; pendiente |
+| 9.D.2 | Settings Center TUI: formularios, selectores, validación y origen efectivo | Aprobado; pendiente |
+| 9.D.3 | First Run Wizard, autenticación guiada y almacenamiento seguro de credenciales | Aprobado; pendiente |
+| 9.D.4 | Configuración completa de proveedores y modelos por agente | Aprobado; pendiente |
+| 9.D.5 | Registro, configuración y diagnóstico de MCP, memoria, RAG y OpenSpec | Aprobado; pendiente |
+| 9.D.6 | Resiliencia, deadlines, reintentos y presupuestos de consumo | Aprobado; pendiente |
+| 9.D.7 | Telemetría, workflows y preferencias visuales | Aprobado; pendiente |
+| 9.D.8 | Ámbitos usuario/proyecto, importación/exportación y restauración segura | Aprobado; pendiente |
+| 9.D.9 | Pruebas integrales, compatibilidad, documentación y aceptación | Aprobado; pendiente |
 
 ## 9.A — Developer Experience (implementación)
 
@@ -404,3 +413,60 @@ flowchart TB
 ### Validación y próximos pasos
 
 Diez tests nuevos en test/tui-interactive.test.ts: snapshots semánticos, timeline/linkage, confirmación, parsers originales, recuperación/invalidaciones, ventanas/export, preferencias, aislamiento de snapshot del runner real, layouts y control chars. Smoke de paquete incluye módulos nuevos. PR #59 integrado, CI #143 (47469270955) verde; suite local y piloto real no ejecutados por el asistente. Verificar además todos los escenarios de 9.B con usuarios piloto en Windows Terminal/PowerShell, VS Code integrado, macOS y Linux: no-color, teclado, resize en gate, rechazo y confirmación, Ctrl+C y EOF, historial de tarea no aceptada, revisión de reconciliación, nuevas aprobaciones, export local y rechazo/envío controlado a colector loopback, doctor y cambios de preferencia. Registrar evidencia real (incluyendo benchmark) y corregir UX antes de certificar. El Hito 9 cubre los nueve incrementos de implementación integrados; aceptación operativa y pilotos previos siguen abiertos. Se inicia [Hito 10 — Production Readiness](milestone-10.md) por decisión expresa; no se considera producción validada.
+
+## 9.D — Configuration & Developer Onboarding (plan aprobado; pendiente)
+
+**Decisión del 2026-12-05:** el usuario aprueba ampliar el Hito 9 antes de la validación integral de preproducción. Un desarrollador debe poder instalar el candidato, abrir el ejecutable y configurar el entorno y todas las capacidades configurables de Your Gear desde la TUI, sin editar JSON, memorizar variables de entorno ni ejecutar subcomandos aislados para el recorrido normal. Los pasos externos imprescindibles (por ejemplo autenticación oficial de Pi o dependencias de terceros) se guían explícitamente y se comprueba el resultado, sin simular que el harness los controla. La CLI y los overrides de entorno siguen disponibles para automatización y usos avanzados.
+
+**Punto de partida:** 9.A–C integraron setup por CLI, doctor, catálogo y edición TUI de preferencias mediante F7 y arrays JSON limitados a model/provider/connector. La escritura se restringe a config.json y connectors.json de usuario. Autenticación, registros de conectores, límites de operación, telemetría, apariencia y edición de proyecto todavía requieren entorno, archivos o CLI. El flag de un conector solo establece elegibilidad; no constituye registro, salud ni autorización. Esta ampliación no invalida la implementación previa ni declara aceptados sus pilotos.
+
+### Incrementos y criterios de entrega
+
+| Corte | Alcance y criterio de aceptación |
+|---|---|
+| 9.D.1 | Inventariar todas las opciones reales de runtime/CLI/TUI y registros (incluidas variables YOUR_GEAR_*, NO_COLOR y dependencias externas relevantes). Schema tipado con default, descripción, restricciones, ámbito permitido, origen, sensibilidad y momento de aplicación. Resolver una configuración efectiva común a CLI, TUI, doctor y runtime; mantener compatibilidad y precedencia vigente, incluso modelos por rol y deny global. Tests de valores inválidos, conflictos y migración. |
+| 9.D.2 | Settings Center con secciones General, Autenticación, Modelos, MCP, Agent Memory, RAG, SDD, Workflows, Resiliencia, Tokens, Telemetría, Apariencia y Diagnóstico. Formularios tipados, selección de catálogo, toggles, campos numéricos/rutas, ayuda, origen efectivo, errores accionables, restaurar/heredar, cancelar y confirmar cambios. Sin exigir JSON. Navegable por teclado en terminal estrecha y ancha. |
+| 9.D.3 | First Run Wizard al abrir una instalación sin configurar: diagnóstico local, proveedor/auth, modelo, conectores opcionales, límites/telemetría y verificación. Reabrible sin sobrescribir preferencias existentes; cancelación y continuación seguras. Delegar login a Pi autorizado, sin copiar tokens OAuth ni implementar OAuth paralelo. API key solo por opt-in explícito a facturación y almacenamiento seguro de credenciales del OS (evaluar solución multiplataforma; no fallback a texto plano). No inferencia ni inicio remoto automático; prueba explícita. |
+| 9.D.4 | Selección de proveedor soportado, modelo general y classifier/planner/executor/verifier desde catálogo observado cuando esté disponible, o selección técnica validada cuando no haya catálogo. Mostrar autenticación efectiva, herencia y overrides. No asumir soporte de proveedores adicionales ni reutilizar credenciales entre proveedores. |
+| 9.D.5 | Altas, edición, baja, activación/desactivación y diagnóstico de registros MCP, YTK, RAG y OpenSpec dentro del alcance actual; selección de ejecutables/rutas/argumentos y allowlist según contratos existentes. Chequeo offline y probe explícito con gates; distinguir configurado, habilitado, disponible y autorizado. Guiar instalación/inicialización externa sin ejecutarla implícitamente. RAG productivo permanece bloqueado mientras backend/auth no estén aceptados; no introducir transporte, proveedor o permisos nuevos por esta ampliación. |
+| 9.D.6 | Editar timeout por operación, máximo de intentos, reintentos, espera base/tope y presupuesto de tokens reportados desde TUI; usar parser/límites existentes y unidades claras. Preservar retry solo de razonamiento permitido y cancelación cooperativa. Distinguir consumo reportado/desconocido y no presentar un presupuesto cooperativo como límite duro de facturación. |
+| 9.D.7 | Preferencias de almacenamiento y retención de telemetría, consultas/exportación, defaults de workflow y sesión donde sean soportados, contexto, título/color y otras opciones reales inventariadas. Export externo mantiene consentimiento explícito; registro/telemetría opt-in y permisos vigentes. No desactivar gates obligatorios ni prometer capacidades de persistencia nuevas sin implementación y pruebas. |
+| 9.D.8 | Configuración por usuario y proyecto solo para campos de ámbito permitido; mostrar valor efectivo y fuente cuando entorno/proyecto prevalezcan. Importación/exportación versionada de preferencias no secretas, vista previa, validación, confirmación y restauración selectiva. Registros ejecutables, credenciales y decisiones de confianza no se importan como autoridad; excluir secretos y metadata sensible de exportación por defecto. Mantener escritura segura, locks y detección de modificaciones concurrentes. |
+| 9.D.9 | Matriz completa variable/opción → formulario o excepción documentada → fuente efectiva → prueba. Tests de resolución, escritura, permisos, no exposición de secretos, regresión CLI/TUI y migración; piloto desde candidato instalado con usuario limpio en Windows, Linux, macOS y terminal VS Code. Documentar instalación, wizard, Settings y evidencia de tareas reales con/sin SDD y telemetría. No marcar aceptado por CI sin evidencia humana. |
+
+### Diseño y flujo de interacción
+
+La TUI consume un servicio compartido, no escribe archivos directamente ni implementa reglas paralelas. No se prescribe biblioteca de formularios, almacén de credenciales específico ni layout definitivo antes de evaluar compatibilidad. Se reutilizan los contratos de preferencias, diagnóstico, conectores, aprobación y runtime existentes.
+
+```mermaid
+flowchart TD
+  A["Inicio del ejecutable"] --> B{"Configuración inicial válida?"}
+  B -- No --> W["First Run Wizard"]
+  B -- Sí --> T["Sesión TUI"]
+  T --> S["Settings Center"]
+  W --> C["Servicio de configuración común"]
+  S --> C
+  CLI["CLI / automatización"] --> C
+  C --> V["Schema, validación, origen y revisión"]
+  V --> G["Confirmación y escritura segura"]
+  G --> E["Preferencias usuario/proyecto"]
+  ENV["Overrides de entorno"] --> R["Resolución efectiva"]
+  E --> R
+  D["Defaults"] --> R
+  R --> CORE["Runtime y Doctor"]
+  G -. "credenciales por mecanismo autorizado" .-> K["Pi / almacén seguro OS"]
+  K --> CORE
+  CORE --> T
+```
+
+- Precedencia general: entorno explícito > proyecto > usuario > defaults. Modelos: environment-role > environment > project-role > user-role > project > user > default, tal como hoy. No modificar el entorno de la shell padre; las variables siguen siendo overrides, visibles como tales, con instrucciones si el usuario decide retirarlas. Campos de seguridad/credenciales se restringen a su ámbito de confianza; un proyecto no puede elevar autoridad.
+- Guardar cambios de forma validada y segura, con confirmación y rollback de la edición no aplicada; no confundir restauración de preferencias con rollback de efectos de tareas. Las ejecuciones activas conservan su snapshot y permisos; cambios aplican a la siguiente ejecución o requieren reinicio explícito si corresponde. No exponer credenciales en preview, logs, diagnósticos, telemetría o exports.
+- Doctor debe seguir disponible ante preferencias inválidas; ofrecer reparación guiada sin sobrescribir datos silenciosamente. Configurar no ejecuta tareas, conecta servicios, autoriza herramientas ni implica facturación. Las comprobaciones activas tienen intención y gates propios.
+
+### Aceptación operativa y dependencia con Hito 10
+
+El criterio de producto es una experiencia de instalación y uso real: perfil limpio, abrir ejecutable, completar wizard (o cancelar/reabrir), seleccionar autenticación autorizada, modelos y conectores, configurar consumo/telemetría, reiniciar y verificar persistencia/origen, cambiar ámbito y restaurar, comprobar fallos y rechazos seguros. Ejecutar tareas reales equivalentes con y sin SDD, revisar tiempos, tokens reportados/desconocidos, resultado, gates y evidencia, y verificar que la configuración efectiva coincide con la seleccionada. Registrar candidato/commit, OS/terminal, modelo por rol, configuración no sensible, pasos de interfaz, resultado PASS/FAIL/BLOCKED y referencias privadas; no adjuntar credenciales ni logs crudos.
+
+No se exige configurar controles internos de seguridad como preferencias desactivables. Las excepciones por limitación externa deben estar justificadas y guiadas desde la TUI. Los tests de unidad/CI son necesarios pero no sustituyen la experiencia de usuario real. El Hito 9.D debe implementarse antes de generar el candidato destinado al piloto integral de preproducción; su aceptación real forma parte de ese piloto y bloquea la decisión de producción de 10.C.4. Se permiten builds de desarrollo y pruebas focalizadas antes de 9.D. La entrega de 9.D.9 debe actualizar matriz/checklist ejecutable de readiness y guía pre-production si existe; esta decisión documental no modifica el gate ejecutable ni acredita resultados.
+
+**Estado:** plan aprobado; 9.D.1–9.D.9 pendientes de implementación y aceptación. No se modifica código, ni se genera/publica un release por esta decisión.
