@@ -64,6 +64,10 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   if(id==='auth.mode'){const a=report.settings?.authentication;return a?{value:a.mode,source:a.source,stored:a.stored??'Heredado',override:a.source==='environment'}:unknown;}
   if(id==='auth.apiKey'){const a=report.settings;return {value:a?.apiKeyConfigured?'Entorno (no verificada)':a?.credentialStore?.backend?'Almacén no consultado':'Sin credencial de entorno',source:a?.apiKeyConfigured?'environment':a?.credentialStore?.backend??'Entorno / almacén no disponible'};}
   if(id==='auth.pi')return {value:report.modelCatalog?.source==='api-static'?'No verificado (modo API)':report.checks.find(c=>c.id==='catalog')?.status??'No verificado',source:field.source};
+  if(id==='registry.memory'&&report.ytkComponent){
+    const c=report.ytkComponent;
+    return {value:c.registration,source:field.source+' (solo configuración)',status:'Binario: '+c.managed+'; selección: '+c.selection+'; candidato '+c.catalog.version+'; versión no verificada; instalación bloqueada'};
+  }
   const kind=field.server?'mcp':id.split('.')[1];
   if(kind==='memory'||kind==='mcp'||kind==='sdd'||kind==='rag'){
     const status=field.server?report.connectors?.mcp.servers.find(s=>s.name===field.server)?.status:report.connectors?.[kind].status;
