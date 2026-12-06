@@ -54,7 +54,7 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
     return {value:(id==='provider'?role.provider:role.model)??(id==='provider'?'Desconocido':'Automático'),source:source??field.source,...info,override:source?.startsWith('environment')||source?.startsWith('project')};
   }
   if(id==='auth.mode'){const a=report.settings?.authentication;return a?{value:a.mode,source:a.source,stored:a.stored??'Heredado',override:a.source==='environment'}:unknown;}
-  if(id==='auth.apiKey'){const a=report.settings;return {value:a?.apiKeyConfigured?'Entorno (no verificada)':a?.credentialStore?.backend?'Almacén no consultado':'Sin credencial de entorno',source:a?.credentialStore?.backend??'Entorno / almacén no disponible'};}
+  if(id==='auth.apiKey'){const a=report.settings;return {value:a?.apiKeyConfigured?'Entorno (no verificada)':a?.credentialStore?.backend?'Almacén no consultado':'Sin credencial de entorno',source:a?.apiKeyConfigured?'environment':a?.credentialStore?.backend??'Entorno / almacén no disponible'};}
   if(id==='auth.pi')return {value:report.checks.find(c=>c.id==='catalog')?.status??'No verificado',source:field.source};
   const kind=field.server?'mcp':id.split('.')[1];
   if(kind==='memory'||kind==='mcp'||kind==='sdd'||kind==='rag'){

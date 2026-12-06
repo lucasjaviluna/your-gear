@@ -40,7 +40,7 @@ export function readDeveloperSettings(location:Environment){
         providerSource:resolveProviderPreference(location.env,user,project).source,modelSource:resolveModelPreference(role,location.env,user,project).source};
     }catch(error){return {role,status:'error',failureCode:describeFailure(error).code};}
   });
-  return {userPresent,projectPresent,roles,stored,authentication,credentialStore:{backend:credentialStore?.backend??null,status:credentialStore?'not-checked' as const:'unavailable' as const,pendingCredential},
+  return {userPresent,projectPresent,roles,stored,authentication,credentialStore:{backend:credentialStore?.backend??null,maxSecretBytes:credentialStore?.maxSecretBytes??null,status:credentialStore?'not-checked' as const:'unavailable' as const,pendingCredential},
     authMode:authentication.mode,apiKeyConfigured:authentication.apiKeyConfigured};
 }
 /** Local diagnostic is independent of model credentials and budgets. Optional catalog

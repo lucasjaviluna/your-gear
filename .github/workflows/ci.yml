@@ -37,6 +37,43 @@ jobs:
       - name: Synthetic readiness baseline and resource stress
         run: node scripts/eval-readiness.mjs
 
+  native-credentials:
+    name: Native credential round-trip
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - name: Linux isolated Secret Service
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends dbus gnome-keyring libsecret-tools
+          export HOME="$(mktemp -d)"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          export XDG_RUNTIME_DIR="$HOME/runtime"
+          mkdir -p "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          trap 'rm -rf "$HOME"' EXIT
+          dbus-run-session -- bash -e -c 'printf %s fixture-keyring | gnome-keyring-daemon --unlock --components=secrets >/dev/null; node scripts/smoke-credential-store.mjs'
+      - name: Windows native Credential Manager
+        if: runner.os == 'Windows'
+        run: node scripts/smoke-credential-store.mjs
+      - name: macOS isolated Keychain
+        if: runner.os == 'macOS'
+        run: node scripts/smoke-credential-store.mjs
+
   release-candidate:
     name: Candidate reproducibility and upgrade/rollback (Linux)
     runs-on: ubuntu-latest

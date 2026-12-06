@@ -6,7 +6,7 @@ export type AuthPreference={schema:1;mode?:'pi-subscription'}|{schema:1;mode:'ap
 export type AuthSource='environment'|'user'|'default';
 const invalid=()=>new GearFailure('invalid-configuration','authentication.json inválido o inseguro. Revisá la preferencia de autenticación del usuario.');
 export function validAuthProvider(value:unknown):value is string{
-  return typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value);
+  return typeof value==='string'&&value.trim()===value&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value);
 }
 /** No credentials, project scope or arbitrary SDK configuration in this file. */
 export function parseAuthPreference(raw:string):AuthPreference{
