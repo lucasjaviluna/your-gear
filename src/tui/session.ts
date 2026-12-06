@@ -267,12 +267,13 @@ export class TuiSession{
     w.error=undefined;
     if(w.step==='welcome'){w.step='auth';this.notify();return;}
     if(w.step==='auth'){
-      if(this.doctor?.onboarding==='configured'){w.outcome='existing';w.step='finish';this.notify();return;}
+      if(this.doctor?.onboarding==='configured'){w.step='finish';this.notify();return;}
       if(this.doctor?.onboarding!=='new'){w.error='Configuración no verificable. F5 para diagnóstico; Esc para salir sin modificar.';this.notify();return;}
       if(!this.doctor.settings||this.doctor.settings.authMode==='invalid'){w.error='Revisá autenticación/configuración con Doctor; no se modificará automáticamente.';this.notify();return;}
       w.step='model';this.notify();return;
     }
     if(w.step==='model'){
+      if(this.observedOnboarding()!=='new'){w.step='auth';w.error='Cambió el estado de configuración; revisá antes de continuar.';this.notify();return;}
       const model=w.manual?value.trim():wizardChoices(this.doctor)[w.index]?.value;
       try{if(w.manual&&!model)throw new Error('Ingresá un identificador o F9 para volver al selector.');wizardSetupArgs(model);}
       catch(error){w.error=error instanceof Error?error.message:'Modelo inválido.';this.notify();return;}
@@ -286,12 +287,13 @@ export class TuiSession{
       this.doctor=undefined;
       await this.query(['doctor','--json'],'settings');
       if(this.closed||this.wizard!==w)return result;
-      if(this.doctor?.onboarding==='configured'){w.step='finish';w.outcome='existing';w.error=undefined;}
+      if(this.observedOnboarding()==='configured'){w.step='finish';w.error=undefined;}
       else{w.error='No se pudo comprobar configuración guardada. Esc para salir y revisar Doctor.';}
       this.notify();return result;
     }
     this.wizard=undefined;this.view='session';this.setNotice('Onboarding cerrado. Enviá una tarea cuando estés listo.');
   }
+  private observedOnboarding(){return this.doctor?.onboarding;}
   async wizardSettings(){
     if(!this.wizard||this.wizard.step!=='finish'||this.active||this.gate||this.closed)return;
     this.wizard=undefined;return this.openSettingsCenter();

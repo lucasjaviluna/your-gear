@@ -41,29 +41,30 @@ test('wizard routes only explicit setup/catalog/doctor and never automatically i
   const s=new TuiSession(parseLaunch([]),async(args,p,c)=>{
     calls.push([...args]);
     const ports={cwd,agentDir,env:{},interactive:true,nodeVersion:'22.19.0',signal:c.signal,ask:async()=>assert.fail('not used'),approve:async(description:string)=>p.approve(description,c.signal,()=>c.abort(),{kind:'preference',choices:'binary'})};
-    if(args[0]==='doctor'){const report=await diagnose(ports,c.signal);p.observe?.({kind:'presentation',data:{kind:'doctor',value:report}});return {exitCode:report.summary.errors?1:0,cleanupFailed:false,cleanupUncertain:false};}
+    if(args[0]==='doctor'){const report=await diagnose(ports,c.signal,args.includes('--models')?async()=>({isUsingSubscription:()=>true,getAvailable:async()=>[{provider:'openai',id:'fixture-model'}],getModels:()=>[{provider:'openai-codex',id:'fixture-model'}],getModel:()=>undefined,setRuntimeApiKey:async()=>assert.fail('no key')}):undefined);p.observe?.({kind:'presentation',data:{kind:'doctor',value:report}});return {exitCode:report.summary.errors?1:0,cleanupFailed:false,cleanupUncertain:false};}
     const result=await runDeveloperCommand(args,ports);
     return {exitCode:result.exitCode,cleanupFailed:false,cleanupUncertain:false};
   });
-  await s.openWizard();assert.equal(s.wizard?.step,'welcome');
+  const step=()=>s.wizard?.step;
+  await s.openWizard();assert.equal(step(),'welcome');
   s.selectNext();assert.equal(s.view,'settings');
-  await s.advanceWizard();await s.advanceWizard();assert.equal(s.wizard?.step,'model');
+  await s.advanceWizard();await s.wizardDiagnostic(true);assert.deepEqual(s.doctor?.availableModels,['fixture-model']);await s.advanceWizard();assert.equal(step(),'model');
   for(const width of [40,80,120]){
     const frame=renderShell(s,width,12,{title:'YOUR GEAR',workspace:'fixture',inputLine:'> ',color:false});
     assert.equal(frame.lines.length,12);assert.ok(frame.lines.every(line=>visibleWidth(line)<=width));
     assert.match(frame.lines.join('\n'),/FIRST RUN WIZARD/);
   }
-  s.manualWizardModel();await s.advanceWizard('--version');assert.equal(s.wizard?.step,'model');
-  await s.advanceWizard('fixture-model');assert.equal(s.wizard?.step,'review');
+  s.manualWizardModel();await s.advanceWizard('--version');assert.equal(step(),'model');
+  await s.advanceWizard('fixture-model');assert.equal(step(),'review');
   assert.equal(existsSync(agentDir),false);
   const rejected=s.advanceWizard();await new Promise<void>(resolve=>setImmediate(resolve));
   assert.equal(s.gate?.spec?.kind,'preference');s.answer(s.gate!.id,'');await rejected;
-  assert.equal(existsSync(agentDir),false);assert.equal(s.wizard?.step,'review');
+  assert.equal(existsSync(agentDir),false);assert.equal(step(),'review');
   const accepted=s.advanceWizard();await new Promise<void>(resolve=>setImmediate(resolve));
   s.answer(s.gate!.id,'s');await accepted;
-  assert.equal(s.wizard?.step,'finish');assert.equal(onboardingState(agentDir),'configured');
+  assert.equal(step(),'finish');assert.equal(onboardingState(agentDir),'configured');
   await s.advanceWizard();assert.equal(s.view,'session');assert.equal(s.wizard,undefined);
-  await s.openWizard();await s.advanceWizard();await s.advanceWizard();assert.equal(s.wizard?.step,'finish');
-  assert.deepEqual(calls,[['doctor','--json'],['setup','--model','fixture-model'],['setup','--model','fixture-model'],['doctor','--json'],['doctor','--json']]);
+  await s.openWizard();await s.advanceWizard();await s.advanceWizard();assert.equal(step(),'finish');
+  assert.deepEqual(calls,[['doctor','--json'],['doctor','--json','--models'],['setup','--model','fixture-model'],['setup','--model','fixture-model'],['doctor','--json'],['doctor','--json']]);
   s.cancelDraft();assert.equal(s.wizard,undefined);
 });

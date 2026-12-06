@@ -152,7 +152,10 @@ try {
   assert.equal(brokenDoctor.checks.find(c=>c.id==='settings').status,'error');
   assert.equal(brokenDoctor.checks.find(c=>c.id==='limits').status,'error');
   assert.equal(existsSync(join(agent,'telemetry')),false);
+  assert.equal(brokenDoctor.onboarding,'new');
   assert.match(dx(['setup'],1).stderr,/terminal interactiva/);
+  assert.match(dx(['setup','--automatic'],1).stderr,/terminal interactiva/);
+  assert.match(dx(['setup','--model','fixture'],1).stderr,/terminal interactiva/);
   assert.match(dx(['config','model','default','fixture'],1).stderr,/terminal interactiva/);
   assert.match(dx(['config','connector','rag','on'],1).stderr,/terminal interactiva/);
   assert.equal(existsSync(join(agent,'config.json')),false);
