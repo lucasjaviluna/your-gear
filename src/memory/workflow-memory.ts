@@ -84,6 +84,7 @@ export async function recoverFromMemory(options:Options,id:string,files:readonly
   check(options.signal);
   const parent=inspectWorkflow(options.cwd,options.agentDir,id);
   if(parent.complete)throw new Error('El workflow anterior está cerrado; iniciá una tarea nueva.');
+  if(parent.requestRoute==='sdd'||parent.events.some(e=>'metadata' in e&&e.metadata.kind==='route'&&e.metadata.decision==='sdd'))throw new Error('La recuperación de SDD requiere revisar el change original; no se convierte a task.');
   const config=await configFor(options,'required');
   const answer=await options.ask('Consultar memoria local para recuperar '+id+' (sin LLM; el binario puede migrar la base).\n'+safePreview(config)+'\n¿Autorizar inicio? [s/N] ',binary('connector'));
   check(options.signal);
