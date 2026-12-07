@@ -5,6 +5,7 @@ import {readDeadlineMs} from '../reliability/deadline.ts';
 import {workspaceLockStatus} from '../reliability/workspace-lock.ts';
 import {listConnectors} from '../connectors/registry.ts';
 import {inspectYtkComponent} from '../components/manager.ts';
+import {inspectYtkMaintenance} from '../components/maintenance.ts';
 import {connectorEnabled,connectorIdentifier,readConnectorPolicy,memoryWorkspacePolicy,memoryEnabled,type ConnectorKind} from '../connectors/policy.ts';
 import {readStorageLimits} from '../telemetry/storage.ts';
 import {availableSubscriptionModels,type BasicModel,type ModelCatalog} from '../model-selection.ts';
@@ -111,6 +112,9 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
   add('component.ytk',ytkComponent.managed==='invalid'?'warning':'not-checked',
     'YTK: '+ytkComponent.managed+'; selección '+ytkComponent.selection+'; versión observada no verificada. Instalación gestionada bloqueada por confianza/compatibilidad.',
     'Settings → Agent Memory; no se inicia ni descarga YTK.');
+  const ytkMaintenance=inspectYtkMaintenance(location,ytkComponent.managed);
+  add('component.ytk.maintenance',ytkMaintenance.receipt==='invalid'||ytkMaintenance.receipt==='drift'||ytkMaintenance.receipt==='missing-receipt'?'warning':'not-checked',
+    'Recibo local YTK: '+ytkMaintenance.receipt+'; coincidencia no acredita confianza. Actualizaciones no consultadas; mantenimiento bloqueado.');
   let connectorPolicy:ConnectorPreferenceView[]|undefined;
   try{connectorPolicy=connectorPreferences(location.agentDir,connectors?.mcp.servers.map(s=>s.name),location.cwd);}
   catch{/* invalid policy already reported by inventory */}
@@ -155,7 +159,7 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
     }
   }
   abort();
-  return {schema:1 as const,scope:'configuration-diagnostic' as const,checks,settings,connectors,ytkComponent,connectorPolicy,availableModels,modelCatalog,runtime,onboarding:onboardingState(location.agentDir),
+  return {schema:1 as const,scope:'configuration-diagnostic' as const,checks,settings,connectors,ytkComponent,ytkMaintenance,connectorPolicy,availableModels,modelCatalog,runtime,onboarding:onboardingState(location.agentDir),
     summary:{errors:checks.filter(c=>c.status==='error').length,warnings:checks.filter(c=>c.status==='warning').length,notChecked:checks.filter(c=>c.status==='not-checked').length}};
 }
 export type DoctorReport=Awaited<ReturnType<typeof diagnose>>;
