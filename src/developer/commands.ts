@@ -11,7 +11,7 @@ import {configurationSchema} from '../configuration/catalog.ts';
 import {validSecret,MAX_SECRET,type CredentialStore} from '../configuration/credential-store.ts';
 import {readAuthPreference,parseAuthPreference,resolveAuthPreference,assertAuthProvider,validAuthProvider,type AuthPreference} from '../configuration/authentication.ts';
 
-const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models|--api-catalog] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER|--inherit | config role-provider ROLE PROVIDER|--inherit | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME]');
+const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models|--api-catalog] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER|--inherit | config role-provider ROLE PROVIDER|--inherit | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME] | config connector memory on|off|--inherit --workspace');
 type Ports=Environment&{signal:AbortSignal;onComponentPhase?:(phase:InstallPhase)=>void;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
   askSecret?:(description:string)=>Promise<string>;credentialStore?:CredentialStore;
   catalog?:()=>Promise<ModelCatalog<BasicModel>>;apiCatalog?:()=>Promise<ModelCatalog<BasicModel>>};
