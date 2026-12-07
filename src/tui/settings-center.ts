@@ -17,7 +17,7 @@ export const sections=[
   {label:'RAG',ids:['connector.rag','registry.rag','execution.rag']},
   {label:'SDD / OpenSpec',ids:['connector.sdd','execution.sdd']},
   {label:'Workflows',ids:['execution.route','execution.session','execution.context','execution.evidence']},
-  {label:'Resiliencia',ids:['runtime.timeoutMs','runtime.operationTimeoutMs','runtime.maxModelAttempts','runtime.maxRetries','runtime.retryBaseMs','runtime.retryCapMs']},
+  {label:'Resiliencia',ids:['runtime.timeoutMs','runtime.operationTimeoutMs','runtime.maxModelAttempts','runtime.maxRetries','runtime.retryBaseMs','runtime.retryCapMs','runtime.retryWindow']},
   {label:'Tokens',ids:['runtime.maxReportedTokens']},
   {label:'Telemetría',ids:['runtime.telemetry','runtime.telemetryStorage','runtime.telemetryMaxRuns','runtime.telemetryRetentionDays','execution.telemetry']},
   {label:'Apariencia',ids:['runtime.tuiTitle','runtime.tuiColor','external.noColor']},
@@ -40,9 +40,17 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   const unknown={value:'No consultado',source:field.source};
   if(!report)return unknown;
   const id=field.id;
+  if(id==='runtime.retryWindow'){
+    const base=report.runtime?.find(r=>r.key==='retryBaseMs'),cap=report.runtime?.find(r=>r.key==='retryCapMs');
+    if(!base||!cap)return unknown;
+    return {value:base.status==='invalid'||cap.status==='invalid'?'Inválido: revisar base/tope y entorno':base.value+' ms / '+cap.value+' ms',
+      source:base.source+' / '+cap.source,stored:[base.stored??'inherit',cap.stored??'inherit'].join(','),override:base.source==='environment'||cap.source==='environment'};
+  }
   if(id.startsWith('runtime.')){
     const row=report.runtime?.find(r=>'runtime.'+r.key===id);
-    return row?{value:row.status==='invalid'?'Inválido':row.value===null?'Sin límite':String(row.value),source:row.source,stored:row.stored===undefined?'Heredado':String(row.stored),override:row.source==='environment'}:unknown;
+    const key=id.slice('runtime.'.length),schema=isRuntimeKey(key)?runtimeSchema[key]:undefined;
+    const suffix=schema?.kind==='integer'?' '+schema.unit:'';
+    return row?{value:row.status==='invalid'?'Inválido':row.value===null?'Sin límite':String(row.value)+suffix,source:row.source,stored:row.stored===undefined?'Heredado':String(row.stored)+suffix,override:row.source==='environment'}:unknown;
   }
   if(id==='auth.provider'){const a=report.settings?.authentication;return a?{value:a.boundProvider??'Sin vínculo API',stored:a.boundProvider??'Sin vínculo API',source:'user binding'}:unknown;}
   if(id.startsWith('provider.')){
@@ -82,9 +90,9 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   return unknown;
 }
 export function canEdit(field:SettingsField){
-  return field.editor==='component'||field.editor==='credential'||field.editor==='auth-provider'||field.editor==='role-provider'||field.editor==='auth'||field.editor==='runtime'||field.editor==='model'||field.editor==='provider'||field.editor==='connector'&&(field.kind==='boolean');
+  return field.editor==='component'||field.editor==='credential'||field.editor==='auth-provider'||field.editor==='role-provider'||field.editor==='auth'||field.editor==='runtime'||field.editor==='runtime-pair'||field.editor==='model'||field.editor==='provider'||field.editor==='connector'&&(field.kind==='boolean');
 }
-export function canInherit(field:SettingsField){return field.editor==='provider'||field.editor==='role-provider'||field.editor==='auth'||field.editor==='runtime'||field.editor==='model'||field.editor==='connector'&&field.kind==='boolean';}
+export function canInherit(field:SettingsField){return field.editor==='provider'||field.editor==='role-provider'||field.editor==='auth'||field.editor==='runtime'||field.editor==='runtime-pair'||field.editor==='model'||field.editor==='connector'&&field.kind==='boolean';}
 export function createSettingsEditor(field:SettingsField,report?:DoctorReport):SettingsEditor|undefined{
   if(!canEdit(field))return undefined;
   let choices:readonly string[]=[];
@@ -100,7 +108,8 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
   // Start with the user's saved preference, never copy an override into a file.
   const info=fieldValue(field,report);
   let saved:string|null|undefined;
-  if(field.editor==='runtime'){
+  if(field.editor==='runtime-pair')saved=info.stored??'inherit,inherit';
+  else if(field.editor==='runtime'){
     const row=report?.runtime?.find(r=>'runtime.'+r.key===field.id);
     if(row)saved=row.stored===undefined?null:String(row.stored);
   }else if(field.editor==='auth')saved=report?.settings?.authentication?.stored;
@@ -137,6 +146,13 @@ export function settingsArgs(field:SettingsField,value:string):string[]{
   if(field.editor==='auth'){
     if(field.id!=='auth.mode'||!['pi-subscription','api-key','--inherit'].includes(value))throw new Error('Modo de autenticación inválido.');
     return ['config','auth',value];
+  }
+  if(field.editor==='runtime-pair'){
+    if(field.id!=='runtime.retryWindow')throw new Error('Preferencia desconocida.');
+    const pair=value==='--inherit'?['inherit','inherit']:value.split(',').map(v=>v.trim());
+    if(pair.length!==2||pair.some(v=>v!=='inherit'&&(!/^[1-9][0-9]{0,4}$/.test(v)||Number(v)>60000)))
+      throw new Error('Ingresá base,tope en ms (1–60000), o inherit por valor.');
+    return ['config','retry-window',...pair.map(v=>v==='inherit'?'--inherit':v)];
   }
   if(field.editor==='runtime'){
     const key=field.id.slice('runtime.'.length);
