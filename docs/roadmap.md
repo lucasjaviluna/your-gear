@@ -201,3 +201,7 @@ Por decisión del usuario, se retoma 9.D antes de obtener la aceptación manual 
 ### 9.D.5.D — Política de memoria por workspace
 
 #84 y YTK #2 integrados con CI verde. D en revisión: política global/local de usuario, deny prevalece, suspensión reversible sin escribir registro/base/binario; estado efectivo en Settings/Doctor y revalidación antes de nuevos usos. No revierte operaciones en vuelo ni cambia composición de prompts; E pendiente. Release YTK aprobado y aceptación real pendientes.
+
+### 9.D.5.E — Composición efectiva
+
+#85 integrado, CI 47726931123 verde. E en revisión: preferencias bootstrap/checkpoints opt-in, composición por rol y snapshot aprobado, direct efímero/task/SDD y auto delegado; captura curada TUI, revalidación de scope, digest de SDD y presupuesto, sin tools YTK en el modelo ni contexto crudo en prompts privilegiados. Classifier permanece aislado; persist/continue no reciben bootstrap. Checkpoints/resumen histórico task/SDD requieren gate de sesión. Release compatible firmado y piloto real siguen pendientes. F mantenimiento, G validación posteriores.
