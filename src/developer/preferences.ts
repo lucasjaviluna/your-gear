@@ -1,4 +1,4 @@
-import {closeSync,constants,fsyncSync,mkdirSync,openSync,renameSync,rmdirSync,unlinkSync,writeFileSync,linkSync} from 'node:fs';
+import {closeSync,constants,fsyncSync,mkdirSync,openSync,renameSync,rmdirSync,unlinkSync,writeFileSync,linkSync,realpathSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {parseFileSettings,type FileSettings} from '../config.ts';
@@ -30,11 +30,14 @@ export function assertSettingsLabels(settings:FileSettings){
 export function assertPolicyLabels(policy:ConnectorPolicy){
   if(Object.keys(policy.mcpServers??{}).some(name=>name.length>64))throw new Error('Nombre MCP demasiado largo para edición guiada.');
 }
-/** Only the user directory and the four preference files can be edited.
- * No credentials, registries, project files or workspace locks are written. */
+/** User preferences or explicit config.json of the canonical current project. No credential or registry writes. */
 export async function commitPreference(options:{agentDir:string;name:PreferenceFile;before:Snapshot;next:FileSettings|ConnectorPolicy|RuntimeFile|AuthPreference;signal:AbortSignal;
-  interactive:boolean;approve:(description:string)=>Promise<boolean>}){
+  projectCwd?:string;assertCurrent?:()=>void;interactive:boolean;approve:(description:string)=>Promise<boolean>}){
   const {agentDir,name,before,next,signal}=options;
+  const project=options.projectCwd;
+  if(project&&(name!=='config.json'||realpathSync(project)!==project||agentDir!==join(project,'.your-gear')))throw fail();
+  const verify=()=>{if(project&&realpathSync(project)!==project)throw fail();options.assertCurrent?.();};
+  verify();
   checkNotCancelled(signal);
   if(name==='config.json'){assertSettingsLabels(settingsFrom(before));assertSettingsLabels(next as FileSettings);}
   else if(name==='connectors.json'){assertPolicyLabels(policyFrom(before));assertPolicyLabels(next as ConnectorPolicy);}
@@ -46,22 +49,25 @@ export async function commitPreference(options:{agentDir:string;name:PreferenceF
   if(before.raw===raw)return 'unchanged' as const;
   if(!options.interactive)throw new Error('La edición de preferencias requiere terminal interactiva.');
   const beforeValue=before.raw===null?null:JSON.parse(before.raw);
-  if(!await options.approve('Actualizar preferencias del usuario ('+name+'). No inicia modelos/conectores ni concede permisos.\n'+
+  if(!await options.approve('Actualizar preferencias '+(project?'del proyecto actual '+JSON.stringify(project):'del usuario')+' ('+name+'). No inicia modelos/conectores ni concede permisos.\n'+
     (name==='connectors.json'?'RAG solo laboratorio sintético. Habilitar no valida disponibilidad ni autoriza llamadas.\n':name==='authentication.json'?'Autenticación de usuario: api-key habilita uso facturable por API para el proveedor indicado; pi-subscription no usa API key. El entorno explícito prevalece. No guarda credenciales ni inicia inferencia.\n':name==='runtime.json'?'Preferencias no secretas de usuario. Overrides de entorno prevalecen; no cambia un run activo.\n':'No guarda credenciales. Las variables de entorno y el proyecto pueden prevalecer.\n')+
     'Antes:\n'+JSON.stringify(beforeValue,null,2)+'\nDespués (contenido exacto):\n'+raw))return 'rejected' as const;
   checkNotCancelled(signal);
+  verify();
   const dir=directory(agentDir,true,true)!;
   const lock=join(agentDir,'.preferences-lock');
   try{mkdirSync(lock,{mode:0o700});}catch{throw new Error('Preferencias ocupadas; no se modificó el archivo. Revisá .preferences-lock si quedó de una interrupción.');}
   const temp=join(agentDir,'.preferences-'+randomUUID()+'.tmp'),target=join(agentDir,name);
   let ownsTemp=false;
   try{
+    verify();
     const current=directory(agentDir,true);
     if(!current||current.dev!==dir.dev||current.ino!==dir.ino||!unchanged(before,readConfigSnapshot(agentDir,name)))throw fail();
     checkNotCancelled(signal);
     const fd=openSync(temp,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|(constants.O_NOFOLLOW??0),0o600);ownsTemp=true;
     try{writeFileSync(fd,raw,'utf8');fsyncSync(fd);}finally{closeSync(fd);}
     checkNotCancelled(signal);
+    verify();
     if(!unchanged(before,readConfigSnapshot(agentDir,name)))throw fail();
     // Exclusive first publication, atomic replacement for an existing snapshot.
     if(before.raw===null){linkSync(temp,target);unlinkSync(temp);}else renameSync(temp,target);
