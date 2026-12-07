@@ -188,3 +188,10 @@ test('Pi TUI 1.6 renderer mounts the shell, receives keyboard and redraws after 
   }finally{off();tui.stop({preserveScreen:true});}
   assert.equal(stopped,1);
 });
+
+test('explicit recall and checkpoint options remain typed and canonical in task/plan TUI',()=>{
+  assert.deepEqual(promptArgs(parseLaunch(['--run-task','--verify-test','a.test.cjs','--recall','retry','--memory','--context-budget','20000','--context-only']),'task'),
+    ['--run-task','--record','--memory','--context-budget','20000','--context-only','--recall','retry','--verify-test','a.test.cjs','--','task']);
+  assert.deepEqual(promptArgs(parseLaunch(['--plan','--bootstrap']),'task'),['--plan','--bootstrap','--','task']);
+  for(const args of [['--plan','--memory'],['--plan','--bootstrap','--recall','retry'],['--plan','--context-budget','30001'],['--auto','--bootstrap']])assert.throws(()=>parseLaunch(args),/Uso/);
+});
