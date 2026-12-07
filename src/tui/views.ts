@@ -156,7 +156,7 @@ export function settingsLines(s:TuiSession):string[]{
     const info=fieldValue(field,s.doctor);
     const role=section.label==='Modelos'?s.doctor?.settings?.roles.find(r=>r.role===(field.id==='provider'?'default':field.id.split('.')[1])):undefined;
     lines.push((state.editor?'EDITAR':'Opción '+(state.field+1)+'/'+fields.length)+': '+safeText(field.label),(role?.status==='error'?'Candidato (bloqueado): ':'Efectivo: ')+safeText(info.value),'Origen: '+safeText(info.source));
-    if(info.stored!==undefined)lines.push('Guardado (usuario): '+safeText(info.stored));
+    if(info.stored!==undefined)lines.push('Guardado ('+(field.targetScope==='project'?'proyecto':'usuario')+'): '+safeText(info.stored));
     if(section.label==='Telemetría'){
       const status=s.doctor?.checks.find(c=>c.id==='telemetry');
       if(status)lines.push('Telemetría efectiva: '+safeText(status.message));
@@ -171,7 +171,7 @@ export function settingsLines(s:TuiSession):string[]{
       if(s.doctor?.modelCatalog){const m=s.doctor.modelCatalog;lines.push('Catálogo '+safeText(m.provider)+' · '+m.source+' · '+m.total+' IDs'+(m.truncated?' (lista acotada)':'')+' · acceso no verificado');}
       else lines.push('F6 consulta catálogo; ID manual si no está disponible.');
     }
-    if(info.override)lines.push('Una capa superior prevalece; editar usuario no cambia ese override.');
+    if(info.override)lines.push('Una capa superior prevalece; editar este ámbito no cambia ese override.');
     if(section.label==='Resiliencia'||section.label==='Tokens'){
       const limits=s.doctor?.checks.find(c=>c.id==='limits');
       if(limits?.status==='error')lines.push('Límites efectivos inválidos: la ejecución queda bloqueada. Revisá valores y overrides.');
@@ -179,7 +179,8 @@ export function settingsLines(s:TuiSession):string[]{
     }
     if(info.status)lines.push('Registro: '+safeText(info.status)+' · salud no verificada');
     if(!state.editor){const start=Math.max(0,Math.min(state.field-1,fields.length-3));lines.push('Opciones cercanas:',...fields.slice(start,start+3).map((f,i)=>(start+i===state.field?'> ':'  ')+safeText(f.label)));}
-    lines.push('Ámbito: '+field.scope+' | aplica: '+field.apply,safeText(field.description));
+    if(field.editor==='portable'&&!state.editor&&s.queries.settings?.text)lines.push('Resultado local:',safeText(s.queries.settings.text.slice(-16000)));
+    lines.push('Ámbito: '+(field.targetScope==='project'?'proyecto actual':field.scope)+' | aplica: '+field.apply,safeText(field.description));
     if(state.editor){
       const e=state.editor;
       if(e.choices.length)lines.splice(2,0,'Selección '+(e.index+1)+'/'+e.choices.length+': '+safeText(e.choices[e.index]),'Flechas para cambiar; Enter revisa.');
@@ -188,7 +189,7 @@ export function settingsLines(s:TuiSession):string[]{
       if(field.editor==='model'&&e.choices.length)lines.push('F9: identificador manual.');
       if(field.constraints!==undefined)lines.push('Restricciones: '+safeText(JSON.stringify(field.constraints)));
       lines.push('Esc: cancelar edición. Se mantiene el gate de aprobación.');
-    }else lines.push(canEdit(field)?'Enter: editar preferencia de usuario.':'Informativo: '+field.editor+' (no editable en este corte).','←→ sección | ↑↓ opción | F5 actualizar | F6 catálogo');
+    }else lines.push(canEdit(field)?'Enter: editar o ejecutar acción del ámbito seleccionado.':'Informativo: '+field.editor+' (no editable en este corte).','←→ sección | ↑↓ opción | F5 actualizar | F6 catálogo');
     return lines;
   }
   const lines=['CONFIGURACIÓN · usuario y entorno','F5 doctor offline | F6 catálogo | F7 Settings Center | F9 Wizard'];
