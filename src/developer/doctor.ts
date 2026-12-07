@@ -86,7 +86,7 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
   try{const resolved=resolveRuntime(location.agentDir,location.env);runtime=resolved.rows;runtimeEnv=resolved.env;add('runtime-settings','ok','Preferencias runtime de usuario legibles.');}
   catch{add('runtime-settings','error','Preferencias runtime de usuario inválidas o inseguras.','Revisar ~/.your-gear/runtime.json; no se reparó automáticamente.');}
   try{readDeadlineMs(runtimeEnv.YOUR_GEAR_TIMEOUT_MS);readOperationLimits(runtimeEnv);add('limits','ok','Límites de operación válidos.');}
-  catch{add('limits','error','Límites de operación inválidos.','Revisar YOUR_GEAR_TIMEOUT_MS, YOUR_GEAR_OPERATION_TIMEOUT_MS, YOUR_GEAR_MAX_MODEL_ATTEMPTS, YOUR_GEAR_MAX_RETRIES, YOUR_GEAR_RETRY_BASE_MS/CAP_MS y YOUR_GEAR_MAX_REPORTED_TOKENS.');}
+  catch{add('limits','error','Límites de operación inválidos.','Revisá Settings → Resiliencia y Tokens: valores efectivos, origen y ventana base/tope. Si prevalece un override YOUR_GEAR_*, corregilo o retiralo del entorno antes de ejecutar.');}
   try{
     const enabled=runtimeEnv.YOUR_GEAR_TELEMETRY==='1',storage=runtimeEnv.YOUR_GEAR_TELEMETRY_STORAGE==='1';
     if(enabled&&storage)readStorageLimits(runtimeEnv);
