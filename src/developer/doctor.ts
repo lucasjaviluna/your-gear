@@ -5,7 +5,7 @@ import {readDeadlineMs} from '../reliability/deadline.ts';
 import {workspaceLockStatus} from '../reliability/workspace-lock.ts';
 import {listConnectors} from '../connectors/registry.ts';
 import {inspectYtkComponent} from '../components/manager.ts';
-import {connectorEnabled,connectorIdentifier,readConnectorPolicy,memoryWorkspacePolicy,type ConnectorKind} from '../connectors/policy.ts';
+import {connectorEnabled,connectorIdentifier,readConnectorPolicy,memoryWorkspacePolicy,memoryEnabled,type ConnectorKind} from '../connectors/policy.ts';
 import {readStorageLimits} from '../telemetry/storage.ts';
 import {availableSubscriptionModels,type BasicModel,type ModelCatalog} from '../model-selection.ts';
 import {safeLabel} from './preferences.ts';
@@ -49,11 +49,16 @@ export function readDeveloperSettings(location:Environment){
 }
 /** Local diagnostic is independent of model credentials and budgets. Optional catalog
  * check uses Pi's own subscription path, without prompts or paid API fallback. */
-type ConnectorPreferenceView={kind:ConnectorKind;server?:string;workspace?:true;stored:boolean|null;enabled:boolean;source:'user'|'default'|'global-deny'|'user-workspace'};
+type ConnectorPreferenceView={kind:ConnectorKind;server?:string;workspace?:true;offer?:'bootstrap'|'checkpoints';stored:boolean|null;enabled:boolean;source:'user'|'default'|'global-deny'|'user-workspace'};
 export function connectorPreferences(agentDir:string,observed:readonly string[]=[],cwd?:string):ConnectorPreferenceView[]{
   const policy=readConnectorPolicy(agentDir);
   const rows:ConnectorPreferenceView[]=(['memory','mcp','sdd','rag'] as const).map<ConnectorPreferenceView>(kind=>({kind,stored:policy[kind]??null,enabled:connectorEnabled(policy,kind),source:policy[kind]===undefined?'default':'user'}));
-  if(cwd)rows.push({kind:'memory',workspace:true,...memoryWorkspacePolicy(policy,cwd)});
+  if(cwd){
+    rows.push({kind:'memory',workspace:true,...memoryWorkspacePolicy(policy,cwd)});
+    const allowed=memoryEnabled(policy,cwd);
+    for(const offer of ['bootstrap','checkpoints'] as const){const stored=(offer==='bootstrap'?policy.memoryBootstrap:policy.memoryCheckpoints)??null;
+      rows.push({kind:'memory',offer,stored,enabled:allowed&&stored===true,source:!allowed?'global-deny':stored===null?'default':'user'});}
+  }
   const names=[...new Set([...Object.keys(policy.mcpServers??{}),...observed])].filter(name=>connectorIdentifier(name)&&name.length<=64).sort().slice(0,128);
   for(const server of names){const stored=policy.mcpServers&&Object.hasOwn(policy.mcpServers,server)?policy.mcpServers[server]:null;
     rows.push({kind:'mcp',server,stored,enabled:connectorEnabled(policy,'mcp',server),source:policy.mcp===false?'global-deny':stored===null?'default':'user'});}
