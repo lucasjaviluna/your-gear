@@ -7,6 +7,7 @@ import {probeCapability} from '../connectors/probe.ts';
 import {requireMemoryEnabled} from '../connectors/policy.ts';
 import {acquireWorkspaceLock} from '../reliability/workspace-lock.ts';
 import {initializeStorage,storageArgs,type StorageIntent,type StorageSelection} from './storage-contract.ts';
+import {canonicalStorageParent} from './storage-path.ts';
 import {approvedStorageRelease,approvedStorageReleases,trustedStorageRelease,assertTrustedStorageBinary,runNativeStorage,type StorageRelease} from './storage-native.ts';
 
 type Entry={provider:'ytk';command:string;project:string;database:string;area?:string;standalone?:true};
@@ -40,7 +41,7 @@ function canonicalFile(path:string){
 }
 function databasePath(path:string){
   if(!isAbsolute(path)||/[?#]/.test(path)||path.length>4096||/[\x00-\x1f\x7f-\x9f\p{Cf}]/u.test(path))throw failure();
-  const parent=realpathSync(dirname(path));
+  const parent=canonicalStorageParent(dirname(path));
   if(!lstatSync(parent).isDirectory())throw failure();
   const name=basename(path);
   if(!name||name==='.'||name==='..'||(process.platform==='win32'&&(/[:<>|"*]/.test(name)||/[. ]$/.test(name))))throw failure();
@@ -128,7 +129,7 @@ export async function registerYtk(ports:Ports,release:StorageRelease|undefined=a
     const assertCurrent=()=>{
       assertRegistry();assertTrustedStorageBinary(command,pin);
       const parentNow=lstatSync(parent);
-      if(!parentNow.isDirectory()||!identity(parentNow,parentId)||realpathSync(parent)!==parent)throw failure();
+      if(!parentNow.isDirectory()||!identity(parentNow,parentId)||canonicalStorageParent(parent)!==parent)throw failure();
       if(db){if(!identity(existingDb(selection.database),db))throw failure();}
       else if(stat(selection.database))throw failure();
     };
