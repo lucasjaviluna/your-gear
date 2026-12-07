@@ -381,7 +381,7 @@ async function transition(action:'update'|'rollback'|'migrate-copy'|'migrate-act
     const approval=releaseFor(target.version);
     if(!approval||approval.version!==target.version)return blocked('No hay distribución firmada aprobada para instalar la versión elegida.');
     // Separate download/extraction/publication gate. Never overwrite occupied slots.
-    const installed=await install(p,approval);
+    const installed=await install(p,{...approval,binarySha256:target.binarySha256});
     current();
     if(installed.status!=='installed')return {status:installed.status==='rejected'?'rejected':'blocked',
       reason:'No se instaló el destino; registro y DB sin cambios.'};
