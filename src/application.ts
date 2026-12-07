@@ -243,7 +243,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       if(result.status!=='planned'){
         journal.finish(result.status==='cancelled'?'cancelled':'blocked');
         state.status = result.status;
-        ports.output(safePreview(result)+'\n'); state.exitCode=1; return;
+        ports.output(safePreview('recall' in result?(({recall:_,...rest})=>rest)(result):result)+'\n'); state.exitCode=1; return;
       }
       if(!result.trace||!result.traceDecision)throw new Error('Falta trazabilidad SDD aprobada.');
       const trace=result.trace,traceDecision=result.traceDecision;
@@ -763,7 +763,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const planDecision = await reviewPlan(plan, ask, controller.signal);
       present({kind:'plan-decision',value:planDecision});
       journal?.record({ kind: 'plan', digest: plan.digest, version: plan.version, criteria: plan.acceptanceCriteria.length, decision: planDecision.status });
-      if ((useMemory || checkpointOffer) && journal && planDecision.status === 'approved') {
+      if ((useMemory || (checkpointOffer&&selectMemoryOffers({cwd,agentDir},'task',{interactive:true}).checkpoints)) && journal && planDecision.status === 'approved') {
         const { openWorkflowMemory } = await import('./memory/workflow-memory.ts');
         state.memory = await measureConnector('memory','workflow-open',()=>openWorkflowMemory(memoryOptions,journal,plan,context.entries.map(e=>e.path)),controller.signal,observer,r=>r?'returned':'degraded');
         await state.memory?.checkpoint('plan','Plan histórico aprobado; ninguna implementación confirmada en este checkpoint.');
