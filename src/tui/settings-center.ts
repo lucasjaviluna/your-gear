@@ -13,7 +13,7 @@ export const sections=[
   {label:'Autenticación',ids:['auth.mode','auth.apiKey','auth.pi','auth.provider']},
   {label:'Modelos',ids:descriptors.filter(e=>e.group==='models').map(e=>e.id)},
   {label:'MCP',ids:['connector.mcp','connector.mcpServers','registry.mcp','execution.tools']},
-  {label:'Agent Memory',ids:['connector.memory','registry.memory','execution.memory']},
+  {label:'Agent Memory',ids:['connector.memory','component.ytk','registry.memory','execution.memory']},
   {label:'RAG',ids:['connector.rag','registry.rag','execution.rag']},
   {label:'SDD / OpenSpec',ids:['connector.sdd','execution.sdd']},
   {label:'Workflows',ids:['execution.route','execution.session','execution.context','execution.evidence']},
@@ -64,6 +64,7 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   if(id==='auth.mode'){const a=report.settings?.authentication;return a?{value:a.mode,source:a.source,stored:a.stored??'Heredado',override:a.source==='environment'}:unknown;}
   if(id==='auth.apiKey'){const a=report.settings;return {value:a?.apiKeyConfigured?'Entorno (no verificada)':a?.credentialStore?.backend?'Almacén no consultado':'Sin credencial de entorno',source:a?.apiKeyConfigured?'environment':a?.credentialStore?.backend??'Entorno / almacén no disponible'};}
   if(id==='auth.pi')return {value:report.modelCatalog?.source==='api-static'?'No verificado (modo API)':report.checks.find(c=>c.id==='catalog')?.status??'No verificado',source:field.source};
+  if(id==='component.ytk'&&report.ytkComponent){const c=report.ytkComponent;return {value:c.managed,source:'Catálogo '+c.catalog.version,status:c.catalog.installationAllowed?'Aprobación requerida':'Bloqueado: confianza/compatibilidad pendientes'};}
   if(id==='registry.memory'&&report.ytkComponent){
     const c=report.ytkComponent;
     return {value:c.registration,source:field.source+' (solo configuración)',status:'Binario: '+c.managed+'; selección: '+c.selection+'; candidato '+c.catalog.version+'; versión no verificada; instalación bloqueada'};
@@ -78,12 +79,13 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   return unknown;
 }
 export function canEdit(field:SettingsField){
-  return field.editor==='credential'||field.editor==='auth-provider'||field.editor==='role-provider'||field.editor==='auth'||field.editor==='runtime'||field.editor==='model'||field.editor==='provider'||field.editor==='connector'&&(field.kind==='boolean');
+  return field.editor==='component'||field.editor==='credential'||field.editor==='auth-provider'||field.editor==='role-provider'||field.editor==='auth'||field.editor==='runtime'||field.editor==='model'||field.editor==='provider'||field.editor==='connector'&&(field.kind==='boolean');
 }
 export function canInherit(field:SettingsField){return field.editor==='provider'||field.editor==='role-provider'||field.editor==='auth'||field.editor==='runtime'||field.editor==='model'||field.editor==='connector'&&field.kind==='boolean';}
 export function createSettingsEditor(field:SettingsField,report?:DoctorReport):SettingsEditor|undefined{
   if(!canEdit(field))return undefined;
   let choices:readonly string[]=[];
+  if(field.editor==='component')choices=['omit','install'];
   if(field.editor==='credential')choices=['check','set','remove'];
   if(field.editor==='auth')choices=['pi-subscription','api-key','--inherit'];
   const auth=report?.settings?.authentication;
@@ -117,6 +119,10 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
 export function settingsArgs(field:SettingsField,value:string):string[]{
   if(!canEdit(field))throw new Error('Opción no editable todavía.');
   if(value==='--inherit'&&!canInherit(field))throw new Error('Esta opción no admite herencia.');
+  if(field.editor==='component'){
+    if(field.id!=='component.ytk'||value!=='install')throw new Error('Elegí instalar o salir con Esc.');
+    return ['component','install','ytk-memory'];
+  }
   if(field.editor==='credential'){
     if(field.id!=='auth.apiKey'||!['check','set','remove'].includes(value))throw new Error('Acción de credencial inválida.');
     return ['config','credential',value];

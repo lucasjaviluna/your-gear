@@ -604,3 +604,7 @@ Ver [validación, piloto y criterios de release](docs/operations/readiness.md) y
 `your-gear doctor --json` y Settings → Agent Memory → registro muestran el candidato de distribución v0.1.13 (Linux x64, Windows x64 y macOS arm64), presencia local no verificada, selección y estado de registro. No se consulta el registro cuando memoria está deshabilitada. El diagnóstico no instala, descarga, ejecuta ni autoriza YTK; no verifica su versión real. La instalación gestionada permanece bloqueada hasta aprobar confianza de firma y compatibilidad. El uso manual existente conserva sus gates.
 
 La siguiente entrega incorpora un verificador offline de distribución Ed25519/SHA-256 compatible con el formato publicado de YTK v0.1.13. No se acepta una clave pública incluida en el paquete como origen de confianza: se exige una huella aprobada independientemente. El verificador no descarga, extrae, ejecuta, ni autoriza instalación; no hay flujo de instalación automático habilitado todavía.
+
+### YTK Memory administrado (9.D.5.B)
+
+Desde Wizard al finalizar F8, o Settings → Agent Memory → Instalar YTK Memory, se solicita instalación opcional del binario. También existe `your-gear component install ytk-memory`. Selección omit por defecto; no se modifica registro ni se crea/abre una base. En este candidato la acción informa bloqueo por falta de release compatible y raíz de confianza independiente aprobada; no descarga ni ejecuta. Vinculación de instalación existente y base corresponde a 9.D.5.C. Ver [Hito 9](docs/milestones/milestone-9.md).

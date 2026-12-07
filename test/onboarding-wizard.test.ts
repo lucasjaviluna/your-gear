@@ -68,3 +68,21 @@ test('wizard routes only explicit setup/catalog/doctor and never automatically i
   assert.deepEqual(calls,[['doctor','--json'],['doctor','--json','--models'],['setup','--model','fixture-model'],['setup','--model','fixture-model'],['doctor','--json'],['doctor','--json']]);
   s.cancelDraft();assert.equal(s.wizard,undefined);
 });
+
+test('wizard YTK action is explicit, blocked by production catalog and skippable',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'gear-wizard-component-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const agentDir=join(root,'user'),calls:string[][]=[];
+  const s=new TuiSession(parseLaunch([]),async(args,p,c)=>{
+    calls.push([...args]);
+    const ports={cwd:root,agentDir,env:{},interactive:true,signal:c.signal,ask:async()=>assert.fail('no setup'),approve:async()=>assert.fail('no approval for untrusted release')};
+    const result=await runDeveloperCommand(args,ports);
+    if(args[0]==='component')p.observe?.({kind:'presentation',data:{kind:'component-install',value:result.output as Awaited<ReturnType<typeof import('../src/components/install.ts').installYtk>>}});
+    return {exitCode:result.exitCode,cleanupFailed:false,cleanupUncertain:false};
+  });
+  await s.openWizard();s.wizard!.step='finish';
+  await s.wizardInstallYtk();
+  assert.match(s.wizard?.error??'',/release compatible|Plataforma no soportada/);
+  assert.deepEqual(calls,[['doctor','--json'],['component','install','ytk-memory']]);
+  assert.equal(existsSync(agentDir),false);
+  await s.advanceWizard();assert.equal(s.view,'session');assert.equal(s.wizard,undefined);
+});

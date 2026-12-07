@@ -68,3 +68,25 @@ test('cancel and invalid input do not invoke a mutation; forms remain bounded',a
   s.cancelDraft();assert.equal(s.settingsCenter?.editor,undefined);
   s.cancelDraft();assert.equal(s.settingsCenter,undefined);assert.equal(calls,1);
 });
+
+test('YTK install intent uses fixed command; omit has no effects and blocked result stays optional',async()=>{
+  const calls:string[][]=[];
+  const s=new TuiSession(parseLaunch([]),async(args,p)=>{
+    calls.push([...args]);
+    if(args[0]==='component'){
+      p.observe?.({kind:'presentation',data:{kind:'component-install',value:{status:'blocked',reason:'Falta release compatible'}}});
+      return {...done,exitCode:1};
+    }
+    return done;
+  });
+  const f=field('Agent Memory','component.ytk');
+  assert.deepEqual(createSettingsEditor(f)?.choices,['omit','install']);
+  assert.deepEqual(settingsArgs(f,'install'),['component','install','ytk-memory']);
+  assert.throws(()=>settingsArgs(f,'https://example.invalid/package'));
+  s.selectNext(-1);await s.openSettingsCenter();s.moveSettingsSection(section('Agent Memory'));
+  s.moveSettingsField(1);s.startSettingsEdit();await s.saveSettingsValue('');
+  assert.deepEqual(calls,[['doctor','--json']]);
+  s.startSettingsEdit();s.moveSettingsChoice(1);await s.saveSettingsValue('');
+  assert.deepEqual(calls,[['doctor','--json'],['component','install','ytk-memory'],['doctor','--json']]);
+  assert.match(s.settingsError,/Falta release compatible/);
+});

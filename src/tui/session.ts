@@ -140,6 +140,7 @@ export class TuiSession{
   history:Payload<'history'>=[];historyIndex=0;workflow?:Payload<'workflow'>;reconciliation?:Payload<'reconciliation'>;
   metrics?:Payload<'metrics'>;windowIndex=0;doctor?:Payload<'doctor'>;draft?:RecoveryDraft;preferencesEditing=false;exportEditing=false;showDiagnostics=false;
   settingsCenter?:SettingsCenter;settingsError='';wizard?:WizardState;
+  componentPhase?:Payload<'component-phase'>;componentInstall?:Payload<'component-install'>;
   gateChoice=0;gateArmed=false;
   gate?:Gate;
   active=false;cancelling=false;closed=false;
@@ -328,6 +329,17 @@ export class TuiSession{
     else{w.error='No se confirmó el guardado. Revisá gestor de credenciales o entorno.';this.notify();}
     return result;
   }
+  async wizardInstallYtk(){
+    const w=this.wizard;if(!w||w.step!=='finish'||this.active||this.gate||this.closed)return;
+    w.error=undefined;this.componentInstall=undefined;this.componentPhase=undefined;
+    const result=await this.query(['component','install','ytk-memory'],'settings');
+    if(this.closed||this.wizard!==w)return result;
+    const observed=this.componentInstall as Payload<'component-install'>|undefined;
+    if(observed?.status==='blocked')w.error=observed.reason;
+    else if(result?.exitCode!==0)w.error='Instalación no aplicada. F8 reintenta; Enter continúa sin memoria.';
+    else{await this.wizardDiagnostic();this.setNotice('Binario instalado; registro y activación separados.');}
+    this.notify();return result;
+  }
   async wizardSettings(){
     if(!this.wizard||this.wizard.step!=='finish'||this.active||this.gate||this.closed)return;
     this.wizard=undefined;return this.openSettingsCenter();
@@ -363,13 +375,19 @@ export class TuiSession{
   }
   async saveSettingsValue(value:string,inherit=false){
     const s=this.settingsCenter,e=s?.editor;if(!s||!e||this.active||this.gate||this.closed)return;
+    if(e.field.editor==='component'&&!inherit&&e.choices[e.index]==='omit'){s.editor=undefined;this.setNotice('Instalación omitida; configuración conservada.');return;}
     let args:string[];
     try{if(inherit&&!canInherit(e.field))throw new Error('Esta opción no admite herencia.');args=settingsArgs(e.field,inherit?'--inherit':e.choices.length?e.choices[e.index]:value);}
     catch(error){this.settingsError=error instanceof Error?error.message:'Valor inválido.';this.notify();return;}
-    s.editor=undefined;this.settingsError='';this.doctor=undefined;this.notify();
+    s.editor=undefined;this.settingsError='';this.doctor=undefined;this.componentInstall=undefined;this.componentPhase=undefined;this.notify();
     const result=await this.query(args,'settings');
     if(this.closed||this.settingsCenter!==s||this.active)return result;
-    if(result?.exitCode===0&&e.field.editor==='credential'){await this.refresh();if(!this.closed&&this.settingsCenter===s)this.setNotice(args[2]==='check'?'Credencial presente; no se verificó con el proveedor.':args[2]==='set'?'Guardado informado por almacén seguro; no verificado con proveedor.':'Retiro solicitado; verificá el gestor del sistema.');}
+    if(e.field.editor==='component'){
+      const observed=this.componentInstall as Payload<'component-install'>|undefined;
+      if(result?.exitCode===0){await this.refresh();this.setNotice('Binario instalado; registro y activación separados.');}
+      else{await this.refresh();this.settingsError=observed?.status==='blocked'?observed.reason:'Instalación no aplicada; Enter reintenta o Esc omite.';this.notify();}
+    }
+    else if(result?.exitCode===0&&e.field.editor==='credential'){await this.refresh();if(!this.closed&&this.settingsCenter===s)this.setNotice(args[2]==='check'?'Credencial presente; no se verificó con el proveedor.':args[2]==='set'?'Guardado informado por almacén seguro; no verificado con proveedor.':'Retiro solicitado; verificá el gestor del sistema.');}
     else if(result?.exitCode===0){const refreshed=await this.refresh();if(!this.closed&&this.settingsCenter===s)this.setNotice(refreshed?.exitCode===0?'Preferencia procesada; revisá el origen efectivo.':'Preferencia procesada; diagnóstico con avisos/errores o no disponible.');}
     else{this.settingsError='Cambio no aplicado o invocación fallida. F5 vuelve a consultar.';this.notify();}
     return result;
@@ -432,6 +450,8 @@ export class TuiSession{
       case 'workflow':if(view==='history')this.workflow=data.value;break;
       case 'reconciliation':if(view==='history'&&this.draft?.id===data.value.workflowId)this.reconciliation=data.value;break;
       case 'metrics':if(view==='metrics')this.metrics=data.value;break;
+      case 'component-phase':if(view==='settings')this.componentPhase=data.value;break;
+      case 'component-install':if(view==='settings')this.componentInstall=data.value;break;
       case 'doctor':if(view==='settings'){this.doctor=data.value;const s=this.settingsCenter;if(s)s.field=Math.min(s.field,Math.max(0,settingsFields(s.section,this.doctor).length-1));}break;
     }
   }

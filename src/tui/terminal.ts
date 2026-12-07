@@ -142,6 +142,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
         else if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.wizardDiagnostic(true);}
         else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=0;void (w.step==='auth'?session.wizardCredential():session.wizardSettings());}
         else if(w.step==='auth'&&(matchesKey(data,'left')||matchesKey(data,'right'))&&!isKeyRepeat(data)){offset=0;session.moveWizardAuth();}
+        else if(w.step==='finish'&&matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.wizardInstallYtk();}
         else if(w.step==='auth'&&matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.applyWizardAuth();}
         else if(matchesKey(data,'f9')&&!isKeyRepeat(data)){offset=0;if(w.step==='auth')session.toggleWizardProvider();else session.manualWizardModel();}
         else if(matchesKey(data,'enter')&&!isKeyRepeat(data)){const value=composer.getValue();if(safeInput(value)){offset=0;void session.advanceWizard(value);}}

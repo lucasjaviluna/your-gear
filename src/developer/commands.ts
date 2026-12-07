@@ -1,3 +1,4 @@
+import {installYtk,type InstallPhase} from '../components/install.ts';
 import {modelRoles,resolveProviderPreference,type ModelRole,type FileSettings} from '../config.ts';
 import {connectorIdentifier,connectorEnabled,type ConnectorKind,type ConnectorPolicy} from '../connectors/policy.ts';
 import {readConfigSnapshot,settingsFrom,policyFrom,commitPreference,checkNotCancelled,safeLabel,assertSettingsLabels} from './preferences.ts';
@@ -10,7 +11,7 @@ import {validSecret,MAX_SECRET,type CredentialStore} from '../configuration/cred
 import {readAuthPreference,parseAuthPreference,resolveAuthPreference,assertAuthProvider,validAuthProvider,type AuthPreference} from '../configuration/authentication.ts';
 
 const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models|--api-catalog] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER|--inherit | config role-provider ROLE PROVIDER|--inherit | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME]');
-type Ports=Environment&{signal:AbortSignal;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
+type Ports=Environment&{signal:AbortSignal;onComponentPhase?:(phase:InstallPhase)=>void;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
   askSecret?:(description:string)=>Promise<string>;credentialStore?:CredentialStore;
   catalog?:()=>Promise<ModelCatalog<BasicModel>>;apiCatalog?:()=>Promise<ModelCatalog<BasicModel>>};
 type Result={output:unknown;exitCode:number;text?:boolean};
@@ -187,9 +188,14 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
   }
   throw usage();
 }
-export const developerCommand=(args:readonly string[])=>['setup','doctor','config'].includes(args[0]);
+export const developerCommand=(args:readonly string[])=>['setup','doctor','config','component'].includes(args[0]);
 export async function runDeveloperCommand(args:readonly string[],ports:Ports):Promise<Result>{
   checkNotCancelled(ports.signal);
+  if(args[0]==='component'){
+    if(args.length!==3||args[1]!=='install'||args[2]!=='ytk-memory')throw new Error('Uso: your-gear component install ytk-memory');
+    const output=await installYtk({...ports,onPhase:ports.onComponentPhase});
+    return {output,exitCode:output.status==='installed'?0:1};
+  }
   if(args[0]==='setup')return setup(args.slice(1),ports);
   if(args[0]==='config')return config(args.slice(1),ports);
   if(args[0]==='doctor'){

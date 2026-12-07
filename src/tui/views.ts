@@ -133,7 +133,7 @@ export function wizardLines(s:TuiSession):string[]{
     return [...lines,'MODELO PREDETERMINADO',w.manual?'Ingresá identificador técnico (no credencial).':'Selección '+(w.index+1)+'/'+options.length+': '+safeText(options[w.index]?.label??'Automático'), 'F6: catálogo | F9: alternar ID manual',d?.modelCatalog?'Catálogo '+safeText(d.modelCatalog.provider)+' · '+d.modelCatalog.source+' · acceso no verificado':'Sin catálogo observado; ID manual disponible','El entorno y el proyecto pueden prevalecer.','Enter: revisar selección.'];
   }
   if(w.step==='review')return [...lines,'REVISAR CONFIGURACIÓN','Modelo solicitado: '+safeText(w.model??'Automático'),'Se crea config.json de usuario solo si no existe.','No cambia el modo de auth ya elegido, conectores ni telemetría.','Enter: solicitar aprobación exacta; Esc: omitir.'];
-  return [...lines,'CONFIGURACIÓN LOCAL PRESENTE','Login y disponibilidad no certificados por el setup.','YTK y otros componentes: instalación opcional en 9.D.5.','F7: Settings (límites, telemetría, políticas y modelos).','F6: consultar catálogo; F5: Doctor offline.','Enter: ir a Sesión. Prueba inicial manual: Respondé hola y no uses herramientas.'];
+  return [...lines,'CONFIGURACIÓN LOCAL PRESENTE','Login y disponibilidad no certificados por el setup.','YTK Memory opcional · '+(s.doctor?.ytkComponent?.managed??'sin inventario'),...(s.componentPhase?['Instalación: '+s.componentPhase]:[]),...(s.componentInstall?.status==='installed'?['Binario publicado; registro/activación pendientes.']:[]),'F8: instalar YTK (requiere release aprobado); Enter: continuar sin instalar.','Vincular existente: registro separado en 9.D.5.C.','F7: Settings (límites, telemetría, políticas y modelos).','F6: consultar catálogo; F5: Doctor offline.','Enter: ir a Sesión. Prueba inicial manual: Respondé hola y no uses herramientas.'];
 }
 export function settingsLines(s:TuiSession):string[]{
   if(s.wizard)return wizardLines(s);
@@ -141,6 +141,7 @@ export function settingsLines(s:TuiSession):string[]{
     const state=s.settingsCenter,section=sections[state.section],fields=settingsFields(state.section,s.doctor),field=state.editor?.field??fields[state.field];
     const lines=['SETTINGS CENTER · '+(state.section+1)+'/'+sections.length+' '+section.label];
     if(s.settingsError)lines.push('ERROR: '+safeText(s.settingsError));
+    if(s.componentPhase&&field?.id==='component.ytk')lines.push('Instalación: '+s.componentPhase);
     if(!state.editor&&s.settingsError&&s.queries.settings?.text)lines.push(safeText(s.queries.settings.text.slice(-600)));
     if(section.label==='Diagnóstico'){
       const d=s.doctor;if(!d)return [...lines,'F5 para consultar Doctor.'];

@@ -185,3 +185,7 @@ PR #79 integrado, CI 47716101329 verde. Ajuste de consulta de trazabilidad SDD e
 ### Retoma del Hito 9 (2026-12-06)
 
 Por decisión del usuario, se retoma 9.D antes de obtener la aceptación manual de Hito 3. PR #80 integrado, CI 47717308878 verde; A7, benchmark 28 casos, SDD real y decisión de lifecycle siguen pendientes, sin ampliar alcance. 9.D.5.A inventario y verificador integrados; #76 CI 47709351469 verde. 9.D.5.B.1 transporte HTTPS acotado y verificación de metadata antes de transferir archive, en revisión. B.2 extracción/staging y B.3 UI/instalación autorizada posteriores; no activar sin raíz independiente y compatibilidad. Hito 7 mantiene pendientes anteriores.
+
+### Continuación 9.D.5.B
+
+#81 integrado, CI 47718047079 verde. B.2/B.3 en revisión: extracción de un binario exacto, staging y lock, publicación versionada y acción explícita compartida Wizard/Settings con progreso, cancelación y omisión. La instalación real queda bloqueada hasta trust root independiente y versión compatible aprobadas. Vinculación/registro/base en 9.D.5.C; no se acredita piloto ni activación de memoria.
