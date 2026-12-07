@@ -38,6 +38,8 @@ try{
   writeFileSync(join(app,'package.json'),'{"name":"gear-component-pilot","private":true}');
   npm(['install','--prefer-offline','--ignore-scripts','--omit=dev','--no-audit','--no-fund','--no-package-lock',resolve(temp,packed[0].filename)],app);
   const installed=join(app,'node_modules','your-gear'),dist=join(installed,'dist');
+  const manifest=JSON.parse(readFileSync(join(installed,'package.json'),'utf8'));
+  assert.equal(exec(process.execPath,[join(dist,'cli.js'),'--version'],cwd).trim(),manifest.version);
   const load=path=>import(pathToFileURL(join(dist,path)).href);
   const {ytkCatalog}=await load('components/catalog.js');
   const {installYtk,approvedYtkRelease}=await load('components/install.js');
@@ -104,12 +106,20 @@ try{
   const initialRegistry=readFileSync(registry,'utf8');
   async function open(pin,allowWrites=false){const config=readMemoryConfig(cwd,agentDir);assert.ok(config);provider=await connectYtk(config,undefined,allowWrites,pin);}
   async function close(){await provider.close();provider=undefined;}
+  await assert.rejects(connectYtk(config,undefined,false)); // no production pin
+  await assert.rejects(connectYtk(config,undefined,false,{...pins[0],binarySha256:'0'.repeat(64)}));
   await open(pins[0],true);
   const session=await provider.start();
   const firstId=await provider.save(session.id,{type:'decision',title:'Synthetic retry policy',content:'fixture checkpoint one',subjectKey:'fixture/retry'});
   await provider.finish(session.id);
   await close();
   mark('native-standalone-mcp-session-write');
+  phase='native-isolation';
+  provider=await connectYtk({...config,project:'different-fixture-project'},undefined,false,pins[0]);
+  assert.equal((await provider.list()).length,0);
+  await assert.rejects(provider.get(firstId));
+  await close();
+  mark('native-project-isolation');
 
   phase='suspend-reactivate';
   const policy=join(agentDir,'connectors.json'),workspaceKey=memoryWorkspaceKey(cwd);
@@ -143,6 +153,8 @@ try{
   const migrated=await run('migrate-copy',[versions[1]]);
   assert.equal(migrated.status,'migrated-copy');
   assert.equal(readMemoryConfig(cwd,agentDir).database,database);
+  provider=await connectYtk({...readMemoryConfig(cwd,agentDir),command:join(agentDir,'components','ytk-memory',versions[1],target.binary),database:migrated.destination},undefined,false,pins[1]);
+  assert.equal((await provider.get(firstId)).content,'fixture checkpoint one');await close();
   mark('native-migration-copy-no-live-rebind');
 
   // A live WAL database may be ineligible for cutover even after close.
