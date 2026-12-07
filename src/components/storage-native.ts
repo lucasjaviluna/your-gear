@@ -7,10 +7,16 @@ import {MAX_RELEASE_BYTES} from './release-verifier.ts';
 /** Independently reviewed binary digest for a signed, compatible release.
  * Never derive authority from installation.json, the registry or env. */
 export type StorageRelease=Readonly<{version:string;platform:string;arch:string;binarySha256:string}>;
-export function approvedStorageRelease():StorageRelease|undefined{return undefined;}
+export function approvedStorageReleases():readonly StorageRelease[]{return [];}
+export function approvedStorageRelease():StorageRelease|undefined{return approvedStorageReleases().at(-1);}
+export function trustedStorageRelease(command:string,releases:readonly StorageRelease[]=approvedStorageReleases()):StorageRelease{
+  for(const candidate of releases){try{assertTrustedStorageBinary(command,candidate);return candidate;}catch{/* try only independently reviewed pins */}}
+  throw fail();
+}
 const fail=()=>new Error('Binario YTK no aprobado o modificado; revisá el release compatible.');
-export function assertTrustedStorageBinary(command:string,release:StorageRelease|undefined=approvedStorageRelease()){
-  if(!release||release.platform!==process.platform||release.arch!==process.arch||
+export function assertTrustedStorageBinary(command:string,release?:StorageRelease){
+  if(!release){trustedStorageRelease(command);return realpathSync(command);}
+  if(release.platform!==process.platform||release.arch!==process.arch||
     !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(release.version)||!/^[0-9a-f]{64}$/.test(release.binarySha256)||
     !isAbsolute(command)||/[\x00-\x1f\x7f-\x9f\p{Cf}]/u.test(command))throw fail();
   const canonical=realpathSync(command);
