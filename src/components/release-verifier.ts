@@ -1,5 +1,5 @@
 import {createHash,createPublicKey,verify} from 'node:crypto';
-import {ytkCatalog} from './catalog.ts';
+import {ytkCatalog,ytkCandidateVersion} from './catalog.ts';
 
 export const MAX_RELEASE_BYTES=64*1024*1024;
 export const MAX_MANIFEST_BYTES=8192;
@@ -41,8 +41,8 @@ function canonical(m:Manifest,signature:string){
  * A valid signature is not compatibility approval or permission to install.
  * The production catalog still has no trusted root. */
 export function verifyYtkReleaseMetadata(bundle:ReleaseMetadata,trust:ReleaseTrust|undefined,
-  platform:string=process.platform,arch:string=process.arch){
-  const catalog=ytkCatalog(platform,arch),target=catalog.target;
+  platform:string=process.platform,arch:string=process.arch,version:string=ytkCandidateVersion){
+  const catalog=ytkCatalog(platform,arch,version),target=catalog.target;
   if(!target)throw new Error('Plataforma YTK no soportada por el catálogo.');
   if(!trust||!hex(trust.publicKeySha256,64))throw new Error('Falta una raíz de confianza YTK independiente.');
   const raw=strictText(bundle.manifest,MAX_MANIFEST_BYTES);
@@ -73,9 +73,9 @@ export function verifyYtkReleaseMetadata(bundle:ReleaseMetadata,trust:ReleaseTru
 /** The signed metadata can be checked before requesting a large archive.
  * Only a subsequent digest check verifies the archive itself. */
 export function verifyYtkRelease(bundle:ReleaseBundle,trust:ReleaseTrust|undefined,
-  platform:string=process.platform,arch:string=process.arch){
+  platform:string=process.platform,arch:string=process.arch,version:string=ytkCandidateVersion){
   if(!bundle.archive.length||bundle.archive.length>MAX_RELEASE_BYTES)throw fail();
-  const metadata=verifyYtkReleaseMetadata(bundle,trust,platform,arch);
+  const metadata=verifyYtkReleaseMetadata(bundle,trust,platform,arch,version);
   if(hash(bundle.archive)!==metadata.sha256)throw fail();
   return {...metadata,verification:'signature-and-digest-valid' as const};
 }

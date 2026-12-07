@@ -13,7 +13,7 @@ export const sections=[
   {label:'Autenticación',ids:['auth.mode','auth.apiKey','auth.pi','auth.provider']},
   {label:'Modelos',ids:descriptors.filter(e=>e.group==='models').map(e=>e.id)},
   {label:'MCP',ids:['connector.mcp','connector.mcpServers','registry.mcp','execution.tools']},
-  {label:'Agent Memory',ids:['connector.memory','component.ytk','registry.memory','component.registration','connector.memoryWorkspace','connector.memoryBootstrap','connector.memoryCheckpoints','component.capture','execution.memory']},
+  {label:'Agent Memory',ids:['connector.memory','component.ytk','registry.memory','component.registration','component.maintenance','connector.memoryWorkspace','connector.memoryBootstrap','connector.memoryCheckpoints','component.capture','execution.memory']},
   {label:'RAG',ids:['connector.rag','registry.rag','execution.rag']},
   {label:'SDD / OpenSpec',ids:['connector.sdd','execution.sdd']},
   {label:'Workflows',ids:['execution.route','execution.session','execution.context','execution.evidence']},
@@ -65,6 +65,7 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   if(id==='auth.apiKey'){const a=report.settings;return {value:a?.apiKeyConfigured?'Entorno (no verificada)':a?.credentialStore?.backend?'Almacén no consultado':'Sin credencial de entorno',source:a?.apiKeyConfigured?'environment':a?.credentialStore?.backend??'Entorno / almacén no disponible'};}
   if(id==='auth.pi')return {value:report.modelCatalog?.source==='api-static'?'No verificado (modo API)':report.checks.find(c=>c.id==='catalog')?.status??'No verificado',source:field.source};
   if(id==='component.ytk'&&report.ytkComponent){const c=report.ytkComponent;return {value:c.managed,source:'Catálogo '+c.catalog.version,status:c.catalog.installationAllowed?'Aprobación requerida':'Bloqueado: confianza/compatibilidad pendientes'};}
+  if(id==='component.maintenance')return {value:'Seleccionar acción',source:field.source,status:'Requiere releases aprobadas; cambio de versión sin migrar el esquema'};
   if(id==='component.registration'&&report.ytkComponent)return {value:report.ytkComponent.registration,source:field.source,status:'Requiere release compatible con init y standalone MCP'};
   if(id==='registry.memory'&&report.ytkComponent){
     const c=report.ytkComponent;
@@ -87,7 +88,7 @@ export function canInherit(field:SettingsField){return field.editor==='provider'
 export function createSettingsEditor(field:SettingsField,report?:DoctorReport):SettingsEditor|undefined{
   if(!canEdit(field))return undefined;
   let choices:readonly string[]=[];
-  if(field.editor==='component')choices=field.id==='component.registration'?['omit','configure','probe']:field.id==='component.capture'?['omit','capture']:['omit','install'];
+  if(field.editor==='component')choices=field.id==='component.registration'?['omit','configure','probe']:field.id==='component.capture'?['omit','capture']:field.id==='component.maintenance'?['omit','check-updates','backup','list-backups','restore','update','rollback','uninstall']:['omit','install'];
   if(field.editor==='credential')choices=['check','set','remove'];
   if(field.editor==='auth')choices=['pi-subscription','api-key','--inherit'];
   const auth=report?.settings?.authentication;
@@ -123,6 +124,7 @@ export function settingsArgs(field:SettingsField,value:string):string[]{
   if(!canEdit(field))throw new Error('Opción no editable todavía.');
   if(value==='--inherit'&&!canInherit(field))throw new Error('Esta opción no admite herencia.');
   if(field.editor==='component'){
+    if(field.id==='component.maintenance'&&['check-updates','backup','list-backups','restore','update','rollback','uninstall'].includes(value))return ['component',value,'ytk-memory'];
     if(field.id==='component.capture'&&value==='capture')return ['memory','capture','--guided'];
     if(field.id==='component.registration'&&(value==='configure'||value==='probe'))return ['component',value==='configure'?'register':'probe','ytk-memory'];
     if(field.id!=='component.ytk'||value!=='install')throw new Error('Elegí una acción válida o salir con Esc.');
