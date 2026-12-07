@@ -86,8 +86,8 @@ export function historyLines(s:TuiSession):string[]{
   return lines;
 }
 export function metricLines(s:TuiSession):string[]{
-  const days=windows[s.windowIndex],lines=['MÉTRICAS · historial local del usuario','Ventana: '+(days===null?'todos los archivos':days+' días'),
-    'F5 actualizar | F6 ventana | F7 JSON | F8 OTLP local | F9 enviar OTLP'];
+  const days=windows[s.windowIndex],lines=['MÉTRICAS · historial local del usuario',s.metricsDetail?'Detalle de una ejecución · F5 volver a la muestra':'Ventana: '+(days===null?'todos los archivos':days+' días'),
+    ...(s.metricsDetail?[]:['↑↓ traza | Enter detalle | F5 actualizar','F6 ventana | F7 JSON | F8 OTLP local | F9 enviar OTLP'])];
   if(s.exportEditing)lines.push('Ingresá endpoint explícito /v1/metrics; el dominio pedirá aprobación.');
   const h=s.metrics;
   if(!h){lines.push(s.queries.metrics?.truncated?'[Inicio omitido por límite local]':'',s.queries.metrics?.text??'Sin consulta. F5 para cargar.');return lines;}
@@ -116,7 +116,7 @@ export function metricLines(s:TuiSession):string[]{
       'Verificación: '+shown(w.verification.supported)+'/'+shown(w.verification.total)+' criterios respaldados (muestra).');
   }else lines.push('Sin cobertura schema 3.');
   lines.push('', 'TRAZAS DE LA MUESTRA');
-  for(const row of r.traces)lines.push(row.integrity+' · '+row.runId+' · '+(row.mode??'?')+' · '+(row.requestStatus??'sin estado')+(row.failureCode?' · '+row.failureCode:''));
+  for(const [index,row] of r.traces.entries())lines.push((!s.metricsDetail&&index===s.metricsTraceIndex?'> ':'  ')+row.integrity+' · '+row.runId+' · '+(row.mode??'?')+' · '+(row.requestStatus??'sin estado')+(row.failureCode?' · '+row.failureCode:''));
   lines.push('Muestras históricas; no sumar períodos superpuestos ni inferir costes.');
   return lines;
 }
@@ -153,6 +153,13 @@ export function settingsLines(s:TuiSession):string[]{
     const role=section.label==='Modelos'?s.doctor?.settings?.roles.find(r=>r.role===(field.id==='provider'?'default':field.id.split('.')[1])):undefined;
     lines.push((state.editor?'EDITAR':'Opción '+(state.field+1)+'/'+fields.length)+': '+safeText(field.label),(role?.status==='error'?'Candidato (bloqueado): ':'Efectivo: ')+safeText(info.value),'Origen: '+safeText(info.source));
     if(info.stored!==undefined)lines.push('Guardado (usuario): '+safeText(info.stored));
+    if(section.label==='Telemetría'){
+      const status=s.doctor?.checks.find(c=>c.id==='telemetry');
+      if(status)lines.push('Telemetría efectiva: '+safeText(status.message));
+      lines.push('Vista Métricas: consulta local, selección de traza, exportación JSON/OTLP con gate para envío.');
+    }
+    if(section.label==='Workflows')lines.push('Ruta inicial solo al reabrir TUI sin flags; direct/auto/plan. Task/SDD, contexto y permisos siguen explícitos.');
+    if(section.label==='Apariencia')lines.push('Título y color se aplican al reabrir; NO_COLOR prevalece.');
     if(section.label==='Modelos'){
       const a=s.doctor?.settings?.authentication;
       if(a)lines.push('Auth: '+a.mode+' | vínculo API: '+safeText(a.boundProvider??'ninguno'));
