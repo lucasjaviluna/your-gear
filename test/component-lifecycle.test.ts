@@ -33,7 +33,7 @@ function fixture(t:{after:(fn:()=>void)=>void}){
 test('production maintenance blocks before approval and native operations without compatible release',async t=>{
   const f=fixture(t);
   const ports={...f.ports,approve:async()=>assert.fail('unexpected approval'),ask:async()=>assert.fail('unexpected prompt')};
-  for(const action of ['backup','restore','list-backups','update','rollback','migrate-copy','migrate-activate','activate-copy','rollback-data','uninstall'] as const)
+  for(const action of ['backup','restore','list-backups','update','rollback','migrate-copy','migrate-activate','activate-copy','rollback-data','reattach','uninstall'] as const)
     assert.equal((await maintainYtk(action,ports,undefined,f.run)).status,'blocked');
   assert.equal((await maintainYtk('check-updates',ports)).status,'checked');
   assert.equal(f.calls.length,0);
@@ -309,4 +309,17 @@ test('detach works while suspended without trusted binaries; preserves other reg
   assert.deepEqual(JSON.parse(readFileSync(detached.receipt,'utf8')).before,JSON.parse(f.raw).workspaces[f.cwd]);
   assert.equal(readFileSync(policy,'utf8'),denied);
   assert.equal(readFileSync(f.database,'utf8'),'original');assert.equal(readFileSync(f.command,'utf8'),'binary');assert.equal(f.calls.length,0);
+});
+
+test('reattach uses an exact detached workspace intent and validates pin/doctor, never overwrites current registration',async t=>{
+  const f=cutoverFixture(t);if(!f)return;
+  const detached=await maintainYtk('detach',f.ports,undefined,f.run);
+  assert.ok(detached.receipt);
+  const ports={...f.ports,ask:f.ask(basename(detached.receipt))};
+  const attached=await maintainYtk('reattach',ports,f.pins[0],f.run,f.pins);
+  assert.equal(attached.status,'reattached');assert.deepEqual(f.calls,['storage-doctor']);
+  assert.deepEqual(JSON.parse(readFileSync(f.registry,'utf8')).workspaces,{[f.cwd]:f.entry});
+  assert.equal((await maintainYtk('reattach',f.ports,f.pins[0],f.run,f.pins)).status,'blocked');
+  const other=join(f.root,'other');mkdirSync(other);
+  assert.equal((await maintainYtk('reattach',{...f.ports,cwd:other},f.pins[0],f.run,f.pins)).status,'blocked');
 });
