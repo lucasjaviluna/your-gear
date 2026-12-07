@@ -4,7 +4,7 @@ import {basename,dirname,isAbsolute,join} from 'node:path';
 import {directory,readConfigSnapshot,type Snapshot} from '../configuration/file.ts';
 import {readMemoryConfig} from '../memory/config.ts';
 import {probeCapability} from '../connectors/probe.ts';
-import {requireConnectorEnabled} from '../connectors/policy.ts';
+import {requireMemoryEnabled} from '../connectors/policy.ts';
 import {acquireWorkspaceLock} from '../reliability/workspace-lock.ts';
 import {initializeStorage,storageArgs,type StorageIntent,type StorageSelection} from './storage-contract.ts';
 import {approvedStorageRelease,assertTrustedStorageBinary,runNativeStorage,type StorageRelease} from './storage-native.ts';
@@ -85,11 +85,11 @@ export async function registerYtk(ports:Ports,release:StorageRelease|undefined=a
   const pin=Object.freeze({...release});
   if(!ports.interactive)return {status:'blocked' as const,reason:'Registro requiere terminal interactiva.'};
   const {agentDir,signal}=ports;
-  check(signal);requireConnectorEnabled(agentDir,'memory');
+  check(signal);requireMemoryEnabled(agentDir,ports.cwd);
   if(!isAbsolute(agentDir)||!directory(agentDir,true))throw failure();
   const cwd=realpathSync(ports.cwd),before=readConfigSnapshot(agentDir,'memory.json'),current=registry(before);
   const prior=Object.hasOwn(current.workspaces,cwd)?entry(current.workspaces[cwd]):undefined;
-  const assertRegistry=()=>{check(signal);requireConnectorEnabled(agentDir,'memory');
+  const assertRegistry=()=>{check(signal);requireMemoryEnabled(agentDir,ports.cwd);
     if(realpathSync(ports.cwd)!==cwd||!same(before,readConfigSnapshot(agentDir,'memory.json')))throw failure();};
   const ask=async(description:string)=>{assertRegistry();const answer=await ports.ask(description);assertRegistry();return answer.trim();};
   let command:string,selection:StorageSelection,intent:StorageIntent;
@@ -164,7 +164,7 @@ export async function registerYtk(ports:Ports,release:StorageRelease|undefined=a
 export async function probeRegisteredYtk(ports:Ports){
   const pin=approvedStorageRelease();
   if(!pin)return {status:'blocked' as const,reason:'Falta release YTK firmado y compatible con standalone MCP.'};
-  check(ports.signal);requireConnectorEnabled(ports.agentDir,'memory');
+  check(ports.signal);requireMemoryEnabled(ports.agentDir,ports.cwd);
   const config=readMemoryConfig(ports.cwd,ports.agentDir);
   if(!config?.standalone)return {status:'blocked' as const,reason:'Primero configurá el registro standalone del workspace.'};
   assertTrustedStorageBinary(config.command,pin);
