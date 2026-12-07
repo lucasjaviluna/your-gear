@@ -1,8 +1,8 @@
 // Local release decision aid, not a signature, attestation or publishing tool.
 export const requirements=Object.freeze([
-  ['ci','automated'],['package-rollback','automated'],['security-inventory','automated'],['resource-stress','automated'],['component-native-fixture','automated'],
+  ['ci','automated'],['package-rollback','automated'],['security-inventory','automated'],['resource-stress','automated'],['component-native-fixture','automated'],['configuration-regression','automated'],
   ['direct-subscription','pilot'],['a7-human-task','pilot'],['classifier-expanded','pilot'],['sdd-requirements','pilot'],
-  ['auto-routing','pilot'],['mcp-lifecycle','pilot'],['ytk-recovery','pilot'],['component-manager-pilot','pilot'],['memory-quality','pilot'],
+  ['auto-routing','pilot'],['mcp-lifecycle','pilot'],['ytk-recovery','pilot'],['component-manager-pilot','pilot'],['configuration-onboarding-pilot','pilot'],['memory-quality','pilot'],
   ['rag-lab','pilot'],['recovery-locks','pilot'],['retry-budget','pilot'],['telemetry-collector','pilot'],
   ['windows-terminal','pilot'],['linux-terminal','pilot'],['macos-terminal','pilot'],['vscode-terminal','pilot'],
   ['installed-upgrade-rollback','pilot'],['advisories-reviewed','review'],['isolation-reviewed','review'],

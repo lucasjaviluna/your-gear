@@ -29,7 +29,8 @@ function supportedNode(version:string){
 export function readDeveloperSettings(location:Environment){
   const {user,project,merged,userPresent,projectPresent}=readSettingsSources(location.cwd,location.agentDir);
   const storedLabel=(value:string|undefined,max=128)=>value===undefined?null:safeLabel(value,max)?value:undefined;
-  const stored={provider:storedLabel(user.provider,64),models:modelRoles.map(role=>({role,value:storedLabel(role==='default'?user.model:user.agents?.[role]?.model)})),roleProviders:modelRoles.filter(role=>role!=='default').map(role=>({role,value:storedLabel(user.agents?.[role]?.provider,64)}))};
+  const storedView=(settings:typeof user)=>({provider:storedLabel(settings.provider,64),models:modelRoles.map(role=>({role,value:storedLabel(role==='default'?settings.model:settings.agents?.[role]?.model)})),roleProviders:modelRoles.filter(role=>role!=='default').map(role=>({role,value:storedLabel(settings.agents?.[role]?.provider,64)}))});
+  const stored=storedView(user),projectStored=storedView(project);
   const provider=resolveProviderPreference(location.env,user,project);
   const providerCandidate={value:safeLabel(provider.value,64)?provider.value:null,source:provider.source};
   const auth=readAuthPreference(location.agentDir),authentication=resolveAuthPreference(location.env,auth);
@@ -45,7 +46,7 @@ export function readDeveloperSettings(location:Environment){
       return {role,...details,status:config.modelId?'configured':'automatic',provider:config.provider,model:config.modelId??null};
     }catch(error){return {role,...details,status:'error',failureCode:describeFailure(error).code};}
   });
-  return {userPresent,projectPresent,roles,stored,providerCandidate,authentication,credentialStore:{backend:credentialStore?.backend??null,maxSecretBytes:credentialStore?.maxSecretBytes??null,status:credentialStore?'not-checked' as const:'unavailable' as const,pendingCredential},
+  return {userPresent,projectPresent,roles,stored,projectStored,providerCandidate,authentication,credentialStore:{backend:credentialStore?.backend??null,maxSecretBytes:credentialStore?.maxSecretBytes??null,status:credentialStore?'not-checked' as const:'unavailable' as const,pendingCredential},
     authMode:authentication.mode,apiKeyConfigured:authentication.apiKeyConfigured};
 }
 /** Local diagnostic is independent of model credentials and budgets. Optional catalog

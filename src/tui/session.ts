@@ -427,14 +427,18 @@ export class TuiSession{
   }
   async saveSettingsValue(value:string,inherit=false){
     const s=this.settingsCenter,e=s?.editor;if(!s||!e||this.active||this.gate||this.closed)return;
-    if(e.field.editor==='component'&&!inherit&&e.choices[e.index]==='omit'){s.editor=undefined;this.setNotice('Instalación omitida; configuración conservada.');return;}
+    if((e.field.editor==='component'||e.field.editor==='portable')&&!inherit&&e.choices[e.index]==='omit'){s.editor=undefined;this.setNotice(e.field.editor==='portable'?'Portabilidad omitida; configuración conservada.':'Instalación omitida; configuración conservada.');return;}
     let args:string[];
     try{if(inherit&&!canInherit(e.field))throw new Error('Esta opción no admite herencia.');args=settingsArgs(e.field,inherit?'--inherit':e.choices.length?e.choices[e.index]:value);}
     catch(error){this.settingsError=error instanceof Error?error.message:'Valor inválido.';this.notify();return;}
     s.editor=undefined;this.settingsError='';this.doctor=undefined;this.componentInstall=undefined;this.componentPhase=undefined;this.componentRegistration=undefined;this.componentMaintenance=undefined;this.memoryCapture=undefined;this.notify();
     const result=await this.query(args,'settings');
     if(this.closed||this.settingsCenter!==s||this.active)return result;
-    if(e.field.id==='component.capture'){
+    if(e.field.editor==='portable'){
+      if(result?.exitCode===0)this.setNotice('Portabilidad procesada. Revisá resultado local; F5 actualiza diagnóstico.');
+      else{this.settingsError='Portabilidad no aplicada o cancelada. Revisá resultado.';this.notify();}
+    }
+    else if(e.field.id==='component.capture'){
       const observed=this.memoryCapture as Payload<'memory-capture'>|undefined;
       if(observed?.status==='stored'&&result?.exitCode===0)this.setNotice('Nota técnica guardada y confirmada por lectura.');
       else{this.settingsError='Nota no confirmada. Revisá estado antes de repetir; no se hará replay.';this.notify();}
