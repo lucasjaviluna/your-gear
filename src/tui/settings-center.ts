@@ -13,7 +13,7 @@ export const sections=[
   {label:'Autenticación',ids:['auth.mode','auth.apiKey','auth.pi','auth.provider']},
   {label:'Modelos',ids:descriptors.filter(e=>e.group==='models').map(e=>e.id)},
   {label:'MCP',ids:['connector.mcp','connector.mcpServers','registry.mcp','execution.tools']},
-  {label:'Agent Memory',ids:['connector.memory','component.ytk','registry.memory','component.registration','connector.memoryWorkspace','execution.memory']},
+  {label:'Agent Memory',ids:['connector.memory','component.ytk','registry.memory','component.registration','connector.memoryWorkspace','connector.memoryBootstrap','connector.memoryCheckpoints','component.capture','execution.memory']},
   {label:'RAG',ids:['connector.rag','registry.rag','execution.rag']},
   {label:'SDD / OpenSpec',ids:['connector.sdd','execution.sdd']},
   {label:'Workflows',ids:['execution.route','execution.session','execution.context','execution.evidence']},
@@ -68,12 +68,13 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   if(id==='component.registration'&&report.ytkComponent)return {value:report.ytkComponent.registration,source:field.source,status:'Requiere release compatible con init y standalone MCP'};
   if(id==='registry.memory'&&report.ytkComponent){
     const c=report.ytkComponent;
-    return {value:c.registration,source:field.source+' (solo configuración)',status:'Binario: '+c.managed+'; selección: '+c.selection+'; candidato '+c.catalog.version+'; versión no verificada; instalación bloqueada'};
+    return {value:c.registration,source:field.source+' (solo configuración)',status:'Binario: '+c.managed+'; selección: '+c.selection+'; candidato '+c.catalog.version+'; recibo '+(report.ytkMaintenance?.receipt??'no inspeccionado')+'; versión no verificada; instalación y mantenimiento bloqueados'};
   }
-  const kind=field.server?'mcp':id==='connector.memoryWorkspace'?'memory':id.split('.')[1];
+  const offer=id==='connector.memoryBootstrap'?'bootstrap':id==='connector.memoryCheckpoints'?'checkpoints':undefined;
+  const kind=field.server?'mcp':id==='connector.memoryWorkspace'||offer?'memory':id.split('.')[1];
   if(kind==='memory'||kind==='mcp'||kind==='sdd'||kind==='rag'){
     const status=field.server?report.connectors?.mcp.servers.find(s=>s.name===field.server)?.status:report.connectors?.[kind].status;
-    const policy=report.connectorPolicy?.find(r=>r.kind===kind&&r.server===field.server&&Boolean(r.workspace)===(id==='connector.memoryWorkspace'));
+    const policy=report.connectorPolicy?.find(r=>r.kind===kind&&r.server===field.server&&Boolean(r.workspace)===(id==='connector.memoryWorkspace')&&r.offer===offer);
     if(field.editor==='connector'&&field.kind==='boolean'&&policy)return {value:policy.enabled?'on':'off',source:policy.source,stored:policy.stored===null?'Heredado':policy.stored?'on':'off',status:status??'No inspeccionado',override:policy.source==='global-deny'};
     if(status)return {value:status,source:field.source+' (solo configuración)'};
   }
@@ -86,7 +87,7 @@ export function canInherit(field:SettingsField){return field.editor==='provider'
 export function createSettingsEditor(field:SettingsField,report?:DoctorReport):SettingsEditor|undefined{
   if(!canEdit(field))return undefined;
   let choices:readonly string[]=[];
-  if(field.editor==='component')choices=field.id==='component.registration'?['omit','configure','probe']:['omit','install'];
+  if(field.editor==='component')choices=field.id==='component.registration'?['omit','configure','probe']:field.id==='component.capture'?['omit','capture']:['omit','install'];
   if(field.editor==='credential')choices=['check','set','remove'];
   if(field.editor==='auth')choices=['pi-subscription','api-key','--inherit'];
   const auth=report?.settings?.authentication;
@@ -107,7 +108,8 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
   else if(field.editor==='role-provider')saved=report?.settings?.stored?.roleProviders?.find(r=>r.role===field.id.slice(9))?.value;
   else if(field.editor==='model')saved=report?.settings?.stored?.models.find(r=>r.role===field.id.slice(6))?.value;
   else if(field.editor==='connector'){
-    const row=report?.connectorPolicy?.find(r=>r.kind===(field.server?'mcp':field.id==='connector.memoryWorkspace'?'memory':field.id.slice('connector.'.length))&&r.server===field.server&&Boolean(r.workspace)===(field.id==='connector.memoryWorkspace'));
+    const offer=field.id==='connector.memoryBootstrap'?'bootstrap':field.id==='connector.memoryCheckpoints'?'checkpoints':undefined;
+    const row=report?.connectorPolicy?.find(r=>r.kind===(field.server?'mcp':field.id==='connector.memoryWorkspace'||offer?'memory':field.id.slice('connector.'.length))&&r.server===field.server&&Boolean(r.workspace)===(field.id==='connector.memoryWorkspace')&&r.offer===offer);
     if(row)saved=row.stored===null?null:row.stored?'on':'off';
   }
   const initial=saved??'';
@@ -121,6 +123,7 @@ export function settingsArgs(field:SettingsField,value:string):string[]{
   if(!canEdit(field))throw new Error('Opción no editable todavía.');
   if(value==='--inherit'&&!canInherit(field))throw new Error('Esta opción no admite herencia.');
   if(field.editor==='component'){
+    if(field.id==='component.capture'&&value==='capture')return ['memory','capture','--guided'];
     if(field.id==='component.registration'&&(value==='configure'||value==='probe'))return ['component',value==='configure'?'register':'probe','ytk-memory'];
     if(field.id!=='component.ytk'||value!=='install')throw new Error('Elegí una acción válida o salir con Esc.');
     return ['component','install','ytk-memory'];
@@ -159,6 +162,7 @@ export function settingsArgs(field:SettingsField,value:string):string[]{
     if(!modelRoles.some(r=>r===role)||value!=='--inherit'&&!safeLabel(value))throw new Error('Identificador de modelo inválido.');
     return ['config','model',role,value];
   }
+  if(['connector.memoryBootstrap','connector.memoryCheckpoints'].includes(field.id)&&['on','off','--inherit'].includes(value))return ['config','connector',field.id.slice('connector.'.length),value];
   if(field.id==='connector.memoryWorkspace'&&['on','off','--inherit'].includes(value))return ['config','connector','memory',value,'--workspace'];
   const kind=field.server?'mcp':field.id.slice('connector.'.length);
   if(!['memory','mcp','sdd','rag'].includes(kind)||!['on','off','--inherit'].includes(value)||field.server&&!connectorIdentifier(field.server))throw new Error('Selección de conector inválida.');

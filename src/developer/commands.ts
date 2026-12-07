@@ -11,7 +11,7 @@ import {configurationSchema} from '../configuration/catalog.ts';
 import {validSecret,MAX_SECRET,type CredentialStore} from '../configuration/credential-store.ts';
 import {readAuthPreference,parseAuthPreference,resolveAuthPreference,assertAuthProvider,validAuthProvider,type AuthPreference} from '../configuration/authentication.ts';
 
-const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models|--api-catalog] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER|--inherit | config role-provider ROLE PROVIDER|--inherit | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME] | config connector memory on|off|--inherit --workspace');
+const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models|--api-catalog] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER|--inherit | config role-provider ROLE PROVIDER|--inherit | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME] | config connector memory on|off|--inherit --workspace | config connector memoryBootstrap|memoryCheckpoints on|off|--inherit');
 type Ports=Environment&{signal:AbortSignal;onComponentPhase?:(phase:InstallPhase)=>void;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
   askSecret?:(description:string)=>Promise<string>;credentialStore?:CredentialStore;
   catalog?:()=>Promise<ModelCatalog<BasicModel>>;apiCatalog?:()=>Promise<ModelCatalog<BasicModel>>};
@@ -174,6 +174,12 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
     return {output:{status,effective,next:'your-gear doctor --models (Pi) o --api-catalog (API, local)',note:'Preferencias de usuario; proyecto/entorno pueden prevalecer. No se ha comprobado disponibilidad ni cambiado autenticación.'},exitCode:status==='rejected'?1:0};
   }
   if(args[0]==='connector'){
+    if(args.length===3&&['memoryBootstrap','memoryCheckpoints'].includes(args[1])&&['on','off','--inherit'].includes(args[2])){
+      const key=args[1] as 'memoryBootstrap'|'memoryCheckpoints',before=readConfigSnapshot(ports.agentDir,'connectors.json'),policy=policyFrom(before);
+      const updated={...policy};if(args[2]==='--inherit')delete updated[key];else updated[key]=args[2]==='on';
+      const status=await commitPreference({...ports,name:'connectors.json',before,next:updated});
+      return {output:{status,preference:key,note:'Solo ofrece operaciones con aprobaciones separadas; no concede permiso ni cambia la política de memoria.'},exitCode:status==='rejected'?1:0};
+    }
     const kind=args[1] as ConnectorKind,name=args[3],flag=args[2];
     if(kind==='memory'&&name==='--workspace'&&args.length===4&&['on','off','--inherit'].includes(flag)){
       const key=memoryWorkspaceKey(ports.cwd);

@@ -6,6 +6,8 @@ export type ConnectorKind = 'memory' | 'mcp' | 'sdd' | 'rag';
 export type ConnectorPolicy = Readonly<{
   schema: 1;
   memory?: boolean;
+  memoryBootstrap?: boolean;
+  memoryCheckpoints?: boolean;
   memoryWorkspaces?: Readonly<Record<string, boolean>>;
   mcp?: boolean;
   sdd?: boolean;
@@ -35,8 +37,8 @@ export function parseConnectorPolicy(raw:string):ConnectorPolicy {
   let value: unknown;
   try { value = JSON.parse(raw); } catch { throw invalid(); }
   if (!isRecord(value) || value.schema !== 1 ||
-      Object.keys(value).some(key => !['schema','memory','mcp','sdd','rag','mcpServers','memoryWorkspaces'].includes(key))) throw invalid();
-  for (const key of ['memory','mcp','sdd','rag'] as const) {
+      Object.keys(value).some(key => !['schema','memory','mcp','sdd','rag','mcpServers','memoryWorkspaces','memoryBootstrap','memoryCheckpoints'].includes(key))) throw invalid();
+  for (const key of ['memory','mcp','sdd','rag','memoryBootstrap','memoryCheckpoints'] as const) {
     if (Object.hasOwn(value,key) && typeof value[key] !== 'boolean') throw invalid();
   }
   if (Object.hasOwn(value,'mcpServers') && (!isRecord(value.mcpServers) ||
@@ -83,4 +85,14 @@ export function editMemoryWorkspace(policy:ConnectorPolicy,cwd:string,flag:'on'|
   if(flag==='--inherit')delete map[key];else map[key]=flag==='on';
   const {memoryWorkspaces:_,...rest}=policy;
   return Object.keys(map).length?{...rest,memoryWorkspaces:map}:rest;
+}
+
+/** Offering an operation is not permission to execute it. Defaults manual.
+ * A deny or malformed policy cannot be overridden by assistance preferences. */
+export function memoryOffers(agentDir:string,cwd:string){
+  try{
+    const policy=readConnectorPolicy(agentDir);
+    const enabled=memoryEnabled(policy,cwd);
+    return {bootstrap:enabled&&policy.memoryBootstrap===true,checkpoints:enabled&&policy.memoryCheckpoints===true};
+  }catch{return {bootstrap:false,checkpoints:false};}
 }

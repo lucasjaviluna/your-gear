@@ -12,6 +12,7 @@ export async function createToolFreeSession(options: Pick<Options, 'cwd' | 'agen
   const settingsManager = SettingsManager.inMemory({ defaultTools: [], retry: controlledPiRetrySettings(), cacheWarming:'off', compaction:{enabled:false} });
   const loader = new DefaultResourceLoader({
     cwd, agentDir, settingsManager, systemPrompt,
+    appendSystemPromptOverride:()=>[],
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
     extensionFactories: [pi => { pi.on('tool_call', async () => ({ block: true, reason: 'El agente no puede usar herramientas.' })); }],
   });
