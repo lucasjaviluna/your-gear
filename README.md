@@ -620,3 +620,7 @@ Desde Wizard al finalizar F8, o Settings → Agent Memory → Instalar YTK Memor
 ### Mantenimiento YTK (9.D.5.F.1)
 
 Doctor (incluido JSON) y Settings → Agent Memory → registro muestran el estado del recibo y su consistencia con el binario administrado del candidato fijo. La lectura local es acotada; no ejecuta YTK, lee SQLite ni inspecciona binarios externos. Un recibo coincidente es mutable y no constituye firma, autorización o comprobación de actualización. Backup, actualización, rollback y desinstalación gestionados permanecen pendientes y bloqueados; no se modifican datos ni preferencias.
+
+### Mantenimiento YTK (9.D.5.F.2–F.4)
+
+Settings → Agent Memory → Mantenimiento YTK (omit por defecto) o `your-gear component ACTION ytk-memory` con check-updates, backup, list-backups, restore, update, rollback, uninstall. Check-updates consulta catálogo local, no disponibilidad remota. Backup nativo de DB completa (no filtrado por proyecto) y restore a archivo nuevo sin registro automático. Update/rollback de versiones administradas exige pins aprobados, backup, doctor de ambos binarios con esquema compatible y aprobación de cambio de registro; no migra datos ni sobrescribe DB. Uninstall retira slot sin referencias conservando archivos, no borra DB/backups; confirmar ausencia de uso externo. No hay releases aprobados de mantenimiento ni piloto real, por lo que las operaciones reales siguen bloqueadas. Migración de esquema y aceptación pendientes. Ver [Hito 9](docs/milestones/milestone-9.md).
