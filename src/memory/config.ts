@@ -1,7 +1,7 @@
 import {realpathSync,statSync} from 'node:fs';
 import {isAbsolute} from 'node:path';
 import {readConfigSnapshot} from '../configuration/file.ts';
-import { connectorEnabled, readConnectorPolicy } from '../connectors/policy.ts';
+import { memoryEnabled, readConnectorPolicy } from '../connectors/policy.ts';
 
 export type MemoryConfig = { command: string; project: string; database: string; area?: string; standalone?: true; cwd: string };
 function object(value: unknown): value is Record<string, unknown> {
@@ -11,7 +11,7 @@ const safe = (value: unknown, max: number): value is string => typeof value === 
 
 /** Only user-owned configuration can authorize a binary and an exact workspace scope. */
 export function readMemoryConfig(cwd: string, agentDir: string): MemoryConfig | undefined {
-  if (!connectorEnabled(readConnectorPolicy(agentDir),'memory')) return undefined;
+  if (!memoryEnabled(readConnectorPolicy(agentDir),cwd)) return undefined;
   let raw:string|null;
   try{raw=readConfigSnapshot(agentDir,'memory.json').raw;}
   catch{throw new Error('No se pudo leer memory.json.');}
