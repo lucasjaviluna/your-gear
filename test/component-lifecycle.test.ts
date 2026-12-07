@@ -86,3 +86,48 @@ test('retire moves only a verified managed slot, and protects all registry refer
   assert.equal(readFileSync(f.database,'utf8'),'original');assert.equal(readFileSync(f.registry,'utf8'),f.raw);
   assert.equal(readFileSync(f.command,'utf8'),'binary');
 });
+
+test('approved managed version transition uses backup, two doctors and registry-only switch; rollback preserves the same DB',async t=>{
+  const f=fixture(t),target=ytkCatalog().target;
+  if(!target){t.skip('unsupported target');return;}
+  const pins=['0.1.13','0.1.14'].map(version=>{
+    const slot=join(f.agentDir,'components','ytk-memory',version),binary=join(slot,target.binary);
+    mkdirSync(slot,{recursive:true,mode:0o700});
+    const text='binary-'+version,binarySha256=createHash('sha256').update(text).digest('hex');
+    writeFileSync(binary,text,{mode:0o700});
+    writeFileSync(join(slot,'installation.json'),JSON.stringify({schema:1,version,platform:target.platform,arch:target.arch,
+      binary:target.binary,binarySha256,archiveSha256:'a'.repeat(64),publicKeySha256:'b'.repeat(64)}),{mode:0o600});
+    return {...f.pin,version,binarySha256};
+  });
+  const bin=(version:string)=>join(f.agentDir,'components','ytk-memory',version,target.binary);
+  const entry={provider:'ytk',command:bin('0.1.13'),database:f.database,project:'demo',standalone:true};
+  const other={provider:'ytk',command:f.command,database:f.database,project:'other'};
+  writeFileSync(f.registry,JSON.stringify({workspaces:{[f.cwd]:entry,other}}));
+  const calls:string[]=[];
+  const run=async(command:string,_cwd:string,args:readonly string[])=>{
+    calls.push(args[0]+':'+command);
+    const value=(key:string)=>args[args.indexOf(key)+1];
+    if(args[0]==='storage-backup'){
+      const destination=value('--to');writeFileSync(destination,'original',{flag:'wx',mode:0o600});
+      return JSON.stringify({schema:1,operation:'storage-backup',status:'backed-up',projectId:'demo',database:f.database,destination});
+    }
+    assert.equal(args[0],'storage-doctor');
+    return JSON.stringify({schema:1,operation:'storage-doctor',status:'ready',projectId:'demo',database:f.database});
+  };
+  const updated=await maintainYtk('update',{...f.ports,ask:async()=>'0.1.14'},pins[0],run,pins);
+  assert.equal(updated.status,'updated');assert.equal(updated.version,'0.1.14');assert.ok(updated.backup);
+  assert.deepEqual(calls,['storage-backup:'+bin('0.1.13'),'storage-doctor:'+bin('0.1.13'),'storage-doctor:'+bin('0.1.14')]);
+  assert.deepEqual(JSON.parse(readFileSync(f.registry,'utf8')).workspaces,{[f.cwd]:{...entry,command:bin('0.1.14')},other});
+  assert.equal(readFileSync(f.database,'utf8'),'original');
+  const rolled=await maintainYtk('rollback',{...f.ports,ask:async()=>'0.1.13'},pins[1],run,pins);
+  assert.equal(rolled.status,'rolled-back');
+  assert.deepEqual(JSON.parse(readFileSync(f.registry,'utf8')).workspaces,{[f.cwd]:entry,other});
+  const before=readFileSync(f.registry,'utf8');
+  await assert.rejects(maintainYtk('update',{...f.ports,ask:async()=>'0.1.14'},pins[0],async(command,cwd,args)=>{
+    if(args[0]==='storage-doctor'&&command===bin('0.1.14'))return '{}';
+    return run(command,cwd,args);
+  },pins));
+  assert.equal(readFileSync(f.registry,'utf8'),before);
+  assert.equal(readFileSync(f.database,'utf8'),'original');
+  assert.equal(existsSync(bin('0.1.13')),true);assert.equal(existsSync(bin('0.1.14')),true);
+});
