@@ -8,7 +8,9 @@ import { recallForPlanning, parseRecallArgs, assertRecallScope, assertRecallSnap
 import type { MemoryEntry, MemoryProvider } from '../src/memory/provider.ts';
 import { createYtkProvider } from '../src/memory/ytk.ts';
 import { createWorkflowJournal, inspectWorkflow } from '../src/workflow-journal.ts';
-import { generatePlan, type PlanDraft } from '../src/plan.ts';
+import {composeSystemPrompt,directMemoryInput,selectMemoryOffers} from '../src/capability-composition.ts';
+import {memoryWorkspaceKey} from '../src/connectors/policy.ts';
+import { generatePlan, PLANNER_SYSTEM_PROMPT,type PlanDraft } from '../src/plan.ts';
 import type { Assessment } from '../src/assessment.ts';
 
 const row=(id:string,content='Use the existing interface',type='decision',subjectKey='tech:'+id):MemoryEntry=>({id,title:'Technical '+id,content,type,subjectKey});
@@ -198,4 +200,34 @@ test('small remaining budget never truncates memory or sends unapproved data',as
   assert.deepEqual(await recallForPlanning('query',{...f,...p,maxBytes:100,ask:async()=>{gates++;return 's';}}),{status:'empty'});
   assert.equal(gates,1);
   assert.equal(p.calls.at(-1),'close');
+});
+
+test('effective offer matrix across direct, task, SDD and persisted sessions; no historical data in system prompt',async t=>{
+  const f=fixture(t),p=fake([row('a','PRIVATE_HISTORY_MARKER retry')]);
+  assert.deepEqual(selectMemoryOffers(f,'task',{interactive:true}),{bootstrap:false,checkpoints:false});
+  const setPolicy=(extra:object)=>writeFileSync(join(f.agentDir,'connectors.json'),JSON.stringify({schema:1,memoryBootstrap:true,memoryCheckpoints:true,...extra}));
+  setPolicy({});
+  assert.deepEqual(selectMemoryOffers(f,'task',{interactive:true}),{bootstrap:true,checkpoints:true});
+  assert.deepEqual(selectMemoryOffers(f,'sdd',{interactive:true}),{bootstrap:true,checkpoints:true});
+  assert.deepEqual(selectMemoryOffers(f,'direct',{interactive:true}),{bootstrap:true,checkpoints:false});
+  assert.deepEqual(selectMemoryOffers(f,'direct',{interactive:true,persisted:true}),{bootstrap:false,checkpoints:false});
+  assert.deepEqual(selectMemoryOffers(f,'task',{interactive:false}),{bootstrap:false,checkpoints:false});
+  assert.deepEqual(selectMemoryOffers(f,'task',{interactive:true,planningOnly:true,documentSelected:true}),{bootstrap:false,checkpoints:false});
+  assert.equal(selectMemoryOffers(f,'task',{interactive:true,explicitRecall:true}).bootstrap,false);
+  const result=await recallForPlanning('retry',{...f,...p,audience:'direct',ask:async()=> 's'});
+  if(result.status!=='approved')assert.fail('not approved');
+  const snapshot=result.snapshot;
+  for(const role of ['planner','sdd-planner','direct'] as const){
+    const system=composeSystemPrompt(PLANNER_SYSTEM_PROMPT,role,{recall:snapshot});
+    assert.match(system,/memoryRecall/);assert.doesNotMatch(system,/PRIVATE_HISTORY_MARKER/);
+    assert.doesNotMatch(composeSystemPrompt(PLANNER_SYSTEM_PROMPT,role),/memoryRecall|documentContext/);
+  }
+  for(const role of ['classifier','executor','verifier'] as const)assert.equal(composeSystemPrompt('BASE',role,{recall:snapshot}),'BASE');
+  assert.equal(directMemoryInput('request',f), 'request');
+  assert.deepEqual(JSON.parse(directMemoryInput('request',f,snapshot)),{request:'request',memoryRecall:snapshot.entries});
+  setPolicy({memoryWorkspaces:{[memoryWorkspaceKey(f.cwd)]:false}});
+  assert.deepEqual(selectMemoryOffers(f,'direct',{interactive:true}),{bootstrap:false,checkpoints:false});
+  assert.throws(()=>directMemoryInput('request',f,snapshot),/alcance/);
+  setPolicy({memory:false});assert.deepEqual(selectMemoryOffers(f,'sdd',{interactive:true}),{bootstrap:false,checkpoints:false});
+  setPolicy({});assert.deepEqual(selectMemoryOffers(f,'sdd',{interactive:true}),{bootstrap:true,checkpoints:true});
 });
