@@ -25,9 +25,9 @@ Se avanza en Hito 9 tras integración del Hito 8 (PR #56, CI 47320463143), por d
 | 9.D.4 | Configuración completa de proveedores y modelos por agente | PR #74 integrado; CI verde |
 | 9.D.5 | Registro, configuración y diagnóstico de MCP, memoria, RAG y OpenSpec | Aprobado; pendiente |
 | 9.D.6 | Resiliencia, deadlines, reintentos y presupuestos de consumo | Aprobado; pendiente |
-| 9.D.7 | Telemetría, workflows y preferencias visuales | Aprobado; pendiente |
-| 9.D.8 | Ámbitos usuario/proyecto, importación/exportación y restauración segura | Aprobado; pendiente |
-| 9.D.9 | Pruebas integrales, compatibilidad, documentación y aceptación | Aprobado; pendiente |
+| 9.D.7 | Telemetría, workflows y preferencias visuales | Integrado #93; CI verde; piloto pendiente |
+| 9.D.8 | Ámbitos usuario/proyecto, importación/exportación y restauración segura | Implementación en revisión |
+| 9.D.9 | Pruebas integrales, compatibilidad, documentación y aceptación | Automatización/documentación en revisión; piloto pendiente |
 
 ## 9.A — Developer Experience (implementación)
 
@@ -769,3 +769,9 @@ Pruebas: pares que requieren cambio simultáneo, herencia, límites, override in
 Preferencias nuevas tuiDefaultRoute y tuiMetricsWindow en runtime.json user-only con enum estricto, origen/valor efectivo/guardado/herencia (F8), aprobación de antes/después y escritura segura existente. Overrides YOUR_GEAR_TUI_DEFAULT_ROUTE / YOUR_GEAR_TUI_METRICS_WINDOW prevalecen; valor no admitido cae en default seguro y Doctor avisa, sin exponer entrada inválida ni cambiar entorno. No modifica una sesión en curso. Desde Métricas: F5 consulta local, F6 ventana, ↑↓ selecciona traza legible por ID y Enter consulta detalle exacto con telemetry show; F5 vuelve a la muestra. Mientras se muestra detalle no se permite exportar accidentalmente la muestra completa, cambiar ventana o editar endpoint. F7 JSON y F8 OTLP local siguen mostrando agregados, F9 envío requiere endpoint y aprobación explícita; no se guarda destino ni se manda automáticamente. Cuota/retención afectan almacenamiento futuro según servicio existente; retención automática del servicio elimina solo cerradas elegibles. Prune manual y archivo externo inspect siguen CLI avanzada (no incorporar borrado adicional a la UI). No inferir costo ni uso desconocido; gates y política de privacidad vigentes.
 
 Pruebas nuevas: enums, precedencia, herencia, rutas inválidas, flags explícitos, detalle exacto de traza y bloqueo de exportación de muestra en detalle. Piloto pendiente: editar desde Settings, reabrir, comprobar modo inicial/ventana/apariencia, ejecutar tareas reales con y sin SDD según ruta explícita, comprobar trazas solo con opt-in, retención/cuota con fixtures, detalle, rechazo y aprobación OTLP en collector de prueba. No se añade almacenamiento de sesión ni defaults de permiso. CI/merge pendientes; siguiente 9.D.8.
+
+#### 9.D.8 y 9.D.9 — Ámbitos, portabilidad y cierre de desarrollo
+
+9.D.7 integrado (#93, CI 47881154573 verde). Implementación conjunta: Settings Modelos distingue guardado de usuario y proyecto y efectiva precedencia, edición explícita del cwd canónico, proveedor restringido a autenticación autorizada, herencia por campo. General ofrece export/preview/import de bundles schema 1 de runtime seguro o IDs de modelo, selección de ámbito y campos, null = heredar. Export escribe un archivo exclusivo, import valida entrada acotada y resultado completo, preview no modifica, restore usa el mismo gate y bloqueo de escritura existente, detecta cambios concurrentes. Se excluyen credenciales, auth/provider, políticas, registros, rutas, activaciones de telemetría y título libre. No se cambian permisos ni configuración de otros hosts. Un archivo por transacción, no importación masiva de configuración.
+
+[Matriz de aceptación](../configuration-acceptance.md) documenta fuente, formulario/excepción y pruebas; test de inventario impide nuevas entradas sin superficie, tests de portabilidad y scope y smoke instalado. [Pre-production](../pre-production.md) cubre C01–C12, G01–G14 y tareas reales comparables con/sin SDD/memoria, cuatro terminales y evidencia. Readiness agrega configuration-regression y configuration-onboarding-pilot. No se ejecutaron pilotos ni se promovieron releases/pins YTK, no se declara aceptación real. CI/merge de este corte pendientes. Tras integración, desarrollo 9.D completo en el alcance acordado; aceptación del candidato sigue bloqueante de 10.C.4.
