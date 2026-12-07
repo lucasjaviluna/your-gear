@@ -31,18 +31,21 @@ export async function runMemoryCommand(command: MemoryCommand, options: {
   check();
   if (!accepted) throw new Error('Inicio de memoria no autorizado.');
   // The approval is for this exact configuration, not later registry edits.
-  const current = readMemoryConfig(options.cwd,options.agentDir);
-  if (!current || JSON.stringify(current) !== JSON.stringify(config)) throw new Error('La configuración de memoria cambió durante la aprobación.');
+  const assertCurrent=()=>{
+    check();const current=readMemoryConfig(options.cwd,options.agentDir);
+    if(!current||JSON.stringify(current)!==JSON.stringify(config))throw new Error('La configuración o política de memoria cambió.');
+  };
+  assertCurrent();
   let provider: MemoryProvider | undefined;
   return withConnectorLifecycle({
     signal: options.signal, observe: options.observe,
     start: async () => { provider = await options.connect(config); },
     run: async () => {
-      check();
+      assertCurrent();
       if (command.kind === 'status') return {status:'available',provider:'ytk',project:config.project};
-      if (command.kind === 'list') return {entries:await provider!.list()};
-      if (command.kind === 'search') return {entries:await provider!.search(command.value)};
-      if (command.kind === 'get') return {entry:await provider!.get(command.value)};
+      if (command.kind === 'list'){const entries=await provider!.list();assertCurrent();return {entries};}
+      if (command.kind === 'search'){const entries=await provider!.search(command.value);assertCurrent();return {entries};}
+      if (command.kind === 'get'){const entry=await provider!.get(command.value);assertCurrent();return {entry};}
       throw new Error('Comando de memoria inválido.');
     },
     close: async () => { if (provider) await provider.close(); else return 'uncertain' as const; },
