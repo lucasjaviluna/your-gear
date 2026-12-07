@@ -86,3 +86,20 @@ test('wizard YTK action is explicit, blocked by production catalog and skippable
   assert.equal(existsSync(agentDir),false);
   await s.advanceWizard();assert.equal(s.view,'session');assert.equal(s.wizard,undefined);
 });
+
+test('wizard can request configuration without requiring installation or model execution',async()=>{
+  const calls:string[][]=[];
+  const s=new TuiSession(parseLaunch([]),async(args,p)=>{
+    calls.push([...args]);
+    if(args[0]==='component'){
+      p.observe?.({kind:'presentation',data:{kind:'component-registration',value:{status:'blocked',reason:'Falta release compatible'}}});
+      return {exitCode:1,cleanupFailed:false,cleanupUncertain:false};
+    }
+    return {exitCode:0,cleanupFailed:false,cleanupUncertain:false};
+  });
+  await s.openWizard();s.wizard!.step='finish';
+  await s.wizardRegisterYtk();
+  assert.match(s.wizard?.error??'',/Falta release compatible/);
+  assert.deepEqual(calls,[['doctor','--json'],['component','register','ytk-memory']]);
+  await s.advanceWizard();assert.equal(s.view,'session');
+});
