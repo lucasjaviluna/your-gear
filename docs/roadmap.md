@@ -197,3 +197,7 @@ Por decisión del usuario, se retoma 9.D antes de obtener la aceptación manual 
 ### 9.D.5.C.2/C.3 — Registro nativo y TUI
 
 #83 y YTK #1 integrados con CI verde. Se agrega adapter nativo con pin independiente, registro exacto con gates y locks, UX Wizard/Settings y probe explícito; [YTK PR #2](https://github.com/lucasjaviluna/your-team-knowledge/pull/2) agrega MCP standalone sin config de host. C.2/C.3 en revisión; v0.1.13 carece del nuevo contrato, no hay release aprobado. Sin piloto real ni activación; mantener memoria existente. Próximo D: suspensión/reactivación con política efectiva y conservación de registro/base. Hito 3 manual pendiente.
+
+### 9.D.5.D — Política de memoria por workspace
+
+#84 y YTK #2 integrados con CI verde. D en revisión: política global/local de usuario, deny prevalece, suspensión reversible sin escribir registro/base/binario; estado efectivo en Settings/Doctor y revalidación antes de nuevos usos. No revierte operaciones en vuelo ni cambia composición de prompts; E pendiente. Release YTK aprobado y aceptación real pendientes.

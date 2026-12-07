@@ -13,7 +13,7 @@ export const sections=[
   {label:'Autenticación',ids:['auth.mode','auth.apiKey','auth.pi','auth.provider']},
   {label:'Modelos',ids:descriptors.filter(e=>e.group==='models').map(e=>e.id)},
   {label:'MCP',ids:['connector.mcp','connector.mcpServers','registry.mcp','execution.tools']},
-  {label:'Agent Memory',ids:['connector.memory','component.ytk','registry.memory','component.registration','execution.memory']},
+  {label:'Agent Memory',ids:['connector.memory','component.ytk','registry.memory','component.registration','connector.memoryWorkspace','execution.memory']},
   {label:'RAG',ids:['connector.rag','registry.rag','execution.rag']},
   {label:'SDD / OpenSpec',ids:['connector.sdd','execution.sdd']},
   {label:'Workflows',ids:['execution.route','execution.session','execution.context','execution.evidence']},
@@ -70,10 +70,10 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
     const c=report.ytkComponent;
     return {value:c.registration,source:field.source+' (solo configuración)',status:'Binario: '+c.managed+'; selección: '+c.selection+'; candidato '+c.catalog.version+'; versión no verificada; instalación bloqueada'};
   }
-  const kind=field.server?'mcp':id.split('.')[1];
+  const kind=field.server?'mcp':id==='connector.memoryWorkspace'?'memory':id.split('.')[1];
   if(kind==='memory'||kind==='mcp'||kind==='sdd'||kind==='rag'){
     const status=field.server?report.connectors?.mcp.servers.find(s=>s.name===field.server)?.status:report.connectors?.[kind].status;
-    const policy=report.connectorPolicy?.find(r=>r.kind===kind&&r.server===field.server);
+    const policy=report.connectorPolicy?.find(r=>r.kind===kind&&r.server===field.server&&Boolean(r.workspace)===(id==='connector.memoryWorkspace'));
     if(field.editor==='connector'&&field.kind==='boolean'&&policy)return {value:policy.enabled?'on':'off',source:policy.source,stored:policy.stored===null?'Heredado':policy.stored?'on':'off',status:status??'No inspeccionado',override:policy.source==='global-deny'};
     if(status)return {value:status,source:field.source+' (solo configuración)'};
   }
@@ -107,7 +107,7 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
   else if(field.editor==='role-provider')saved=report?.settings?.stored?.roleProviders?.find(r=>r.role===field.id.slice(9))?.value;
   else if(field.editor==='model')saved=report?.settings?.stored?.models.find(r=>r.role===field.id.slice(6))?.value;
   else if(field.editor==='connector'){
-    const row=report?.connectorPolicy?.find(r=>r.kind===(field.server?'mcp':field.id.slice('connector.'.length))&&r.server===field.server);
+    const row=report?.connectorPolicy?.find(r=>r.kind===(field.server?'mcp':field.id==='connector.memoryWorkspace'?'memory':field.id.slice('connector.'.length))&&r.server===field.server&&Boolean(r.workspace)===(field.id==='connector.memoryWorkspace'));
     if(row)saved=row.stored===null?null:row.stored?'on':'off';
   }
   const initial=saved??'';
@@ -159,6 +159,7 @@ export function settingsArgs(field:SettingsField,value:string):string[]{
     if(!modelRoles.some(r=>r===role)||value!=='--inherit'&&!safeLabel(value))throw new Error('Identificador de modelo inválido.');
     return ['config','model',role,value];
   }
+  if(field.id==='connector.memoryWorkspace'&&['on','off','--inherit'].includes(value))return ['config','connector','memory',value,'--workspace'];
   const kind=field.server?'mcp':field.id.slice('connector.'.length);
   if(!['memory','mcp','sdd','rag'].includes(kind)||!['on','off','--inherit'].includes(value)||field.server&&!connectorIdentifier(field.server))throw new Error('Selección de conector inválida.');
   return ['config','connector',kind,value,...(field.server?[field.server]:[])];

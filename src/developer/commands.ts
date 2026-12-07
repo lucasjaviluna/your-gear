@@ -1,7 +1,7 @@
 import {registerYtk,probeRegisteredYtk} from '../components/memory-registration.ts';
 import {installYtk,type InstallPhase} from '../components/install.ts';
 import {modelRoles,resolveProviderPreference,type ModelRole,type FileSettings} from '../config.ts';
-import {connectorIdentifier,connectorEnabled,type ConnectorKind,type ConnectorPolicy} from '../connectors/policy.ts';
+import {connectorIdentifier,connectorEnabled,editMemoryWorkspace,memoryWorkspacePolicy,memoryEnabled,memoryWorkspaceKey,type ConnectorKind,type ConnectorPolicy} from '../connectors/policy.ts';
 import {readConfigSnapshot,settingsFrom,policyFrom,commitPreference,checkNotCancelled,safeLabel,assertSettingsLabels} from './preferences.ts';
 import {diagnose,formatDoctor,readDeveloperSettings,type Environment} from './doctor.ts';
 import type {BasicModel,ModelCatalog} from '../model-selection.ts';
@@ -11,7 +11,7 @@ import {configurationSchema} from '../configuration/catalog.ts';
 import {validSecret,MAX_SECRET,type CredentialStore} from '../configuration/credential-store.ts';
 import {readAuthPreference,parseAuthPreference,resolveAuthPreference,assertAuthProvider,validAuthProvider,type AuthPreference} from '../configuration/authentication.ts';
 
-const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models|--api-catalog] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER|--inherit | config role-provider ROLE PROVIDER|--inherit | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME]');
+const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models|--api-catalog] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER|--inherit | config role-provider ROLE PROVIDER|--inherit | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME] | config connector memory on|off|--inherit --workspace');
 type Ports=Environment&{signal:AbortSignal;onComponentPhase?:(phase:InstallPhase)=>void;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
   askSecret?:(description:string)=>Promise<string>;credentialStore?:CredentialStore;
   catalog?:()=>Promise<ModelCatalog<BasicModel>>;apiCatalog?:()=>Promise<ModelCatalog<BasicModel>>};
@@ -175,6 +175,17 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
   }
   if(args[0]==='connector'){
     const kind=args[1] as ConnectorKind,name=args[3],flag=args[2];
+    if(kind==='memory'&&name==='--workspace'&&args.length===4&&['on','off','--inherit'].includes(flag)){
+      const key=memoryWorkspaceKey(ports.cwd);
+      const before=readConfigSnapshot(ports.agentDir,'connectors.json'),policy=policyFrom(before);
+      const next=editMemoryWorkspace(policy,ports.cwd,flag as 'on'|'off'|'--inherit');
+      const status=await commitPreference({...ports,name:'connectors.json',before,next,approve:async description=>{
+        const accepted=await ports.approve('Política de memoria del workspace actual (no modifica base ni registro).\n'+JSON.stringify({workspace:ports.cwd,key})+'\n'+description);
+        if(accepted&&memoryWorkspaceKey(ports.cwd)!==key)throw new Error('El workspace cambió durante la aprobación.');
+        return accepted;
+      }});
+      return {output:{status,kind:'memory',scope:'workspace',...memoryWorkspacePolicy(status==='rejected'?policy:next,ports.cwd),note:'Aplica a la próxima solicitud; denegación global prevalece. No inicia YTK ni modifica su base o registro.'},exitCode:status==='rejected'?1:0};
+    }
     if(!['memory','mcp','sdd','rag'].includes(kind)||!['on','off','--inherit'].includes(flag)||args.length!==3&&args.length!==4||
       args.length===4&&(kind!=='mcp'||!connectorIdentifier(name)||name.length>64))throw usage();
     const before=readConfigSnapshot(ports.agentDir,'connectors.json'),policy=policyFrom(before);
@@ -184,7 +195,7 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
       else{const {[kind]:_,...rest}=policy;next=rest;}
     }else next=name?{...policy,mcpServers:{...policy.mcpServers,[name]:flag==='on'}}:{...policy,[kind]:flag==='on'};
     const status=await commitPreference({...ports,name:'connectors.json',before,next});
-    return {output:{status,kind,...(name?{name}:{}),enabled:connectorEnabled(status==='rejected'?policy:next,kind,name),
+    return {output:{status,kind,...(name?{name}:{}),enabled:connectorEnabled(status==='rejected'?policy:next,kind,name),...(kind==='memory'?{workspaceEnabled:memoryEnabled(status==='rejected'?policy:next,ports.cwd)}:{}),
       note:'Solo elegibilidad; no se inicia, registra ni autoriza un conector. RAG es laboratorio sintético.',next:'your-gear connectors list'},exitCode:status==='rejected'?1:0};
   }
   throw usage();
