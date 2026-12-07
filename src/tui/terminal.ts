@@ -7,7 +7,7 @@ import {onboardingState} from '../developer/onboarding.ts';
 import {MAX_SECRET,validSecret} from '../configuration/credential-store.ts';
 import {resolveRuntimePreferences} from '../configuration/runtime-settings.ts';
 import {runApplication} from '../application.ts';
-import {TuiSession,parseLaunch,MAX_PROMPT,safeText,choices} from './session.ts';
+import {TuiSession,parseLaunch,preferredLaunch,MAX_PROMPT,safeText,choices} from './session.ts';
 import {renderShell,terminalTitle,usableViewport,MIN_COLS,MIN_ROWS} from './layout.ts';
 
 function safeInput(text:string){return text.length<=MAX_PROMPT&&!text.includes('\n')&&safeText(text)===text;}
@@ -29,6 +29,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
   let runtimeEnv=resolveRuntimePreferences({},process.env).env;
   if(!launch.preview)try{runtimeEnv=resolveRuntime(join(homedir(),'.your-gear'),process.env).env;}
   catch{stderr.write('Preferencias runtime inválidas; revisá Config / Doctor.\n');}
+  launch=preferredLaunch(launch,args,runtimeEnv.YOUR_GEAR_TUI_DEFAULT_ROUTE);
   const title=terminalTitle(runtimeEnv.YOUR_GEAR_TUI_TITLE),workspace=basename(process.cwd())||'workspace';
   if(launch.preview){
     const session=new TuiSession(launch,async()=>{throw Error('preview only');});
@@ -60,7 +61,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
     const form=session.wizard?'wizard:'+session.wizard.step+':'+session.wizard.manual+':'+!!session.wizard.providerEditing:session.draft?.step??(settingsEditor?'setting:'+settingsEditor.field.id+':'+(settingsEditor.choices.length?'choice':'input'):session.preferencesEditing?'preferences':session.exportEditing?'endpoint':'');
     if(form!==lastForm){lastForm=form;composer.setValue(settingsEditor&&!settingsEditor.choices.length&&safeInput(settingsEditor.initial)?settingsEditor.initial:'');offset=session.settingsCenter||session.wizard?0:undefined;}
     tui.requestRender();
-  });
+  },runtimeEnv.YOUR_GEAR_TUI_METRICS_WINDOW);
   const color=runtimeEnv.NO_COLOR===undefined&&runtimeEnv.YOUR_GEAR_TUI_COLOR!=='0';
   const root:Component={
     render(width:number){
@@ -180,7 +181,9 @@ export async function runTui(args:readonly string[]):Promise<number>{
         else if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.inspectSelected();}
         else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=undefined;session.startRecovery();}
       }else if(session.view==='metrics'){
-        if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.cycleWindow();}
+        if(matchesKey(data,'up')||matchesKey(data,'down')){offset=0;session.moveMetricsTrace(matchesKey(data,'up')?-1:1);}
+        else if(matchesKey(data,'enter')&&!isKeyRepeat(data)){offset=0;void session.inspectMetricsTrace();}
+        else if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.cycleWindow();}
         else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=0;void session.exportMetrics('json');}
         else if(matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.exportMetrics('otlp');}
         else if(matchesKey(data,'f9')&&!isKeyRepeat(data))session.editEndpoint();
