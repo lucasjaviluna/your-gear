@@ -26,10 +26,12 @@ export type MemoryRoute='direct'|'task'|'sdd';
  * Direct persisted/continued sessions never receive historical context from YTK. */
 export function selectMemoryOffers(location:Location,route:MemoryRoute,options:{interactive:boolean;persisted?:boolean;documentSelected?:boolean;explicitRecall?:boolean;explicitCheckpoint?:boolean;planningOnly?:boolean}){
   const offers=memoryOffers(location.agentDir,location.cwd);
-  const eligible=(offers.bootstrap||offers.checkpoints)&&resolveMemoryCapability(location,'optional').resolution.outcome==='eligible';
+  const wantsBootstrap=options.interactive&&!options.persisted&&!options.documentSelected&&!options.explicitRecall&&offers.bootstrap;
+  const wantsCheckpoints=options.interactive&&route!=='direct'&&!options.planningOnly&&offers.checkpoints;
+  const eligible=(wantsBootstrap||wantsCheckpoints)&&resolveMemoryCapability(location,'optional').resolution.outcome==='eligible';
   return Object.freeze({
-    bootstrap:options.interactive&&!options.persisted&&!options.documentSelected&&!options.explicitRecall&&eligible&&offers.bootstrap,
-    checkpoints:options.interactive&&route!=='direct'&&!options.planningOnly&&eligible&&offers.checkpoints,
+    bootstrap:eligible&&wantsBootstrap,
+    checkpoints:eligible&&wantsCheckpoints,
     explicitCheckpoint:options.explicitCheckpoint===true,
   });
 }
