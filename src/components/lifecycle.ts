@@ -1,6 +1,6 @@
-import {randomUUID} from 'node:crypto';
-import {lstatSync,mkdirSync,realpathSync,readdirSync,renameSync,rmdirSync,type Stats} from 'node:fs';
-import {isAbsolute,join,relative,sep} from 'node:path';
+import {createHash,randomUUID} from 'node:crypto';
+import {closeSync,constants,fstatSync,fsyncSync,lstatSync,mkdirSync,openSync,readSync,realpathSync,readdirSync,renameSync,rmdirSync,writeFileSync,type Stats} from 'node:fs';
+import {isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {directory,readConfigSnapshot} from '../configuration/file.ts';
 import {requireMemoryEnabled,memoryWorkspaceKey} from '../connectors/policy.ts';
 import {readMemoryConfig,readMemoryRegistration} from '../memory/config.ts';
@@ -12,9 +12,9 @@ import {approvedYtkRelease,installYtk,type ApprovedRelease} from './install.ts';
 import {publishMemoryRegistry} from './memory-registration.ts';
 import {storageArgs,parseStorageReport} from './storage-contract.ts';
 
-export const maintenanceActions=['check-updates','backup','list-backups','restore','update','rollback','migrate-copy','uninstall'] as const;
+export const maintenanceActions=['check-updates','backup','list-backups','restore','update','rollback','migrate-copy','migrate-activate','activate-copy','rollback-data','detach','uninstall'] as const;
 export type MaintenanceAction=typeof maintenanceActions[number];
-export type MaintenanceResult={status:'blocked'|'rejected'|'checked'|'backed-up'|'restored-copy'|'listed'|'retired'|'updated'|'rolled-back'|'migrated-copy';reason?:string;files?:string[];destination?:string;version?:string;backup?:string;versions?:string[]};
+export type MaintenanceResult={status:'blocked'|'rejected'|'checked'|'backed-up'|'restored-copy'|'listed'|'retired'|'updated'|'rolled-back'|'migrated-copy'|'activated'|'data-rolled-back'|'detached';reason?:string;files?:string[];destination?:string;version?:string;backup?:string;versions?:string[];receipt?:string};
 type Ports={cwd:string;agentDir:string;signal:AbortSignal;interactive:boolean;
   approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>};
 const blocked=(reason:string):MaintenanceResult=>({status:'blocked',reason});
@@ -168,6 +168,96 @@ async function retire(p:Ports,pin:StorageRelease):Promise<MaintenanceResult>{
     for(const x of held.reverse())if(identity(stat(x.path),x.id))rmdirSync(x.path);
   }
 }
+
+// Cutover is intentionally conservative: require all writers stopped, no
+// SQLite sidecars, and stable bytes. The bound prevents an unbounded sync read
+// in the TUI. Locks coordinate Gear only, not arbitrary external hosts.
+const maxCutoverBytes=256*1024*1024;
+function noSidecars(path:string){for(const suffix of ['-wal','-shm','-journal'])if(stat(path+suffix))throw fail();}
+function stableBytes(path:string){
+  noSidecars(path);
+  const before=regular(path);
+  if(before.size>maxCutoverBytes)throw new Error('Base superior al límite de verificación de cutover (256 MiB); usar procedimiento manual.');
+  const fd=openSync(path,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
+  try{
+    const sameFile=(s:Stats)=>identity(s,before)&&s.size===before.size&&s.mtimeMs===before.mtimeMs&&s.ctimeMs===before.ctimeMs&&s.nlink===1;
+    if(!sameFile(fstatSync(fd)))throw fail();
+    const hash=createHash('sha256'),buffer=Buffer.alloc(65536);let total=0;
+    while(total<before.size){const n=readSync(fd,buffer,0,Math.min(buffer.length,before.size-total),null);if(!n)throw fail();hash.update(buffer.subarray(0,n));total+=n;}
+    if(!sameFile(fstatSync(fd))||!sameFile(regular(path)))throw fail();
+    noSidecars(path);
+    return JSON.stringify([before.dev,before.ino,before.size,before.mtimeMs,before.ctimeMs,hash.digest('hex')]);
+  }finally{closeSync(fd);}
+}
+function currentStamp(path:string){
+  if(!stat(path)){missing(path);return null;}
+  return stableBytes(path);
+}
+function registryEntries(raw:string|null):Record<string,unknown>{
+  const parsed:unknown=JSON.parse(raw??'{"workspaces":{}}');
+  if(!record(parsed)||Object.keys(parsed).length!==1||!record(parsed.workspaces))throw fail();
+  return parsed.workspaces;
+}
+function validatedEntry(value:unknown){
+  if(!record(value)||Object.keys(value).some(k=>!['provider','command','database','project','area','standalone'].includes(k))||
+    value.provider!=='ytk'||typeof value.command!=='string'||!isAbsolute(value.command)||typeof value.database!=='string'||
+    typeof value.project!=='string'||(value.area!==undefined&&typeof value.area!=='string')||
+    (value.standalone!==undefined&&value.standalone!==true))throw fail();
+  const entry={provider:'ytk' as const,command:value.command,database:value.database,project:value.project,
+    ...(typeof value.area==='string'?{area:value.area}:{}),...(value.standalone===true?{standalone:true as const}:{})};
+  storageArgs(entry,'doctor','reuse');return entry;
+}
+function pathKey(path:string){const canonical=resolve(path);return process.platform==='win32'?canonical.toLowerCase():canonical;}
+/** A registry cutover cannot silently fork a database shared with any other
+ * Gear workspace, even suspended. Unknown/malformed entries fail closed. */
+function assertExclusiveDb(entries:Record<string,unknown>,cwd:string,...paths:string[]){
+  const keys=new Set(paths.map(pathKey));
+  for(const [workspace,value] of Object.entries(entries)){
+    const e=validatedEntry(value);
+    if(workspace===cwd)continue;
+    if(keys.has(pathKey(e.database)))throw new Error('Base compartida con otro workspace; coordinar cutover manual.');
+    if(keys.has(pathKey(realpathSync(e.database))))throw new Error('Base compartida con otro workspace; coordinar cutover manual.');
+    const other=regular(realpathSync(e.database));
+    for(const path of paths){const s=stat(path);if(s&&identity(other,s))throw new Error('Base compartida con otro workspace; coordinar cutover manual.');}
+  }
+}
+function journal(p:Ports,entry:unknown,next:unknown,operation:string,verify:()=>void,details:Record<string,unknown>={}){
+  const root=join(p.agentDir,'ytk-maintenance-history');
+  verify();
+  const rootId=directory(root,true,true)!;
+  if(realpathSync(root)!==root)throw fail();
+  const path=join(root,operation+'-'+randomUUID()+'.json');
+  const raw=JSON.stringify({schema:1,operation,workspace:realpathSync(p.cwd),createdAt:new Date().toISOString(),before:entry,after:next,...details},null,2)+'\n';
+  if(Buffer.byteLength(raw)>32768)throw fail();
+  verify();
+  if(!identity(directory(root,true),rootId))throw fail();
+  const fd=openSync(path,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|(constants.O_NOFOLLOW??0),0o600);
+  try{writeFileSync(fd,raw,'utf8');fsyncSync(fd);}finally{closeSync(fd);}
+  verify();if(!identity(directory(root,true),rootId))throw fail();
+  // Intent only; after crash compare against actual memory.json. Never replay.
+  return path;
+}
+async function detach(p:Ports):Promise<MaintenanceResult>{
+  if(!p.interactive)return blocked('Desvinculación requiere terminal interactiva.');
+  check(p);
+  if(!directory(p.agentDir,true)||realpathSync(p.agentDir)!==p.agentDir)throw fail();
+  const cwd=realpathSync(p.cwd),before=readConfigSnapshot(p.agentDir,'memory.json'),entries=registryEntries(before.raw);
+  if(!Object.hasOwn(entries,cwd))return blocked('No hay registro YTK para este workspace.');
+  const entry=validatedEntry(entries[cwd]);
+  const lock=acquireWorkspaceLock(cwd,p.agentDir,p.signal);
+  try{
+    const verify=()=>{check(p);const now=readConfigSnapshot(p.agentDir,'memory.json');
+      if(realpathSync(p.cwd)!==cwd||now.raw!==before.raw||now.dev!==before.dev||now.ino!==before.ino)throw fail();};
+    verify();
+    if(!await p.approve('Desvincular SOLO este workspace, incluso si memoria está suspendida. No ejecuta YTK ni borra archivos; se conserva un registro de intención con la selección previa para volver a vincular manualmente. Confirmá que no hay otro proceso de este workspace usando el registro.\n'+JSON.stringify({workspace:cwd,entry},null,2)))return {status:'rejected'};
+    verify();
+    const next={...entries};delete next[cwd];
+    const receipt=journal(p,entry,null,'detach',verify);
+    publishMemoryRegistry(p.agentDir,before,JSON.stringify({workspaces:next},null,2)+'\n',verify);
+    return {status:'detached',receipt};
+  }finally{lock.release();}
+}
+
 const versionOrder=(a:string,b:string)=>{
   const av=a.split('.').map(Number),bv=b.split('.').map(Number);
   return av[0]-bv[0]||av[1]-bv[1]||av[2]-bv[2];
