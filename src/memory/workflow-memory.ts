@@ -49,6 +49,7 @@ export async function openWorkflowMemory(options:Options,journal:WorkflowJournal
     await assertApprovedConfig(options,config,'optional');
     provider=await (options.connect??connectYtk)(config,options.signal,true);
     const p=provider;
+    await assertApprovedConfig(options,config,'optional');
     const session=await p.start();
     check(options.signal);
     let degraded=false, closing=false;
@@ -57,14 +58,14 @@ export async function openWorkflowMemory(options:Options,journal:WorkflowJournal
       async checkpoint(phase,observation){
         check(options.signal);
         if(degraded||closing)return;
-        try{await measureConnector('memory','checkpoint',()=>storeCheckpoint(p,session.id,journal,memoryScope(config),phase,brief,observation),options.signal,options.observeWorkflow);}
+        try{await assertApprovedConfig(options,config,'optional');await measureConnector('memory','checkpoint',()=>storeCheckpoint(p,session.id,journal,memoryScope(config),phase,brief,observation),options.signal,options.observeWorkflow);}
         catch{check(options.signal);degraded=true;warn();}
       },
       close: async () => { closing=true; await measureConnector('memory','workflow-close',dispose,options.signal,options.observeWorkflow); },
     };
     const dispose=closeOnce(async () => {
         try{
-          if(!degraded&&!options.signal.aborted)await p.finish(session.id);
+          if(!degraded&&!options.signal.aborted){await assertApprovedConfig(options,config,'optional');await p.finish(session.id);}
         }catch{observe(options.observeWorkflow,{kind:'connector-phase',connector:'memory',phase:'cleanup-uncertain'});warn();}
         finally{try{await p.close();}catch{observe(options.observeWorkflow,{kind:'connector-phase',connector:'memory',phase:'close-failed'});warn();}}
     });
@@ -89,13 +90,16 @@ export async function recoverFromMemory(options:Options,id:string,files:readonly
   await assertApprovedConfig(options,config,'required');
   const provider=await (options.connect??connectYtk)(config,options.signal);
   try{
+    await assertApprovedConfig(options,config,'required');
     const checkpoint=await readCheckpoint(provider,parent,memoryScope(config));
+    await assertApprovedConfig(options,config,'required');
     check(options.signal);
     const selected=files.length?[...files]:checkpoint.brief.files;
     const remaining=checkpointRequest(checkpoint);
     const review=await options.ask('Contexto histórico recuperado; no acredita qué trabajo terminó. Confirmá el objetivo, el estado actual del repositorio y las rutas que se volverán a leer. No se recuperan comandos de test ni permisos.\n'+safePreview({remaining,files:selected})+'\n¿Usar este contexto para una nueva planificación? [s/N] ',binary('recovery'));
     check(options.signal);
     if(!accepted(review))return undefined;
+    await assertApprovedConfig(options,config,'required');
     // Any change to the original journal during the lookup invalidates this selection.
     if(JSON.stringify(inspectWorkflow(options.cwd,options.agentDir,id))!==JSON.stringify(parent))throw new Error('El registro anterior cambió durante la recuperación.');
     return {remaining,files:selected,parentDigest:createHash('sha256').update(JSON.stringify(parent)).digest('hex')};
@@ -124,12 +128,15 @@ export async function listRecoveries(options:Options):Promise<unknown[]>{
       try{
         const parent=inspectWorkflow(options.cwd,options.agentDir,row.id);
         if(parent.complete)continue;
+        await assertApprovedConfig(options,config,'optional');
         const cp=await readCheckpoint(provider,parent,memoryScope(config));
+        await assertApprovedConfig(options,config,'optional');
         check(options.signal);
         if(JSON.stringify(inspectWorkflow(options.cwd,options.agentDir,row.id))!==JSON.stringify(parent))throw Error('Registro cambió.');
         results.push({...row,objective:cp.brief.objective,checkpointPhase:cp.phase});
       }catch{check(options.signal);results.push({...row,memoryUnavailable:true});}
     }
+    await assertApprovedConfig(options,config,'optional');
     return results;
   }catch{
     check(options.signal);
