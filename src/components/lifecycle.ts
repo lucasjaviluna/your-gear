@@ -282,7 +282,8 @@ function readDetachReceipt(path:string,cwd:string){
     parsed.schema!==1||parsed.operation!=='detach'||parsed.workspace!==cwd||parsed.after!==null||typeof parsed.createdAt!=='string')throw fail();
   return {entry:validatedEntry(parsed.before),stamp};
 }
-async function reattach(p:Ports,pins:readonly StorageRelease[],run:typeof runNativeStorage):Promise<MaintenanceResult>{
+async function reattach(p:Ports,pins:readonly StorageRelease[],run:typeof runNativeStorage,
+  releaseFor:(version:string)=>ApprovedRelease|undefined,install:Installer):Promise<MaintenanceResult>{
   if(!pins.length)return blocked('Falta release YTK firmado aprobado para volver a vincular.');
   if(!p.interactive)return blocked('Revinculación requiere terminal interactiva.');
   requireMemoryEnabled(p.agentDir,p.cwd);
@@ -308,7 +309,19 @@ async function reattach(p:Ports,pins:readonly StorageRelease[],run:typeof runNat
     current();if(!choices.includes(name))return {status:'rejected'};
     const source=join(root,name),{entry,stamp}=readDetachReceipt(source,cwd);
     if(!entry.standalone)return blocked('Registro anterior no standalone; usá configuración guiada.');
-    const pin=trustedStorageRelease(entry.command,pins),db=regular(entry.database);
+    const db=regular(entry.database);
+    if(!stat(entry.command)){
+      const candidate=pins.find(pin=>entry.command===managedCommand(p.agentDir,pin));
+      if(!candidate)return blocked('Binario externo ausente o versión anterior no aprobada; reinstalá manualmente.');
+      const approval=releaseFor(candidate.version);
+      if(!approval||approval.version!==candidate.version)return blocked('Falta distribución firmada aprobada de la versión archivada.');
+      current();if(stableBytes(source)!==stamp)throw fail();
+      const restored=await install(p,{...approval,binarySha256:candidate.binarySha256});
+      current();if(stableBytes(source)!==stamp||!identity(regular(entry.database),db))throw fail();
+      if(restored.status!=='installed')return {status:restored.status==='rejected'?'rejected':'blocked',reason:'No se reinstaló el binario archivado.'};
+      trustedManaged(p.agentDir,candidate);
+    }
+    const pin=trustedStorageRelease(entry.command,pins);
     const verify=()=>{current();if(stableBytes(source)!==stamp||!identity(regular(entry.database),db))throw fail();assertTrustedStorageBinary(entry.command,pin);};
     verify();
     if(!await p.approve('Verificar base y binario existentes y volver a vincular SOLO el registro archivado. No se recrea una base ausente, no se cambia política ni se inicia MCP.\n'+JSON.stringify({workspace:cwd,entry,version:pin.version},null,2)))return {status:'rejected'};
@@ -500,7 +513,7 @@ async function activateHistory(action:'activate-copy'|'rollback-data',p:Ports,pi
   if(!stat(command)){
     const approval=releaseFor(version);
     if(!approval||approval.version!==version)return blocked('No hay distribución firmada aprobada para el destino.');
-    const result=await install(p,approval);
+    const result=await install(p,{...approval,binarySha256:target.binarySha256});
     verify();
     if(result.status!=='installed')return {status:result.status==='rejected'?'rejected':'blocked',reason:'No se instaló el destino.'};
   }
@@ -563,7 +576,7 @@ export async function maintainYtk(action:MaintenanceAction,p:Ports,pin:StorageRe
     return {status:'checked',versions,version:target.version,reason:'Metadata firmada verificada de '+target.version+'; archivo ejecutable no consultado ni instalado. No se descubren versiones no aprobadas.'};
   }
   if(action==='detach')return detach(p);
-  if(action==='reattach')return reattach(p,pins,run);
+  if(action==='reattach')return reattach(p,pins,run,releaseFor,install);
   if(action==='update'||action==='rollback'||action==='migrate-copy'||action==='migrate-activate')return transition(action,p,pins,run,releaseFor,install);
   if(action==='activate-copy'||action==='rollback-data')return activateHistory(action,p,pins,run,releaseFor,install);
   if(!pin||pin.platform!==process.platform||pin.arch!==process.arch)return blocked('Falta release firmado aprobado con contrato de mantenimiento.');
