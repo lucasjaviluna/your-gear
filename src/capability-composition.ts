@@ -1,8 +1,7 @@
 import {resolveMemoryCapability} from './connectors/capabilities.ts';
 import {memoryOffers} from './connectors/policy.ts';
-import {assertRecallScope,assertRecallSnapshot,recallForPlanning,type RecallSnapshot} from './memory/recall.ts';
+import {assertRecallScope,assertRecallSnapshot,type RecallSnapshot} from './memory/recall.ts';
 import {assertDocumentSnapshot,type DocumentSnapshot} from './rag/context.ts';
-import type {Ask} from './presentation.ts';
 
 type Location={cwd:string;agentDir:string};
 type Role='direct'|'planner'|'sdd-planner'|'classifier'|'executor'|'verifier';
@@ -24,7 +23,7 @@ export function composeSystemPrompt(base:string,role:Role,input:{recall?:RecallS
 export type MemoryRoute='direct'|'task'|'sdd';
 /** Recomputed at request boundary, not cached in TUI or passed to classifier.
  * Direct persisted/continued sessions never receive historical context from YTK. */
-export function selectMemoryOffers(location:Location,route:MemoryRoute,options:{interactive:boolean;persisted?:boolean;documentSelected?:boolean;explicitRecall?:boolean;explicitCheckpoint?:boolean;planningOnly?:boolean}){
+export function selectMemoryOffers(location:Location,route:MemoryRoute,options:{interactive:boolean;persisted?:boolean;documentSelected?:boolean;explicitRecall?:boolean;planningOnly?:boolean}){
   const offers=memoryOffers(location.agentDir,location.cwd);
   const wantsBootstrap=options.interactive&&!options.persisted&&!options.documentSelected&&!options.explicitRecall&&offers.bootstrap;
   const wantsCheckpoints=options.interactive&&route!=='direct'&&!options.planningOnly&&offers.checkpoints;
@@ -32,11 +31,7 @@ export function selectMemoryOffers(location:Location,route:MemoryRoute,options:{
   return Object.freeze({
     bootstrap:eligible&&wantsBootstrap,
     checkpoints:eligible&&wantsCheckpoints,
-    explicitCheckpoint:options.explicitCheckpoint===true,
   });
-}
-export async function offerBootstrap(request:string,options:Location&{signal:AbortSignal;ask:Ask;maxBytes:number;connect?:Parameters<typeof recallForPlanning>[1]['connect'];onCleanupUncertain?:()=>void;onQuality?:Parameters<typeof recallForPlanning>[1]['onQuality']}){
-  return recallForPlanning(request,{...options,bootstrap:true});
 }
 /** Exact memory payload stays in the unprivileged request. Direct always
  * starts with a fresh SDK session; historical data are not added to persistence. */
