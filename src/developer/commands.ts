@@ -1,3 +1,4 @@
+import {maintainYtk,maintenanceActions,type MaintenanceAction} from '../components/lifecycle.ts';
 import {registerYtk,probeRegisteredYtk} from '../components/memory-registration.ts';
 import {installYtk,type InstallPhase} from '../components/install.ts';
 import {modelRoles,resolveProviderPreference,type ModelRole,type FileSettings} from '../config.ts';
@@ -210,7 +211,12 @@ export const developerCommand=(args:readonly string[])=>['setup','doctor','confi
 export async function runDeveloperCommand(args:readonly string[],ports:Ports):Promise<Result>{
   checkNotCancelled(ports.signal);
   if(args[0]==='component'){
-    if(args.length!==3||!['install','register','probe'].includes(args[1])||args[2]!=='ytk-memory')throw new Error('Uso: your-gear component install|register|probe ytk-memory');
+    if(args.length!==3||args[2]!=='ytk-memory')throw new Error('Uso: your-gear component ACTION ytk-memory');
+    if(maintenanceActions.includes(args[1] as MaintenanceAction)){
+      const output=await maintainYtk(args[1] as MaintenanceAction,ports);
+      return {output,exitCode:output.status==='blocked'||output.status==='rejected'?1:0};
+    }
+    if(!['install','register','probe'].includes(args[1]))throw new Error('Acción de componente no admitida.');
     if(args[1]==='register'){const output=await registerYtk(ports);return {output,exitCode:output.status==='registered'?0:1};}
     if(args[1]==='probe'){const output=await probeRegisteredYtk(ports);return {output,exitCode:output.status==='available'?0:1};}
     const output=await installYtk({...ports,onPhase:ports.onComponentPhase});
