@@ -15,7 +15,8 @@ assert.ok(moduleArg&&helperArg,'Pass exact YTK module and built release helper')
 const moduleDir=realpathSync(moduleArg),helper=realpathSync(helperArg);
 const npmCli=process.env.npm_execpath;
 assert.ok(npmCli,'Run using npm run test:component-native');
-const temp=realpathSync(mkdtempSync(join(tmpdir(),'gear-component-native-')));
+const created=mkdtempSync(join(tmpdir(),'gear-component-native-'));
+const temp=process.platform==='win32'?realpathSync.native(created).replace(/^[a-z]:/,drive=>drive.toUpperCase()):realpathSync(created);
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const phases=[];
 let phase='setup';
