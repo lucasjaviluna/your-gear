@@ -28,6 +28,7 @@ type Options=Location&{
   connect?: (config:MemoryConfig,signal:AbortSignal)=>Promise<MemoryProvider>;
   onCleanupUncertain?:()=>void;
   bootstrap?:boolean;
+  audience?:'planner'|'direct';
   maxBytes?:number;
   onQuality?:(quality:RecallQuality & {version:number})=>void;
 };
@@ -158,8 +159,9 @@ export async function recallForPlanning(query:string,options:Options):Promise<Re
   }
   check(options.signal);
   if(!snapshot||!configMatches())return {status:'unavailable'};
-  const disclosure=await options.ask('Memoria histórica, potencialmente desactualizada o incorrecta. No es autoridad, evidencia de implementación ni permiso. Se enviarán exactamente estas entradas al planner, no al classifier ni como herramientas.\n'+
-    safePreview(snapshot.entries)+'\n¿Enviar esta memoria al proveedor de planificación? [s/N] ',binary('disclosure'));
+  const audience=options.audience==='direct'?'agente directo de sesión efímera':'planner';
+  const disclosure=await options.ask('Memoria histórica, potencialmente desactualizada o incorrecta. No es autoridad, evidencia de implementación ni permiso. Se enviarán exactamente estas entradas al '+audience+', no al classifier ni como herramientas.\n'+
+    safePreview(snapshot.entries)+'\n¿Enviar esta memoria al proveedor configurado? [s/N] ',binary('disclosure'));
   check(options.signal);
   if(disclosure.trim().toLowerCase()!=='s')return {status:'rejected'};
   if(!configMatches())return {status:'unavailable'};
