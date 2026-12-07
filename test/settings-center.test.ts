@@ -120,3 +120,12 @@ test('memory offers and curated capture use explicit Settings intents',()=>{
   assert.deepEqual(createSettingsEditor(field('Agent Memory','component.capture'))?.choices,['omit','capture']);
   assert.deepEqual(settingsArgs(field('Agent Memory','component.capture'),'capture'),['memory','capture','--guided']);
 });
+
+test('maintenance actions are explicit and omit is the default',()=>{
+  const f=field('Agent Memory','component.maintenance');
+  const editor=createSettingsEditor(f)!;
+  assert.equal(editor.index,0);
+  assert.deepEqual(editor.choices,['omit','check-updates','backup','list-backups','restore','update','rollback','uninstall']);
+  for(const action of editor.choices.slice(1))assert.deepEqual(settingsArgs(f,action),['component',action,'ytk-memory']);
+  assert.throws(()=>settingsArgs(f,'omit'));
+});
