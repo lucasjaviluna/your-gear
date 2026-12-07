@@ -229,9 +229,11 @@ async function transition(action:'update'|'rollback',p:Ports,pins:readonly Stora
   const backup=await snapshot('backup',p,prior,run);
   if(backup.status!=='backed-up'||!backup.destination)return backup;
   current();
+  const backupId=regular(backup.destination);
   const lock=acquireWorkspaceLock(config.cwd,p.agentDir,p.signal);
   try{
-    const verify=()=>{current();trustedManaged(p.agentDir,target);regular(backup.destination!);};
+    const verify=()=>{current();trustedManaged(p.agentDir,target);const observed=regular(backup.destination!);
+      if(!identity(observed,backupId)||observed.size!==backupId.size||observed.mtimeMs!==backupId.mtimeMs||observed.ctimeMs!==backupId.ctimeMs)throw fail();};
     verify();
     const selection={project:config.project,database:config.database,...(config.area?{area:config.area}:{})};
     if(!await p.approve('Comprobar esquema sin migración con ambos binarios aprobados. Si uno no acepta el esquema actual se cancela.\n'+
