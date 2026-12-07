@@ -39,7 +39,7 @@ export async function runMemoryCommand(command: MemoryCommand, options: {
   let provider: MemoryProvider | undefined;
   return withConnectorLifecycle({
     signal: options.signal, observe: options.observe,
-    start: async () => { provider = await options.connect(config); },
+    start: async () => { assertCurrent();provider = await options.connect(config); },
     run: async () => {
       assertCurrent();
       if (command.kind === 'status') return {status:'available',provider:'ytk',project:config.project};
