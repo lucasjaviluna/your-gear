@@ -24,8 +24,22 @@ export function parseLaunch(args:readonly string[]):Launch{
   const prefix:string[]=mode==='direct'?[]:[mode==='task'?'--run-task':'--'+mode];
   if(mode==='task')prefix.push('--record');
   const seen=new Set<string>();let files=0,tests=0,writes=0;
+  const memoryFlags:string[]=[],contextFlags:string[]=[],recallFlags:string[]=[];
   while(i<args.length){
-    const flag=args[i++],value=args[i++];
+    const flag=args[i++];
+    if((mode==='task'||mode==='plan')&&['--memory','--bootstrap','--recall','--context-budget','--context-only'].includes(flag)){
+      if(seen.has(flag)||flag==='--memory'&&mode!=='task'||flag==='--bootstrap'&&seen.has('--recall')||flag==='--recall'&&seen.has('--bootstrap'))throw usage();
+      seen.add(flag);
+      if(flag==='--memory'){memoryFlags.push(flag);continue;}
+      if(flag==='--context-only'){contextFlags.push(flag);continue;}
+      if(flag==='--bootstrap'){recallFlags.push(flag);continue;}
+      const value=args[i++];
+      if(!value||value.startsWith('-')||/[\x00-\x1f\x7f-\x9f]/.test(value)||value.trim()!==value)throw usage();
+      if(flag==='--recall'){if(value.length>500)throw usage();recallFlags.push(flag,value);}
+      else{if(!/^[1-9][0-9]{0,4}$/.test(value)||Number(value)<2||Number(value)>30000)throw usage();contextFlags.push(flag,value);}
+      continue;
+    }
+    const value=args[i++];
     if(!value||value.startsWith('-')||value.length>4096||/[\x00-\x1f\x7f-\x9f]/.test(value))throw usage();
     if(mode==='direct'){
       if(flag!=='--mcp'&&flag!=='--skill'||seen.has(flag))throw usage();
@@ -39,6 +53,7 @@ export function parseLaunch(args:readonly string[]):Launch{
     }
     prefix.push(flag,value);
   }
+  if(mode==='task'||mode==='plan')prefix.splice(mode==='task'?2:1,0,...memoryFlags,...contextFlags,...recallFlags);
   if(mode==='task'&&!tests)throw usage();
   if(mode==='auto'&&(seen.has('--openspec-script')||seen.has('--change')||writes)&&!(seen.has('--openspec-script')&&seen.has('--change')&&writes&&files&&tests))throw usage();
   return Object.freeze({mode,prefix:Object.freeze(prefix),preview:false});
