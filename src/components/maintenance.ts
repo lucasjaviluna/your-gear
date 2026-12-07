@@ -37,10 +37,10 @@ function readChecked(path:string,max:number,consume:(chunk:Buffer)=>void){
 /** Offline maintenance inspection of the exact managed candidate only.
  * A receipt is local mutable metadata, never a source of trust or permission.
  * No DB/registry reads, external binary inspection, network or writes. */
-export function inspectYtkMaintenance(location:Location,managed:string){
+export function inspectYtkMaintenance(location:Location,managed:string,version?:string){
   const report=(receipt:State)=>({receipt,trust:'not-established' as const,
     updates:'not-checked' as const,mutationAllowed:false as const});
-  const catalog=ytkCatalog(location.platform,location.arch),target=catalog.target;
+  const catalog=ytkCatalog(location.platform,location.arch,version),target=catalog.target;
   if(!target||managed==='absent'||managed==='unsupported')return report('not-applicable');
   if(managed!=='present-unverified'||!isAbsolute(location.agentDir))return report('invalid');
   try{
