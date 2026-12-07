@@ -72,7 +72,12 @@ export async function probeCapability(location: Location, selection: CapabilityS
       await withConnectorLifecycle({
         signal: ports.signal, observe:observePhase,
         start: async () => { provider = await connect(config, ports.signal); },
-        run: async () => { await provider!.check(); },
+        run: async () => {
+          const matches=()=>JSON.stringify(resolveMemoryCapability(location,selection.requirement).config)===JSON.stringify(config);
+          if(!matches())throw new Error('Política de memoria modificada.');
+          await provider!.check();
+          if(!matches())throw new Error('Política de memoria modificada.');
+        },
         close: async () => { if (provider) await provider.close(); else return 'uncertain' as const; },
       });
     } else if(selection.kind==='rag'){
