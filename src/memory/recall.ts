@@ -108,6 +108,7 @@ export async function recallForPlanning(query:string,options:Options):Promise<Re
     if(!configMatches())return {status:'unavailable'};
     const candidates=options.bootstrap?await provider.list():await provider.search(query);
     check(options.signal);
+    if(!configMatches())return {status:'unavailable'};
     if(!Array.isArray(candidates)||candidates.length>MAX_CANDIDATES)throw new Error('Lista de candidatos inválida.');
     const rows:{entry:MemoryEntry;row:RecallEntry;index:number}[]=[];
     const seen=new Set<string>();
@@ -120,6 +121,7 @@ export async function recallForPlanning(query:string,options:Options):Promise<Re
       if(!configMatches())return {status:'unavailable'};
       const full=await provider.get(candidate.id);
       check(options.signal);
+      if(!configMatches())return {status:'unavailable'};
       if(full.id!==candidate.id||full.type!==candidate.type||full.subjectKey!==candidate.subjectKey)
         throw new Error('El candidato de memoria cambió durante la lectura.');
       const row=projectEntry(full);
