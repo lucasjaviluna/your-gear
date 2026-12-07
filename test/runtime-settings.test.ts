@@ -3,7 +3,7 @@ import {test,type TestContext} from 'node:test';
 import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {parseRuntimeFile,resolveRuntimePreferences,editRuntimeFile,runtimeKeys,runtimeSchema} from '../src/configuration/runtime-settings.ts';
+import {parseRuntimeFile,resolveRuntimePreferences,editRuntimeFile,editRetryWindow,runtimeKeys,runtimeSchema} from '../src/configuration/runtime-settings.ts';
 import {resolveRuntime} from '../src/configuration/service.ts';
 import {readOperationLimits} from '../src/reliability/operation-budget.ts';
 import {readDeadlineMs} from '../src/reliability/deadline.ts';
@@ -91,4 +91,40 @@ test('model provenance agrees with runtime precedence',()=>{
   assert.equal(readConfiguration(['x'],{},user,'planner').modelId,role.value);
   assert.deepEqual(resolveModelPreference('planner',{YOUR_GEAR_MODEL:'global',YOUR_GEAR_PLANNER_MODEL:'role'},user,project),{value:'role',source:'environment-role'});
   assert.deepEqual(resolveModelPreference('default',{},user,project),{value:'project',source:'project'});
+});
+
+test('atomic retry window permits changing both bounds beyond old cap and preserves other settings',()=>{
+  const file=parseRuntimeFile('{"schema":1,"values":{"maxRetries":2,"retryBaseMs":250,"retryCapMs":5000}}');
+  assert.throws(()=>editRuntimeFile(file,'retryBaseMs','10000'));
+  const next=editRetryWindow(file,'10000','20000');
+  assert.deepEqual(next.values,{maxRetries:2,retryBaseMs:10000,retryCapMs:20000});
+  assert.deepEqual(editRetryWindow(next,'--inherit','--inherit').values,{maxRetries:2});
+  for(const pair of [['0','1'],['2','1'],['01','5'],['1','60001'],['--inherit','1']]){
+    assert.throws(()=>editRetryWindow(file,pair[0],pair[1]));
+  }
+});
+test('effective conflicting overrides mark both backoff rows invalid without exposing raw values',()=>{
+  const values=editRetryWindow({schema:1,values:{}},'10000','20000').values;
+  const resolved=resolveRuntimePreferences(values,{YOUR_GEAR_RETRY_CAP_MS:'500'});
+  const base=resolved.rows.find(r=>r.key==='retryBaseMs'),cap=resolved.rows.find(r=>r.key==='retryCapMs');
+  assert.equal(base?.status,'invalid');assert.equal(base?.stored,10000);assert.equal(base?.source,'user');
+  assert.equal(cap?.status,'invalid');assert.equal(cap?.source,'environment');
+  assert.throws(()=>readOperationLimits(resolved.env));
+});
+test('retry-window command commits one approved change, rejects invalid pairs and concurrent writes',async t=>{
+  const f=fixture(t);
+  let approvals=0;
+  const ports={...f.ports,approve:async()=>{approvals++;return true;}};
+  assert.equal((await runDeveloperCommand(['config','retry-window','10000','20000'],ports)).exitCode,0);
+  assert.equal(approvals,1);
+  const before=readFileSync(f.path,'utf8');
+  assert.equal(readOperationLimits(resolveRuntime(f.agentDir,{}).env).retryBaseMs,10000);
+  assert.equal((await runDeveloperCommand(['config','retry-window','200','400'],{...ports,approve:async()=>false})).exitCode,1);
+  assert.equal(readFileSync(f.path,'utf8'),before);
+  await assert.rejects(runDeveloperCommand(['config','retry-window','200','100'],ports));
+  assert.equal(approvals,1);
+  await assert.rejects(runDeveloperCommand(['config','retry-window','200','400'],{...ports,approve:async()=>{
+    writeFileSync(f.path,'{"schema":1,"values":{"maxRetries":1}}');return true;
+  }}));
+  assert.deepEqual(JSON.parse(readFileSync(f.path,'utf8')).values,{maxRetries:1});
 });

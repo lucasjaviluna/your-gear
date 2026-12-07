@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {visibleWidth} from '@earendil-works/pi-tui';
 import {TuiSession,parseLaunch} from '../src/tui/session.ts';
-import {sections,settingsFields,createSettingsEditor,settingsArgs} from '../src/tui/settings-center.ts';
+import {sections,settingsFields,createSettingsEditor,settingsArgs,fieldValue} from '../src/tui/settings-center.ts';
 import {renderShell} from '../src/tui/layout.ts';
 import {binary} from '../src/presentation.ts';
 import type {DoctorReport} from '../src/developer/doctor.ts';
@@ -128,4 +128,23 @@ test('maintenance actions are explicit and omit is the default',()=>{
   assert.deepEqual(editor.choices,['omit','check-updates','backup','list-backups','restore','update','rollback','migrate-copy','migrate-activate','activate-copy','rollback-data','detach','reattach','uninstall']);
   for(const action of editor.choices.slice(1))assert.deepEqual(settingsArgs(f,action),['component',action,'ytk-memory']);
   assert.throws(()=>settingsArgs(f,'omit'));
+});
+
+test('resilience and token settings expose all limits, inheritance, units and atomic backoff intent',()=>{
+  for(const key of ['timeoutMs','operationTimeoutMs','maxModelAttempts','maxRetries','retryBaseMs','retryCapMs']){
+    const f=field('Resiliencia','runtime.'+key);
+    assert.ok(createSettingsEditor(f));
+    assert.deepEqual(settingsArgs(f,'--inherit'),['config','runtime',key,'--inherit']);
+  }
+  const pair=field('Resiliencia','runtime.retryWindow');
+  assert.equal(createSettingsEditor(pair)?.initial,'inherit,inherit');
+  assert.deepEqual(settingsArgs(pair,'10000,20000'),['config','retry-window','10000','20000']);
+  assert.deepEqual(settingsArgs(pair,'inherit, 20000'),['config','retry-window','--inherit','20000']);
+  assert.deepEqual(settingsArgs(pair,'--inherit'),['config','retry-window','--inherit','--inherit']);
+  for(const value of ['0,2','100,60001','1','1,2,3','1; rm,2'])assert.throws(()=>settingsArgs(pair,value));
+  // This rendering test only supplies the runtime slice of the diagnostic report.
+  const runtimeFixture={runtime:[{key:'timeoutMs',value:5000,stored:10000,source:'environment',status:'valid',scope:'user',sensitivity:'non-secret',apply:'next-run'}]} satisfies Pick<DoctorReport,'runtime'>;
+  const report=runtimeFixture as unknown as DoctorReport;
+  assert.equal(fieldValue(field('Resiliencia','runtime.timeoutMs'),report).value,'5000 ms');
+  assert.equal(fieldValue(field('Resiliencia','runtime.timeoutMs'),report).stored,'10000 ms');
 });

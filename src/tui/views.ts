@@ -161,13 +161,18 @@ export function settingsLines(s:TuiSession):string[]{
       else lines.push('F6 consulta catálogo; ID manual si no está disponible.');
     }
     if(info.override)lines.push('Una capa superior prevalece; editar usuario no cambia ese override.');
+    if(section.label==='Resiliencia'||section.label==='Tokens'){
+      const limits=s.doctor?.checks.find(c=>c.id==='limits');
+      if(limits?.status==='error')lines.push('Límites efectivos inválidos: la ejecución queda bloqueada. Revisá valores y overrides.');
+      if(section.label==='Tokens')lines.push('Uso desconocido con presupuesto activo: cancela. No es un límite duro de facturación.');
+    }
     if(info.status)lines.push('Registro: '+safeText(info.status)+' · salud no verificada');
     if(!state.editor){const start=Math.max(0,Math.min(state.field-1,fields.length-3));lines.push('Opciones cercanas:',...fields.slice(start,start+3).map((f,i)=>(start+i===state.field?'> ':'  ')+safeText(f.label)));}
     lines.push('Ámbito: '+field.scope+' | aplica: '+field.apply,safeText(field.description));
     if(state.editor){
       const e=state.editor;
       if(e.choices.length)lines.splice(2,0,'Selección '+(e.index+1)+'/'+e.choices.length+': '+safeText(e.choices[e.index]),'Flechas para cambiar; Enter revisa.');
-      else lines.push('Ingresá un valor; Enter revisa.');
+      else lines.push(field.editor==='runtime-pair'?'Ingresá base,tope en ms (ej. 250,5000), o inherit por valor. Enter revisa ambos juntos.':'Ingresá un valor; Enter revisa.');
       if(canInherit(field))lines.push('F8: quitar preferencia de usuario (heredar). Revisá el default efectivo.');
       if(field.editor==='model'&&e.choices.length)lines.push('F9: identificador manual.');
       if(field.constraints!==undefined)lines.push('Restricciones: '+safeText(JSON.stringify(field.constraints)));
