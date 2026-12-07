@@ -631,6 +631,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         const directResult = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model: directModel }, {
           interactive: Boolean(ports.inputTTY && ports.outputTTY && ports.diagnosticTTY), signal: controller.signal, budget:state.budget,selectedModel:selectedModelIdentity(directModel,directConfig.authMode),observeWorkflow:observer,
           approve: description => approve(description,binary('tool')),
+          onCleanupUncertain:()=>{state.journalUncertain=true;state.lifecycle?.markCleanupFailure();},
           output: text => { state.lifecycle?.markResponse(text); ports.output(text); },
           diagnostic: text => { ports.diagnostic(text); },
         });
@@ -892,6 +893,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
   const result = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model }, {
     interactive: Boolean(ports.inputTTY && ports.outputTTY), signal: controller.signal, budget:state.budget,selectedModel:selectedModelIdentity(model,config.authMode),observeWorkflow:observer,
     approve: description => approve(description,binary('tool')),
+    onCleanupUncertain:()=>{state.journalUncertain=true;state.lifecycle?.markCleanupFailure();},
     output: text => { state.lifecycle?.markResponse(text); ports.output(text); },
     diagnostic: text => { ports.diagnostic(text); },
   });
