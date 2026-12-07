@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash,generateKeyPairSync,sign} from 'node:crypto';
-import {downloadVerifiedYtkRelease,type ReleaseHop} from '../src/components/release-download.ts';
+import {checkVerifiedYtkReleaseMetadata,downloadVerifiedYtkRelease,type ReleaseHop} from '../src/components/release-download.ts';
 import {MAX_MANIFEST_BYTES,MAX_RELEASE_BYTES} from '../src/components/release-verifier.ts';
 import {ytkCatalog} from '../src/components/catalog.ts';
 
@@ -105,4 +105,14 @@ test('cancelled or failed transport never reaches next asset; diagnostics omit U
   assert.equal(calls,1);
   await assert.rejects(downloadVerifiedYtkRelease(f.options,async()=>{throw new Error('PRIVATE_SIGNED_URL');}),
     error=>error instanceof Error&&!error.message.includes('PRIVATE_SIGNED_URL'));
+});
+
+test('remote metadata check verifies signature without requesting archive or granting install',async()=>{
+  const f=fixture();
+  const result=await checkVerifiedYtkReleaseMetadata(f.options,f.hop);
+  assert.equal(f.calls.length,4);
+  assert.equal(result.verification,'signature-valid');
+  assert.equal(result.installationAllowed,false);
+  await assert.rejects(checkVerifiedYtkReleaseMetadata({...f.options,trust:undefined},f.hop));
+  assert.equal(f.calls.length,4);
 });

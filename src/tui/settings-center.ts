@@ -88,7 +88,7 @@ export function canInherit(field:SettingsField){return field.editor==='provider'
 export function createSettingsEditor(field:SettingsField,report?:DoctorReport):SettingsEditor|undefined{
   if(!canEdit(field))return undefined;
   let choices:readonly string[]=[];
-  if(field.editor==='component')choices=field.id==='component.registration'?['omit','configure','probe']:field.id==='component.capture'?['omit','capture']:field.id==='component.maintenance'?['omit','check-updates','backup','list-backups','restore','update','rollback','migrate-copy','uninstall']:['omit','install'];
+  if(field.editor==='component')choices=field.id==='component.registration'?['omit','configure','probe']:field.id==='component.capture'?['omit','capture']:field.id==='component.maintenance'?['omit','check-updates','backup','list-backups','restore','update','rollback','migrate-copy','migrate-activate','activate-copy','rollback-data','detach','reattach','uninstall']:['omit','install'];
   if(field.editor==='credential')choices=['check','set','remove'];
   if(field.editor==='auth')choices=['pi-subscription','api-key','--inherit'];
   const auth=report?.settings?.authentication;
@@ -124,7 +124,7 @@ export function settingsArgs(field:SettingsField,value:string):string[]{
   if(!canEdit(field))throw new Error('Opción no editable todavía.');
   if(value==='--inherit'&&!canInherit(field))throw new Error('Esta opción no admite herencia.');
   if(field.editor==='component'){
-    if(field.id==='component.maintenance'&&['check-updates','backup','list-backups','restore','update','rollback','migrate-copy','uninstall'].includes(value))return ['component',value,'ytk-memory'];
+    if(field.id==='component.maintenance'&&['check-updates','backup','list-backups','restore','update','rollback','migrate-copy','migrate-activate','activate-copy','rollback-data','detach','reattach','uninstall'].includes(value))return ['component',value,'ytk-memory'];
     if(field.id==='component.capture'&&value==='capture')return ['memory','capture','--guided'];
     if(field.id==='component.registration'&&(value==='configure'||value==='probe'))return ['component',value==='configure'?'register':'probe','ytk-memory'];
     if(field.id!=='component.ytk'||value!=='install')throw new Error('Elegí una acción válida o salir con Esc.');

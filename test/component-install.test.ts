@@ -131,3 +131,10 @@ test('destination appearing during review or transport is never silently replace
   }));
   assert.equal(readFileSync(join(f.slot,'external'),'utf8'),'keep');
 });
+
+test('independently pinned binary mismatch refuses publication even with valid archive signature',async t=>{
+  const f=setup(t);if(!f.target){t.skip('unsupported native target');return;}
+  await assert.rejects(installYtk(f.options,{...f.approval,binarySha256:'0'.repeat(64)},f.hop));
+  assert.equal(existsSync(f.slot),false);
+  assert.deepEqual(readdirSync(f.component),[]);
+});

@@ -8,7 +8,7 @@ import {extractYtkBinary} from './release-archive.ts';
 import type {ReleaseTrust} from './release-verifier.ts';
 
 export type InstallPhase='metadata'|'archive'|'verified'|'extracting'|'publishing';
-export type ApprovedRelease=Readonly<{version:string;trust:ReleaseTrust}>;
+export type ApprovedRelease=Readonly<{version:string;trust:ReleaseTrust;binarySha256?:string}>;
 /** Distributor-controlled, not a setting. No production key/version approved yet.
  * Never populate this from a downloaded .pub, workspace or environment. */
 export function approvedYtkRelease(_version?:string):ApprovedRelease|undefined{return undefined;}
@@ -62,9 +62,10 @@ export async function installYtk(options:Options,approval:ApprovedRelease|undefi
     const binary=extractYtkBinary(result.archive);
     check(signal);
     if(!current()||stat(slot))throw failure();
+    const binarySha256=sha(binary);
+    if(approval.binarySha256!==undefined&&binarySha256!==approval.binarySha256)throw failure();
     staging=mkdtempSync(join(component,'.stage-'));
     stageId=lstatSync(staging);
-    const binarySha256=sha(binary);
     writeFileSync(join(staging,target.binary),binary,{flag:'wx',mode:0o700});
     writeFileSync(join(staging,'installation.json'),JSON.stringify({schema:1,version:catalog.version,
       platform:target.platform,arch:target.arch,binary:target.binary,binarySha256,archiveSha256:result.verification.sha256,
