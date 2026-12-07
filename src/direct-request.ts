@@ -34,6 +34,7 @@ type DirectPorts = {
   budget?: OperationBudget;
   selectedModel?:SelectedModel;
   observeWorkflow?:WorkflowObserver;
+  onCleanupUncertain?:()=>void;
   approve: (description: string) => Promise<boolean>;
   output: (text: string) => void;
   diagnostic: (text: string) => void;
@@ -84,7 +85,7 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
   if(request.prompt.length<=20000&&selectMemoryOffers(location,'direct',{interactive:ports.interactive,persisted:request.mode!=='memory'}).bootstrap){
     const result=await measureConnector('memory','bootstrap',()=>recallForPlanning(request.prompt,{
       ...location,signal,bootstrap:true,audience:'direct',maxBytes:MAX_RECALL_CONTEXT_BYTES,
-      ask:async description=>await approve(description)?'s':'n',
+      ask:async description=>await approve(description)?'s':'n',onCleanupUncertain:ports.onCleanupUncertain,
     }),signal,ports.observeWorkflow,r=>r.status);
     if(result.status==='approved')recall=result.snapshot;
     ports.diagnostic('Your Gear direct memory: '+JSON.stringify({status:result.status,...(recall?{count:recall.entries.length,bytes:recall.bytes,digest:recall.digest}:{})})+'\n');
