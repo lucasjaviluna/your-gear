@@ -2,6 +2,8 @@ import {createHash,randomUUID} from 'node:crypto';
 import {closeSync,constants,fsyncSync,linkSync,lstatSync,mkdirSync,openSync,realpathSync,renameSync,rmdirSync,unlinkSync,writeFileSync,type Stats} from 'node:fs';
 import {basename,dirname,isAbsolute,join} from 'node:path';
 import {directory,readConfigSnapshot,type Snapshot} from '../configuration/file.ts';
+import {readMemoryConfig} from '../memory/config.ts';
+import {probeCapability} from '../connectors/probe.ts';
 import {requireConnectorEnabled} from '../connectors/policy.ts';
 import {acquireWorkspaceLock} from '../reliability/workspace-lock.ts';
 import {initializeStorage,storageArgs,type StorageIntent,type StorageSelection} from './storage-contract.ts';
@@ -154,5 +156,30 @@ export async function registerYtk(ports:Ports,release:StorageRelease|undefined=a
     assertCurrent();
     if(raw!==before.raw)publish(agentDir,before,raw,assertCurrent);
     return {status:'registered' as const,registered:true,activated:false,health:'not-checked' as const};
+  }finally{lock.release();}
+}
+
+/** Separate, explicit one-shot probe of a standalone registration. No memory
+ * session or tools invoked. Startup can use WAL; availability is not cached. */
+export async function probeRegisteredYtk(ports:Ports){
+  const pin=approvedStorageRelease();
+  if(!pin)return {status:'blocked' as const,reason:'Falta release YTK firmado y compatible con standalone MCP.'};
+  check(ports.signal);requireConnectorEnabled(ports.agentDir,'memory');
+  const config=readMemoryConfig(ports.cwd,ports.agentDir);
+  if(!config?.standalone)return {status:'blocked' as const,reason:'Primero configurá el registro standalone del workspace.'};
+  assertTrustedStorageBinary(config.command,pin);
+  const lock=acquireWorkspaceLock(config.cwd,ports.agentDir,ports.signal);
+  try{
+    const result=await probeCapability(ports,{kind:'memory',requirement:'required'},{
+      signal:ports.signal,interactive:ports.interactive,
+      approve:async description=>{
+        if(!await ports.approve(description+'\nRelease aprobado '+pin.version+' · SHA-256 '+pin.binarySha256))return false;
+        const now=readMemoryConfig(ports.cwd,ports.agentDir);
+        if(JSON.stringify(now)!==JSON.stringify(config))throw failure();
+        assertTrustedStorageBinary(config.command,pin);return true;
+      }
+    });
+    return {status:result.status==='available'&&result.phases.includes('closed')?'available' as const:'probe-failed' as const,
+      checked:result.checked,phases:result.phases,reason:result.status};
   }finally{lock.release();}
 }
