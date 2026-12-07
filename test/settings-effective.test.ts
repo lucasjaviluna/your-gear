@@ -20,7 +20,7 @@ test('stored vs effective settings and global connector deny remain distinct',as
   const report=await diagnose(location,signal);
   const get=(name:string,id:string)=>settingsFields(sections.findIndex(s=>s.label===name),report).find(f=>f.id===id)!;
   const retries=get('Resiliencia','runtime.maxRetries');
-  assert.deepEqual(fieldValue(retries,report),{value:'4',source:'environment',stored:'2',override:true});
+  assert.deepEqual(fieldValue(retries,report),{value:'4 attempts',source:'environment',stored:'2 attempts',override:true});
   assert.equal(createSettingsEditor(retries,report)?.initial,'2');
   const model=get('Modelos','model.default');
   assert.equal(fieldValue(model,report).value,'project-model');
