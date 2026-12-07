@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash} from 'node:crypto';
-import {mkdtempSync,mkdirSync,realpathSync,writeFileSync,readFileSync,existsSync,rmSync,statSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {registerYtk,probeRegisteredYtk} from '../src/components/memory-registration.ts';
 import {assertTrustedStorageBinary,approvedStorageRelease} from '../src/components/storage-native.ts';
+import {canonicalStorageParent} from '../src/components/storage-path.ts';
 import {readMemoryConfig} from '../src/memory/config.ts';
 import {ytkArgs} from '../src/memory/ytk.ts';
 
 function fixture(t:{after:(fn:()=>void)=>void},intent:'create'|'reuse'='create'){
-  const root=realpathSync(mkdtempSync(join(tmpdir(),'gear-register-')));
+  const root=canonicalStorageParent(mkdtempSync(join(tmpdir(),'gear-register-')));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const agentDir=join(root,'user'),cwd=join(root,'repo');
   mkdirSync(agentDir,{mode:0o700});mkdirSync(cwd);
@@ -21,12 +22,13 @@ function fixture(t:{after:(fn:()=>void)=>void},intent:'create'|'reuse'='create')
   const pin={version:'0.1.14',platform:process.platform,arch:process.arch,binarySha256:createHash('sha256').update(binary).digest('hex')};
   const other=join(root,'other'),otherEntry={provider:'ytk',command,project:'other',database:join(root,'other.sqlite')};
   writeFileSync(registry,JSON.stringify({workspaces:{[other]:otherEntry}}),{mode:0o600});
-  const answers=[intent,command,'demo',database,'engineering'],calls:string[][]=[],approvals:string[]=[];
+  const suppliedDatabase=process.platform==='win32'?database.replace(/^[A-Z]:/,drive=>drive.toLowerCase()):database;
+  const answers=[intent,command,'demo',suppliedDatabase,'engineering'],calls:string[][]=[],approvals:string[]=[];
   const ports={cwd,agentDir,interactive:true,signal:new AbortController().signal,
     ask:async()=>answers.shift()??assert.fail('unexpected prompt'),
     approve:async(text:string)=>{approvals.push(text);return true;}};
   const run=async(bin:string,work:string,args:readonly string[])=>{
-    assert.equal(bin,command);assert.equal(work,cwd);calls.push([...args]);
+    assert.equal(bin,command);assert.equal(work,cwd);assert.equal(args[args.indexOf('--database')+1],database);calls.push([...args]);
     const operation=args[0],status=operation==='storage-doctor'?'ready':args.includes('--dry-run')?intent:intent==='create'?'created':'reused';
     if(status==='created')writeFileSync(database,'new fixture',{flag:'wx',mode:0o600});
     return JSON.stringify({schema:1,operation,status,projectId:'demo',database,area:'engineering'});

@@ -11,6 +11,7 @@ import {inspectYtkMaintenance} from './maintenance.ts';
 import {approvedYtkRelease,installYtk,type ApprovedRelease} from './install.ts';
 import {publishMemoryRegistry} from './memory-registration.ts';
 import {storageArgs,parseStorageReport} from './storage-contract.ts';
+import {canonicalStorageParent} from './storage-path.ts';
 import {checkVerifiedYtkReleaseMetadata} from './release-download.ts';
 
 export const maintenanceActions=['check-updates','backup','list-backups','restore','update','rollback','migrate-copy','migrate-activate','activate-copy','rollback-data','detach','reattach','uninstall'] as const;
@@ -29,7 +30,7 @@ function missing(path:string){for(const suffix of ['','-wal','-shm','-journal'])
 const safeName=/^(backup|restore|migrated)-[a-f0-9-]{36}\.sqlite$/;
 function backupFolder(p:Ports){
   if(!isAbsolute(p.agentDir)||!directory(p.agentDir,true)||realpathSync(p.agentDir)!==p.agentDir)throw fail();
-  const root=join(p.agentDir,'ytk-backups'),folder=join(root,memoryWorkspaceKey(p.cwd));
+  const root=join(canonicalStorageParent(p.agentDir),'ytk-backups'),folder=join(root,memoryWorkspaceKey(p.cwd));
   return {root,folder};
 }
 function backupFiles(folder:string){

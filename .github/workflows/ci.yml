@@ -111,3 +111,49 @@ jobs:
       - name: Install baseline, update and rollback in isolated workspace
         run: npm run release:upgrade-check -- ../baseline/your-gear-0.0.0.tgz release-artifacts/0.1.0-rc.1
       # Do not upload/distribute artifacts, tag, sign or publish from CI.
+
+  native-component:
+    name: Installed Component Manager with native YTK
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: gear
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: gear
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: lucasjaviluna/your-team-knowledge
+          ref: a2f5d263d7370c5f251348c1bf2168186f2a3030
+          path: ytk
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ytk/native/ytk-memory/go.mod
+          cache-dependency-path: ytk/native/ytk-memory/go.sum
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - name: Build pinned native release helper
+        working-directory: ytk/native/ytk-memory
+        shell: pwsh
+        run: |
+          $suffix = if ($IsWindows) { ".exe" } else { "" }
+          go build -o (Join-Path $env:RUNNER_TEMP "ytk-release-helper$suffix") ./cmd/ytk-memory
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Installed native integration (synthetic data, throwaway key)
+        shell: pwsh
+        run: |
+          $suffix = if ($IsWindows) { ".exe" } else { "" }
+          npm run test:component-native -- (Join-Path $env:GITHUB_WORKSPACE "ytk/native/ytk-memory") (Join-Path $env:RUNNER_TEMP "ytk-release-helper$suffix")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # Never publish fixture assets, logs with private paths, or trust pins.

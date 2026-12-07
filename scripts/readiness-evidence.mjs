@@ -1,13 +1,13 @@
 // Local release decision aid, not a signature, attestation or publishing tool.
 export const requirements=Object.freeze([
-  ['ci','automated'],['package-rollback','automated'],['security-inventory','automated'],['resource-stress','automated'],
+  ['ci','automated'],['package-rollback','automated'],['security-inventory','automated'],['resource-stress','automated'],['component-native-fixture','automated'],
   ['direct-subscription','pilot'],['a7-human-task','pilot'],['classifier-expanded','pilot'],['sdd-requirements','pilot'],
-  ['auto-routing','pilot'],['mcp-lifecycle','pilot'],['ytk-recovery','pilot'],['memory-quality','pilot'],
+  ['auto-routing','pilot'],['mcp-lifecycle','pilot'],['ytk-recovery','pilot'],['component-manager-pilot','pilot'],['memory-quality','pilot'],
   ['rag-lab','pilot'],['recovery-locks','pilot'],['retry-budget','pilot'],['telemetry-collector','pilot'],
   ['windows-terminal','pilot'],['linux-terminal','pilot'],['macos-terminal','pilot'],['vscode-terminal','pilot'],
   ['installed-upgrade-rollback','pilot'],['advisories-reviewed','review'],['isolation-reviewed','review'],
   ['performance-reviewed','review'],['privacy-reviewed','review'],['license-distribution','review'],['support-owner','review'],
-  ['release-authority','review'],
+  ['ytk-release-trust','review'],['release-authority','review'],
 ].map(([id,kind])=>Object.freeze({id,kind})));
 const commitPattern=/^[a-f0-9]{40}$/;
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
