@@ -6,7 +6,7 @@ import {mkdtempSync,rmSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {visibleWidth} from '@earendil-works/pi-tui';
-import {TuiSession,parseLaunch,recoveryArgs,preferenceArgs,choices} from '../src/tui/session.ts';
+import {TuiSession,parseLaunch,preferredLaunch,preferredWindowIndex,promptArgs,recoveryArgs,preferenceArgs,choices} from '../src/tui/session.ts';
 import {planLines,historyLines,metricLines,gateTitle,gateChoiceLine} from '../src/tui/views.ts';
 import {renderShell} from '../src/tui/layout.ts';
 import {binary,type Presentation,type GateSpec} from '../src/presentation.ts';
@@ -213,4 +213,38 @@ test('SDD Plan view renders scenario and operation evidence without granting acc
   assert.equal(s.result?.requestStatus,'inconclusive');
   await s.submit('another task');
   assert.doesNotMatch(planLines(s).join('\n'),/TRAZABILIDAD SDD/);
+});
+
+test('bare TUI can use safe route defaults; explicit flags and preview are authoritative',()=>{
+  assert.deepEqual(promptArgs(preferredLaunch(parseLaunch([]),[],'plan'),'fixture'),['--plan','--','fixture']);
+  assert.deepEqual(promptArgs(preferredLaunch(parseLaunch([]),[],'auto'),'fixture'),['--auto','--','fixture']);
+  assert.deepEqual(promptArgs(preferredLaunch(parseLaunch([]),[],'task'),'fixture'),['--','fixture']);
+  const explicit=['--plan','--context','README.md'];
+  assert.deepEqual(preferredLaunch(parseLaunch(explicit),explicit,'auto'),parseLaunch(explicit));
+  const preview=['--preview'];
+  assert.equal(preferredLaunch(parseLaunch(preview),preview,'auto').preview,true);
+  assert.equal(preferredWindowIndex('all'),3);
+  assert.equal(preferredWindowIndex('invalid'),0);
+});
+test('metrics select exact trace, detail blocks sample exports and F5 restores window',async()=>{
+  const events:unknown[]=[];const t=createTelemetry('direct',e=>events.push(e));
+  t.finish({...done,abortedDuringWork:false});
+  const report=inspectTelemetry(events.map(e=>JSON.stringify(e)).join('\n')),calls:string[][]=[];
+  assert.equal(report.traces.length,1);
+  const id=report.traces[0].runId;
+  const s=new TuiSession(parseLaunch([]),async(args,p)=>{
+    calls.push([...args]);
+    emit(p,{kind:'metrics',value:{schema:1,windowDays:null,files:[],unreadable:0,pending:0,report}});
+    return done;
+  },()=>{},'all');
+  s.selectNext();s.selectNext();s.selectNext();
+  await s.refresh();assert.deepEqual(calls[0],['telemetry','report']);
+  s.moveMetricsTrace(1);assert.equal(s.metricsTraceIndex,0);
+  await s.inspectMetricsTrace();assert.deepEqual(calls[1],['telemetry','show',id]);
+  assert.equal(s.metricsDetail,true);
+  assert.match(metricLines(s).join('\n'),/Detalle de una ejecución/);
+  await s.exportMetrics('json');s.editEndpoint();await s.cycleWindow();
+  assert.equal(calls.length,2);assert.equal(s.exportEditing,false);
+  await s.refresh();assert.equal(s.metricsDetail,false);
+  assert.deepEqual(calls[2],['telemetry','report']);
 });
