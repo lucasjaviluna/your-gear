@@ -7,7 +7,7 @@ import {probeCapability} from '../connectors/probe.ts';
 import {requireMemoryEnabled} from '../connectors/policy.ts';
 import {acquireWorkspaceLock} from '../reliability/workspace-lock.ts';
 import {initializeStorage,storageArgs,type StorageIntent,type StorageSelection} from './storage-contract.ts';
-import {approvedStorageRelease,assertTrustedStorageBinary,runNativeStorage,type StorageRelease} from './storage-native.ts';
+import {approvedStorageRelease,approvedStorageReleases,trustedStorageRelease,assertTrustedStorageBinary,runNativeStorage,type StorageRelease} from './storage-native.ts';
 
 type Entry={provider:'ytk';command:string;project:string;database:string;area?:string;standalone?:true};
 type Registry={workspaces:Record<string,unknown>};
@@ -162,12 +162,11 @@ export async function registerYtk(ports:Ports,release:StorageRelease|undefined=a
 /** Separate, explicit one-shot probe of a standalone registration. No memory
  * session or tools invoked. Startup can use WAL; availability is not cached. */
 export async function probeRegisteredYtk(ports:Ports){
-  const pin=approvedStorageRelease();
-  if(!pin)return {status:'blocked' as const,reason:'Falta release YTK firmado y compatible con standalone MCP.'};
+  if(!approvedStorageReleases().length)return {status:'blocked' as const,reason:'Falta release YTK firmado y compatible con standalone MCP.'};
   check(ports.signal);requireMemoryEnabled(ports.agentDir,ports.cwd);
   const config=readMemoryConfig(ports.cwd,ports.agentDir);
   if(!config?.standalone)return {status:'blocked' as const,reason:'Primero configurá el registro standalone del workspace.'};
-  assertTrustedStorageBinary(config.command,pin);
+  const pin=trustedStorageRelease(config.command);
   const lock=acquireWorkspaceLock(config.cwd,ports.agentDir,ports.signal);
   try{
     const result=await probeCapability(ports,{kind:'memory',requirement:'required'},{
