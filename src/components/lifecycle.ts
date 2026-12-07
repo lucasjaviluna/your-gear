@@ -11,6 +11,7 @@ import {inspectYtkMaintenance} from './maintenance.ts';
 import {approvedYtkRelease,installYtk,type ApprovedRelease} from './install.ts';
 import {publishMemoryRegistry} from './memory-registration.ts';
 import {storageArgs,parseStorageReport} from './storage-contract.ts';
+import {checkVerifiedYtkReleaseMetadata} from './release-download.ts';
 
 export const maintenanceActions=['check-updates','backup','list-backups','restore','update','rollback','migrate-copy','migrate-activate','activate-copy','rollback-data','detach','uninstall'] as const;
 export type MaintenanceAction=typeof maintenanceActions[number];
@@ -338,11 +339,12 @@ async function transition(action:'update'|'rollback'|'migrate-copy'|'migrate-act
   const backup=await snapshot('backup',p,prior,run);
   if(backup.status!=='backed-up'||!backup.destination)return backup;
   current();
-  const backupId=regular(backup.destination);
+  const backupId=regular(backup.destination),backupStamp=action==='migrate-activate'?stableBytes(backup.destination):undefined;
   const lock=acquireWorkspaceLock(config.cwd,p.agentDir,p.signal);
   try{
     const verify=()=>{current();trustedManaged(p.agentDir,target);const observed=regular(backup.destination!);
-      if(!identity(observed,backupId)||observed.size!==backupId.size||observed.mtimeMs!==backupId.mtimeMs||observed.ctimeMs!==backupId.ctimeMs)throw fail();};
+      if(!identity(observed,backupId)||observed.size!==backupId.size||observed.mtimeMs!==backupId.mtimeMs||observed.ctimeMs!==backupId.ctimeMs||
+        (backupStamp!==undefined&&stableBytes(backup.destination!)!==backupStamp))throw fail();};
     verify();
     const selection={project:config.project,database:config.database,...(config.area?{area:config.area}:{})};
     if(action==='migrate-copy'||action==='migrate-activate'){
@@ -488,11 +490,20 @@ async function activateHistory(action:'activate-copy'|'rollback-data',p:Ports,pi
 }
 
 export async function maintainYtk(action:MaintenanceAction,p:Ports,pin:StorageRelease|undefined=approvedStorageRelease(),run=runNativeStorage,
-  releases:readonly StorageRelease[]=approvedStorageReleases(),releaseFor=approvedYtkRelease,install:Installer=installYtk):Promise<MaintenanceResult>{
+  releases:readonly StorageRelease[]=approvedStorageReleases(),releaseFor=approvedYtkRelease,install:Installer=installYtk,checkMetadata=checkVerifiedYtkReleaseMetadata):Promise<MaintenanceResult>{
   check(p);
   const pins=compatiblePins(releases);
-  if(action==='check-updates')return {status:'checked',versions:pins.map(x=>x.version),
-    reason:pins.length?'Versiones aprobadas en catálogo local; disponibilidad remota no comprobada.':'Catálogo local '+ytkCatalog().version+'; actualizaciones remotas no consultadas; no hay destino aprobado.'};
+  if(action==='check-updates'){
+    const versions=pins.map(x=>x.version),target=pins.at(-1),approval=target?releaseFor(target.version):undefined;
+    if(!target||!approval||approval.version!==target.version||!p.interactive)
+      return {status:'checked',versions,reason:pins.length?'Catálogo local; sin comprobación remota autorizada.':'Catálogo local '+ytkCatalog().version+'; no hay destino aprobado.'};
+    if(!await p.approve('Consultar exclusivamente los cuatro archivos de metadata firmada de YTK '+target.version+' en GitHub. No descarga archivo ejecutable, no instala ni activa.'))return {status:'rejected',versions};
+    check(p);
+    const report=await checkMetadata({trust:approval.trust,platform:target.platform,arch:target.arch,version:target.version,signal:p.signal});
+    check(p);
+    if(report.version!==target.version||report.verification!=='signature-valid'||report.publicKeySha256!==approval.trust.publicKeySha256)throw fail();
+    return {status:'checked',versions,version:target.version,reason:'Metadata firmada verificada de '+target.version+'; archivo ejecutable no consultado ni instalado. No se descubren versiones no aprobadas.'};
+  }
   if(action==='detach')return detach(p);
   if(action==='update'||action==='rollback'||action==='migrate-copy'||action==='migrate-activate')return transition(action,p,pins,run,releaseFor,install);
   if(action==='activate-copy'||action==='rollback-data')return activateHistory(action,p,pins,run,releaseFor,install);
