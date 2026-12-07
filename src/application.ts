@@ -68,6 +68,17 @@ async function main(controller: AbortController, state: CliState, args: readonly
   const present=(data:Presentation)=>{if(ports.observe)try{observeApplication(ports.observe,{kind:'presentation',data:structuredClone(data)});}catch{/* presentation only */}};
   const observer:WorkflowObserver|undefined=state.telemetry?event=>state.telemetry?.workflow(event):undefined;
   const approve=(description:string,spec:GateSpec=binary('generic'))=>measureGate('approval',()=>ports.approve(description,controller.signal,()=>controller.abort(),spec),controller.signal,observer);
+  const sddRecall=async(cwd:string,agentDir:string,request:string,context:import('./context-engine.ts').ContextSnapshot):Promise<RecallSnapshot|undefined>=>{
+    if(!selectMemoryOffers({cwd,agentDir},'sdd',{interactive:Boolean(ports.inputTTY&&ports.outputTTY&&ports.diagnosticTTY)}).bootstrap)return undefined;
+    const recalled=await measureConnector('memory','bootstrap',()=>recallForPlanning(request,{cwd,agentDir,signal:controller.signal,bootstrap:true,maxBytes:recallBudget(DEFAULT_CONTEXT_POLICY,context.bytes),
+      ask:async(description,spec)=>await approve(description,spec)?'s':'n',
+      onCleanupUncertain:()=>{state.journalUncertain=true;state.lifecycle?.markCleanupFailure();},
+    }),controller.signal,observer,r=>r.status);
+    const metadata=recalled.status==='approved'?{kind:'memory-recall' as const,status:'approved' as const,count:recalled.snapshot.entries.length,bytes:recalled.snapshot.bytes,digest:recalled.snapshot.digest,scopeDigest:recalled.snapshot.scopeDigest}:{kind:'memory-recall' as const,status:recalled.status};
+    state.journal?.record(metadata);
+    ports.diagnostic('Your Gear SDD memory recall: '+JSON.stringify(metadata)+'\n');
+    return recalled.status==='approved'?recalled.snapshot:undefined;
+  };
   if (Number(process.versions.node.split('.')[0]) < 22 ||
       (Number(process.versions.node.split('.')[0]) === 22 && Number(process.versions.node.split('.')[1]) < 19)) {
     throw new Error('Se requiere Node.js >=22.19.0 (requisito de Pi SDK 1.6.0).');
@@ -215,13 +226,15 @@ async function main(controller: AbortController, state: CliState, args: readonly
       state.lifecycle?.markPossibleEffects();
       const result=await planOpenSpec({cwd,script:run.script,change:run.change,files,contextFiles:run.contextFiles,
         verificationTests:run.verificationTests,writePaths:run.writePaths,request:run.request,interactive:true,signal:controller.signal,
-        approve:approveSddProcess,observeWorkflow:observer,ask,onPlan:plan=>present({kind:'plan',value:plan}),complete:async message=>{
+        approve:approveSddProcess,observeWorkflow:observer,ask,onPlan:plan=>present({kind:'plan',value:plan}),
+        recallForContext:(request,context)=>sddRecall(cwd,agentDir,request,context),assertRecallCurrent:recall=>assertRecallScope({cwd,agentDir},recall),complete:async(message,recall)=>{
           const {createToolFreeSession,runToolFreeSession}=await import('./tool-free-agent.ts');
           journal.transition('planning'); state.lifecycle?.enter('planning');
           const runtime=await getRuntime(), model=await selectModel(plannerConfig,runtime);
           ports.diagnostic(`Your Gear SDD planner: ${model.provider}/${model.id} (${plannerConfig.authMode})\n`);
           return reason(state,'planner',async()=>{
-            const session=await createToolFreeSession({cwd,agentDir,modelRuntime:runtime,model},SDD_PLANNER_SYSTEM_PROMPT);
+            const session=await createToolFreeSession({cwd,agentDir,modelRuntime:runtime,model},composeSystemPrompt(SDD_PLANNER_SYSTEM_PROMPT,'sdd-planner',{recall}));
+            try{if(recall)assertRecallScope({cwd,agentDir},recall);}catch(error){session.dispose();throw error;}
             return runToolFreeSession(session,complete=>complete(message),controller.signal,state.budget,'planner',selectedModelIdentity(model,plannerConfig.authMode));
           });
         }});
@@ -237,10 +250,15 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const context=refreshSddContext(cwd,result.source,controller.signal);
       journal.transition('plan-review'); state.lifecycle?.enter('plan-review');
       journal.record({kind:'plan',digest:result.plan.digest,version:result.plan.version,criteria:result.plan.acceptanceCriteria.length,decision:'approved'});
+      if(selectMemoryOffers({cwd,agentDir},'sdd',{interactive:true}).checkpoints){
+        const {openWorkflowMemory}=await import('./memory/workflow-memory.ts');
+        state.memory=await measureConnector('memory','workflow-open',()=>openWorkflowMemory({cwd,agentDir,ask,signal:controller.signal,warn:ports.diagnostic,observeWorkflow:observer},journal,result.plan,context.entries.map(e=>e.path)),controller.signal,observer,r=>r?'returned':'degraded');
+        await state.memory?.checkpoint('plan','Plan SDD histórico aprobado; no certifica implementación.');
+      }
       const executorConfig=readConfiguration(['SDD execution'],process.env,settings,'executor',auth,managedKey);
       state.lifecycle?.enter('execution-review');
       const execution=await executeApprovedOpenSpec({cwd,request:run.request,source:result.source,context,plan:result.plan,
-        planDecision:result.planDecision,verificationTests:run.verificationTests,trace,traceDecision},{ask,signal:controller.signal,
+        planDecision:result.planDecision,verificationTests:run.verificationTests,trace,traceDecision,recall:result.recall},{ask,signal:controller.signal,assertRecallCurrent:recall=>assertRecallScope({cwd,agentDir},recall),
         refreshContext:()=>refreshSddContext(cwd,result.source,controller.signal),execute:async(message,writeScope)=>{
           journal.transition('execution-review');
           journal.record({kind:'effect-baseline',files:effectBaseline(context)});
@@ -253,6 +271,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
             journal.record({kind:'tool-approval',approved:accepted}); return accepted;
           },controller.signal,writeScope,SDD_EXECUTOR_SYSTEM_PROMPT,observer);
           try {
+            if(result.recall)assertRecallScope({cwd,agentDir},result.recall);
             if(refreshSddContext(cwd,result.source,controller.signal).digest!==context.digest)
               throw new Error('El contexto cambió antes de iniciar el ejecutor SDD.');
           } catch(error) { session.session.dispose(); throw error; }
@@ -263,6 +282,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         journal.finish(execution.status); state.status = execution.status; ports.output(safePreview({workflowId:journal.id,...execution})+'\n'); state.exitCode=1; return;
       }
       journal.record({kind:'execution',blockedCalls:execution.report.blockedCalls,toolErrors:execution.report.toolErrors});
+      await state.memory?.checkpoint('execution','Ejecutor SDD retornó; requiere verificación independiente.');
       journal.transition('verifying'); state.lifecycle?.enter('verifying');
       const tests:TestEvidence[]=[];
       const postExecution=refreshSddContext(cwd,result.source,controller.signal);
@@ -299,6 +319,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       present({kind:'verification',value:verification});
       observe(observer,{kind:'verification-result',status:verification.status,supported:verification.criteria.filter(row=>row.status==='supported').length,total:result.plan.acceptanceCriteria.length});
       journal.record({kind:'verification',status:verification.status,supported:verification.criteria.filter(row=>row.status==='supported').length,total:result.plan.acceptanceCriteria.length});
+      await state.memory?.checkpoint('verification','Resultado histórico SDD: '+verification.status+'; no certifica el estado actual.');
       journal.finish(verification.status);
       state.status = workflowOutcomeStatus(execution, verification);
       ports.output(safePreview({workflowId:journal.id,source:result.source,plan:result.plan,planDecision:result.planDecision,execution,tests:tests.map(({path,status,exitCode,outputTruncated})=>({path,status,exitCode,outputTruncated})),verification})+'\n');
@@ -316,7 +337,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
         signal:controller.signal, approve:approveSddProcess,observeWorkflow:observer,
         ask:async (description,spec) => (await approve(description,spec)) ? 's' : 'n',
         onPlan:plan=>present({kind:'plan',value:plan}),
-        complete:async message => {
+        recallForContext:(request,context)=>sddRecall(cwd,agentDir,request,context),assertRecallCurrent:recall=>assertRecallScope({cwd,agentDir},recall),
+        complete:async (message,recall) => {
           const settings=readSettings(cwd,agentDir),auth=readAuthPreference(agentDir);
           const key=await resolveManagedKey(state,auth,settings,controller.signal);
           const config = readConfiguration(['plan'], process.env, settings, 'planner',auth,key);
@@ -331,11 +353,13 @@ async function main(controller: AbortController, state: CliState, args: readonly
           if (controller.signal.aborted) throw new Error('La ejecución fue cancelada.');
           ports.diagnostic(`Your Gear SDD planner: ${model.provider}/${model.id} (${config.authMode})\n`);
           return reason(state,'planner',async()=>{
-            const session = await createToolFreeSession({cwd,agentDir,modelRuntime,model},SDD_PLANNER_SYSTEM_PROMPT);
+            const session = await createToolFreeSession({cwd,agentDir,modelRuntime,model},composeSystemPrompt(SDD_PLANNER_SYSTEM_PROMPT,'sdd-planner',{recall}));
+            try{if(recall)assertRecallScope({cwd,agentDir},recall);}catch(error){session.dispose();throw error;}
             return runToolFreeSession(session, complete=>complete(message), controller.signal,state.budget,'planner',selectedModelIdentity(model,config.authMode));
           });
         }});
-      ports.output(safePreview(result) + '\n');
+      const publicResult='recall' in result?(({recall:_,...rest})=>rest)(result):result;
+      ports.output(safePreview(publicResult) + '\n');
       if('planDecision' in result&&result.planDecision)present({kind:'plan-decision',value:result.planDecision});
       if (result.status !== 'planned') state.exitCode = 1;
       return;
