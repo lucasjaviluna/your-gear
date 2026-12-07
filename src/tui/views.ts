@@ -95,6 +95,10 @@ export function metricLines(s:TuiSession):string[]{
   lines.push('Archivos: '+h.files.length+' | pendientes: '+h.pending+' | ilegibles: '+h.unreadable);
   if(!r){lines.push('Sin trazas legibles; no hay consumo observado.');return lines;}
   lines.push('Runs completos '+r.totals.complete+' | incompletos '+r.totals.incomplete+' | inválidos '+r.totals.invalid);
+  if(!s.metricsDetail&&r.traces.length){
+    const row=r.traces[s.metricsTraceIndex];
+    if(row)lines.push('Traza '+(s.metricsTraceIndex+1)+'/'+r.traces.length+' · '+row.runId,'Estado: '+row.integrity+' · '+(row.mode??'?')+' · '+(row.requestStatus??'sin estado'));
+  }
   const m=r.modelMetrics;
   lines.push('', 'MODELOS · cobertura '+m.includedRuns+' incluidos / '+m.excludedRuns+' excluidos');
   if(m.includedRuns){
