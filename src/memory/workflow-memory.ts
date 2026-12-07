@@ -7,6 +7,7 @@ import type { MemoryProvider } from './provider.ts';
 import type { MemoryConfig } from './config.ts';
 import { closeOnce } from '../connectors/lifecycle.ts';
 import { resolveMemoryCapability, type Requirement } from '../connectors/capabilities.ts';
+import {readMemoryConfig} from './config.ts';
 import { connectYtk } from './ytk.ts';
 import { createBrief, checkpointRequest, memoryScope, readCheckpoint, storeCheckpoint, type CheckpointPhase } from './checkpoint.ts';
 import { inspectWorkflow, listWorkflows, type WorkflowJournal } from '../workflow-journal.ts';
@@ -51,14 +52,14 @@ export async function openWorkflowMemory(options:Options,journal:WorkflowJournal
     const p=provider;
     await assertApprovedConfig(options,config,'optional');
     const session=await p.start();
-    check(options.signal);
+    await assertApprovedConfig(options,config,'optional');
     let degraded=false, closing=false;
     const warn=()=>options.warn('Memoria no disponible; se conserva recuperación manual. No se reintenta una escritura incierta.\n');
     const result:WorkflowMemory={
       async checkpoint(phase,observation){
         check(options.signal);
         if(degraded||closing)return;
-        try{await assertApprovedConfig(options,config,'optional');await measureConnector('memory','checkpoint',()=>storeCheckpoint(p,session.id,journal,memoryScope(config),phase,brief,observation),options.signal,options.observeWorkflow);}
+        try{await assertApprovedConfig(options,config,'optional');await measureConnector('memory','checkpoint',()=>storeCheckpoint(p,session.id,journal,memoryScope(config),phase,brief,observation,()=>{check(options.signal);if(JSON.stringify(readMemoryConfig(options.cwd,options.agentDir))!==JSON.stringify(config))throw Error('Política de memoria modificada.');}),options.signal,options.observeWorkflow);}
         catch{check(options.signal);degraded=true;warn();}
       },
       close: async () => { closing=true; await measureConnector('memory','workflow-close',dispose,options.signal,options.observeWorkflow); },
