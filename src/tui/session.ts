@@ -427,7 +427,7 @@ export class TuiSession{
   }
   async saveSettingsValue(value:string,inherit=false){
     const s=this.settingsCenter,e=s?.editor;if(!s||!e||this.active||this.gate||this.closed)return;
-    if((e.field.editor==='component'||e.field.editor==='portable')&&!inherit&&e.choices[e.index]==='omit'){s.editor=undefined;this.setNotice('Instalación omitida; configuración conservada.');return;}
+    if((e.field.editor==='component'||e.field.editor==='portable')&&!inherit&&e.choices[e.index]==='omit'){s.editor=undefined;this.setNotice(e.field.editor==='portable'?'Portabilidad omitida; configuración conservada.':'Instalación omitida; configuración conservada.');return;}
     let args:string[];
     try{if(inherit&&!canInherit(e.field))throw new Error('Esta opción no admite herencia.');args=settingsArgs(e.field,inherit?'--inherit':e.choices.length?e.choices[e.index]:value);}
     catch(error){this.settingsError=error instanceof Error?error.message:'Valor inválido.';this.notify();return;}
