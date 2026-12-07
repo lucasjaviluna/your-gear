@@ -32,7 +32,7 @@ function fixture(t:{after:(fn:()=>void)=>void}){
 test('production maintenance blocks before approval and native operations without compatible release',async t=>{
   const f=fixture(t);
   const ports={...f.ports,approve:async()=>assert.fail('unexpected approval'),ask:async()=>assert.fail('unexpected prompt')};
-  for(const action of ['backup','restore','list-backups','update','rollback','uninstall'] as const)
+  for(const action of ['backup','restore','list-backups','update','rollback','migrate-copy','uninstall'] as const)
     assert.equal((await maintainYtk(action,ports,undefined,f.run)).status,'blocked');
   assert.equal((await maintainYtk('check-updates',ports)).status,'checked');
   assert.equal(f.calls.length,0);
@@ -130,4 +130,77 @@ test('approved managed version transition uses backup, two doctors and registry-
   assert.equal(readFileSync(f.registry,'utf8'),before);
   assert.equal(readFileSync(f.database,'utf8'),'original');
   assert.equal(existsSync(bin('0.1.13')),true);assert.equal(existsSync(bin('0.1.14')),true);
+});
+
+test('restore and inventory work when active DB is missing, but never recreate it or rewrite registry',async t=>{
+  const f=fixture(t);
+  const backup=await maintainYtk('backup',f.ports,f.pin,f.run);
+  assert.equal(backup.status,'backed-up');
+  rmSync(f.database);
+  const list=await maintainYtk('list-backups',f.ports,f.pin,f.run);
+  assert.equal(list.status,'listed');assert.equal(list.files?.length,1);
+  const restored=await maintainYtk('restore',{...f.ports,ask:async()=>list.files![0]},f.pin,f.run);
+  assert.equal(restored.status,'restored-copy');
+  assert.equal(readFileSync(restored.destination!,'utf8'),'original');
+  assert.equal(existsSync(f.database),false);
+  assert.equal(readFileSync(f.registry,'utf8'),f.raw);
+  await assert.rejects(maintainYtk('backup',f.ports,f.pin,f.run));
+  writeFileSync(join(f.agentDir,'connectors.json'),JSON.stringify({schema:1,memory:false}));
+  await assert.rejects(maintainYtk('restore',f.ports,f.pin,f.run));
+  assert.equal(f.calls.length,2);
+});
+test('explicitly approved forward migration uses a backup copy, preserves shared registry and verifies target doctor',async t=>{
+  const f=fixture(t),target=ytkCatalog().target;
+  if(!target){t.skip('unsupported target');return;}
+  const pins=['0.1.13','0.1.14'].map(version=>{
+    const slot=join(f.agentDir,'components','ytk-memory',version),binary=join(slot,target.binary);
+    mkdirSync(slot,{recursive:true,mode:0o700});
+    const text='binary-'+version,binarySha256=createHash('sha256').update(text).digest('hex');
+    writeFileSync(binary,text,{mode:0o700});
+    writeFileSync(join(slot,'installation.json'),JSON.stringify({schema:1,version,platform:target.platform,arch:target.arch,
+      binary:target.binary,binarySha256,archiveSha256:'a'.repeat(64),publicKeySha256:'b'.repeat(64)}),{mode:0o600});
+    return {...f.pin,version,binarySha256};
+  });
+  const bin=(version:string)=>join(f.agentDir,'components','ytk-memory',version,target.binary);
+  const entry={provider:'ytk',command:bin('0.1.13'),database:f.database,project:'demo',standalone:true};
+  const other={provider:'ytk',command:f.command,database:f.database,project:'other'};
+  const raw=JSON.stringify({workspaces:{[f.cwd]:entry,other}});
+  writeFileSync(f.registry,raw);
+  const calls:string[]=[];
+  let backupPath='',migratedPath='';
+  const run=async(command:string,_cwd:string,args:readonly string[])=>{
+    calls.push(args[0]);
+    const value=(key:string)=>args[args.indexOf(key)+1],source=value('--database');
+    if(args[0]==='storage-backup'){
+      assert.equal(command,bin('0.1.13'));assert.equal(source,f.database);
+      backupPath=value('--to');writeFileSync(backupPath,'original',{flag:'wx',mode:0o600});
+      return JSON.stringify({schema:1,operation:'storage-backup',status:'backed-up',projectId:'demo',database:source,destination:backupPath});
+    }
+    assert.equal(command,bin('0.1.14'));
+    if(args[0]==='storage-migrate-copy'){
+      assert.equal(source,backupPath);assert.notEqual(source,f.database);
+      migratedPath=value('--to');writeFileSync(migratedPath,'migrated',{flag:'wx',mode:0o600});
+      return JSON.stringify({schema:1,operation:'storage-migrate-copy',status:'migrated-copy',projectId:'demo',database:source,destination:migratedPath});
+    }
+    assert.equal(args[0],'storage-doctor');assert.equal(source,migratedPath);
+    return JSON.stringify({schema:1,operation:'storage-doctor',status:'ready',projectId:'demo',database:source});
+  };
+  const ports={...f.ports,ask:async()=>'0.1.14'};
+  assert.equal((await maintainYtk('migrate-copy',ports,pins[0],run,pins)).status,'blocked');
+  assert.equal(calls.length,0);
+  const approved=[pins[0],{...pins[1],migrationFrom:['0.1.13']}];
+  const result=await maintainYtk('migrate-copy',ports,pins[0],run,approved);
+  assert.deepEqual(calls,['storage-backup','storage-migrate-copy','storage-doctor']);
+  assert.equal(result.status,'migrated-copy');assert.equal(result.destination,migratedPath);assert.equal(result.backup,backupPath);
+  assert.equal(result.version,'0.1.14');
+  assert.equal(readFileSync(f.registry,'utf8'),raw);
+  assert.equal(readFileSync(f.database,'utf8'),'original');
+  assert.equal(readFileSync(backupPath,'utf8'),'original');
+  assert.equal(readFileSync(migratedPath,'utf8'),'migrated');
+  await assert.rejects(maintainYtk('migrate-copy',ports,pins[0],async(command,cwd,args)=>{
+    if(args[0]==='storage-doctor')return '{}';
+    return run(command,cwd,args);
+  },approved));
+  assert.equal(readFileSync(f.registry,'utf8'),raw);
+  assert.equal(readFileSync(f.database,'utf8'),'original');
 });

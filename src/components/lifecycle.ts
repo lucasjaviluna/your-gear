@@ -3,7 +3,7 @@ import {lstatSync,mkdirSync,realpathSync,readdirSync,renameSync,rmdirSync,type S
 import {isAbsolute,join,relative,sep} from 'node:path';
 import {directory,readConfigSnapshot} from '../configuration/file.ts';
 import {requireMemoryEnabled,memoryWorkspaceKey} from '../connectors/policy.ts';
-import {readMemoryConfig} from '../memory/config.ts';
+import {readMemoryConfig,readMemoryRegistration} from '../memory/config.ts';
 import {acquireWorkspaceLock} from '../reliability/workspace-lock.ts';
 import {approvedStorageRelease,approvedStorageReleases,trustedStorageRelease,assertTrustedStorageBinary,runNativeStorage,type StorageRelease} from './storage-native.ts';
 import {ytkCatalog} from './catalog.ts';
@@ -12,9 +12,9 @@ import {approvedYtkRelease,installYtk,type ApprovedRelease} from './install.ts';
 import {publishMemoryRegistry} from './memory-registration.ts';
 import {storageArgs,parseStorageReport} from './storage-contract.ts';
 
-export const maintenanceActions=['check-updates','backup','list-backups','restore','update','rollback','uninstall'] as const;
+export const maintenanceActions=['check-updates','backup','list-backups','restore','update','rollback','migrate-copy','uninstall'] as const;
 export type MaintenanceAction=typeof maintenanceActions[number];
-export type MaintenanceResult={status:'blocked'|'rejected'|'checked'|'backed-up'|'restored-copy'|'listed'|'retired'|'updated'|'rolled-back';reason?:string;files?:string[];destination?:string;version?:string;backup?:string;versions?:string[]};
+export type MaintenanceResult={status:'blocked'|'rejected'|'checked'|'backed-up'|'restored-copy'|'listed'|'retired'|'updated'|'rolled-back'|'migrated-copy';reason?:string;files?:string[];destination?:string;version?:string;backup?:string;versions?:string[]};
 type Ports={cwd:string;agentDir:string;signal:AbortSignal;interactive:boolean;
   approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>};
 const blocked=(reason:string):MaintenanceResult=>({status:'blocked',reason});
@@ -25,7 +25,7 @@ const identity=(a:Stats|undefined,b:Stats)=>!!a&&a.dev===b.dev&&a.ino===b.ino;
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 function regular(path:string){const s=stat(path);if(!s?.isFile()||s.nlink!==1||!s.size||realpathSync(path)!==path)throw fail();return s;}
 function missing(path:string){for(const suffix of ['','-wal','-shm','-journal'])if(stat(path+suffix))throw fail();}
-const safeName=/^(backup|restore)-[a-f0-9-]{36}\.sqlite$/;
+const safeName=/^(backup|restore|migrated)-[a-f0-9-]{36}\.sqlite$/;
 function backupFolder(p:Ports){
   if(!isAbsolute(p.agentDir)||!directory(p.agentDir,true)||realpathSync(p.agentDir)!==p.agentDir)throw fail();
   const root=join(p.agentDir,'ytk-backups'),folder=join(root,memoryWorkspaceKey(p.cwd));
@@ -41,20 +41,22 @@ function backupFiles(folder:string){
  * unregistered copy. Production pin intentionally absent until reviewed. */
 async function snapshot(action:'backup'|'restore'|'list-backups',p:Ports,pin:StorageRelease,run:typeof runNativeStorage):Promise<MaintenanceResult>{
   requireMemoryEnabled(p.agentDir,p.cwd);
-  const config=readMemoryConfig(p.cwd,p.agentDir);
+  const read=action==='backup'?readMemoryConfig:readMemoryRegistration;
+  const config=read(p.cwd,p.agentDir);
   if(!config?.standalone)return blocked('Se requiere registro YTK standalone.');
+  storageArgs(config,'doctor','reuse');
   assertTrustedStorageBinary(config.command,pin);
   const {root,folder}=backupFolder(p);
   if(!p.interactive)return blocked('Mantenimiento requiere terminal interactiva.');
   const before=readConfigSnapshot(p.agentDir,'memory.json');
-  const dbId=regular(config.database);
+  const dbId=action==='backup'?regular(config.database):undefined;
   const lock=acquireWorkspaceLock(config.cwd,p.agentDir,p.signal);
   try{
     const current=()=>{
       check(p);requireMemoryEnabled(p.agentDir,p.cwd);
       const now=readConfigSnapshot(p.agentDir,'memory.json');
       if(now.raw!==before.raw||now.dev!==before.dev||now.ino!==before.ino||
-        JSON.stringify(readMemoryConfig(p.cwd,p.agentDir))!==JSON.stringify(config)||!identity(regular(config.database),dbId))throw fail();
+        JSON.stringify(read(p.cwd,p.agentDir))!==JSON.stringify(config)||(dbId&&!identity(regular(config.database),dbId)))throw fail();
       assertTrustedStorageBinary(config.command,pin);
     };
     current();
@@ -95,16 +97,19 @@ async function snapshot(action:'backup'|'restore'|'list-backups',p:Ports,pin:Sto
       ...(config.area?['--area',config.area]:[]),'--json','--confirm'];
     const raw=await run(config.command,config.cwd,args,p.signal);
     verify();
-    if(Buffer.byteLength(raw)>16384)throw fail();
-    const result:unknown=JSON.parse(raw);
-    const expected={schema:1,operation:'storage-backup',status:'backed-up',projectId:config.project,database:source,
-      ...(config.area?{area:config.area}:{}),destination:target};
-    if(!record(result)||Object.keys(result).length!==Object.keys(expected).length||
-      !Object.entries(expected).every(([k,v])=>result[k]===v))throw fail();
+    parseSnapshotResult(raw,{...config,database:source},target,'storage-backup','backed-up');
     regular(target);
     for(const suffix of ['-wal','-shm','-journal'])if(stat(target+suffix))throw fail();
     return {status:action==='backup'?'backed-up':'restored-copy',destination:target};
   }finally{lock.release();}
+}
+function parseSnapshotResult(raw:string,selection:{project:string;database:string;area?:string},destination:string,operation:'storage-backup'|'storage-migrate-copy',status:'backed-up'|'migrated-copy'){
+  if(Buffer.byteLength(raw)>16384)throw fail();
+  const result:unknown=JSON.parse(raw);
+  const expected={schema:1,operation,status,projectId:selection.project,database:selection.database,
+    ...(selection.area?{area:selection.area}:{}),destination};
+  if(!record(result)||Object.keys(result).length!==Object.keys(expected).length||
+    !Object.entries(expected).every(([k,v])=>result[k]===v))throw fail();
 }
 function inside(path:string,root:string){
   const normalize=(v:string)=>process.platform==='win32'?v.toLowerCase():v;
@@ -170,7 +175,8 @@ const versionOrder=(a:string,b:string)=>{
 function compatiblePins(pins:readonly StorageRelease[]){
   const result=pins.filter(p=>p.platform===process.platform&&p.arch===process.arch);
   if(result.some(p=>!/^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/.test(p.version)||! /^[a-f0-9]{64}$/.test(p.binarySha256))||
-    new Set(result.map(p=>p.version)).size!==result.length)throw fail();
+    new Set(result.map(p=>p.version)).size!==result.length||result.some(p=>p.migrationFrom!==undefined&&(!Array.isArray(p.migrationFrom)||
+      p.migrationFrom.some(v=>!result.some(q=>q.version===v)||versionOrder(v,p.version)>=0))))throw fail();
   return result.sort((a,b)=>versionOrder(a.version,b.version));
 }
 function managedCommand(agentDir:string,pin:StorageRelease){
@@ -188,7 +194,7 @@ type Installer=(p:Ports,approval:ApprovedRelease)=>ReturnType<typeof installYtk>
 /** Switch only between independently reviewed managed versions that can open the
  * same schema without migration. A backup and both read-only doctor checks are
  * mandatory. Never overwrite a DB or change other registry entries. */
-async function transition(action:'update'|'rollback',p:Ports,pins:readonly StorageRelease[],run:typeof runNativeStorage,
+async function transition(action:'update'|'rollback'|'migrate-copy',p:Ports,pins:readonly StorageRelease[],run:typeof runNativeStorage,
   releaseFor:(version:string)=>ApprovedRelease|undefined,install:Installer):Promise<MaintenanceResult>{
   if(pins.length<2)return blocked('Faltan versiones YTK firmadas y compatibles aprobadas para la transición.');
   if(!p.interactive)return blocked('Transición requiere terminal interactiva.');
@@ -197,7 +203,8 @@ async function transition(action:'update'|'rollback',p:Ports,pins:readonly Stora
   if(!config?.standalone)return blocked('Se requiere registro standalone administrado.');
   const prior=trustedStorageRelease(config.command,pins);
   if(config.command!==trustedManaged(p.agentDir,prior))return blocked('No se actualiza una instalación externa.');
-  const targets=pins.filter(pin=>action==='update'?versionOrder(pin.version,prior.version)>0:versionOrder(pin.version,prior.version)<0);
+  const targets=pins.filter(pin=>action==='rollback'?versionOrder(pin.version,prior.version)<0:
+    versionOrder(pin.version,prior.version)>0&&(action!=='migrate-copy'||pin.migrationFrom?.includes(prior.version)));
   if(!targets.length)return blocked('No hay una versión aprobada en la dirección solicitada.');
   const before=readConfigSnapshot(p.agentDir,'memory.json'),db=regular(config.database);
   const current=()=>{
@@ -236,6 +243,27 @@ async function transition(action:'update'|'rollback',p:Ports,pins:readonly Stora
       if(!identity(observed,backupId)||observed.size!==backupId.size||observed.mtimeMs!==backupId.mtimeMs||observed.ctimeMs!==backupId.ctimeMs)throw fail();};
     verify();
     const selection={project:config.project,database:config.database,...(config.area?{area:config.area}:{})};
+    if(action==='migrate-copy'){
+      const {root,folder}=backupFolder(p);
+      const rootId=directory(root,true),folderId=directory(folder,true);
+      if(!rootId||!folderId||realpathSync(folder)!==folder)throw fail();
+      const source=backup.destination,targetPath=join(folder,'migrated-'+randomUUID()+'.sqlite');
+      const recheck=()=>{verify();if(!identity(directory(root,true),rootId)||!identity(directory(folder,true),folderId)||realpathSync(folder)!==folder)throw fail();};
+      if(!await p.approve('Migrar únicamente una copia del snapshot completo. No cambia la base activa ni el registro; las escrituras posteriores al backup quedan en el original.\\n'+
+        JSON.stringify({from:prior.version,to:target.version,source,destination:targetPath,project:config.project,area:config.area??null})))return {status:'rejected'};
+      recheck();missing(targetPath);
+      const args=['storage-migrate-copy','--project',config.project,'--database',source,'--to',targetPath,
+        ...(config.area?['--area',config.area]:[]),'--json','--confirm'];
+      const result=await run(command,config.cwd,args,p.signal);
+      recheck();parseSnapshotResult(result,{...selection,database:source},targetPath,'storage-migrate-copy','migrated-copy');
+      const migrated=regular(targetPath);
+      for(const suffix of ['-wal','-shm','-journal'])if(stat(targetPath+suffix))throw fail();
+      const migratedSelection={...selection,database:targetPath};
+      const doctor=await run(command,config.cwd,storageArgs(migratedSelection,'doctor','reuse'),p.signal);
+      recheck();if(!identity(regular(targetPath),migrated))throw fail();
+      parseStorageReport(doctor,migratedSelection,'doctor','reuse');
+      return {status:'migrated-copy',destination:targetPath,version:target.version,backup:source};
+    }
     if(!await p.approve('Comprobar esquema sin migración con ambos binarios aprobados. Si uno no acepta el esquema actual se cancela.\n'+
       JSON.stringify({from:prior.version,to:target.version,source:config.database,backup:backup.destination})))return {status:'rejected'};
     for(const binary of [config.command,command]){
@@ -262,7 +290,7 @@ export async function maintainYtk(action:MaintenanceAction,p:Ports,pin:StorageRe
   const pins=compatiblePins(releases);
   if(action==='check-updates')return {status:'checked',versions:pins.map(x=>x.version),
     reason:pins.length?'Versiones aprobadas en catálogo local; disponibilidad remota no comprobada.':'Catálogo local '+ytkCatalog().version+'; actualizaciones remotas no consultadas; no hay destino aprobado.'};
-  if(action==='update'||action==='rollback')return transition(action,p,pins,run,releaseFor,install);
+  if(action==='update'||action==='rollback'||action==='migrate-copy')return transition(action,p,pins,run,releaseFor,install);
   if(!pin||pin.platform!==process.platform||pin.arch!==process.arch)return blocked('Falta release firmado aprobado con contrato de mantenimiento.');
   if(action==='uninstall'){
     if(pins.length>1){
@@ -276,7 +304,7 @@ export async function maintainYtk(action:MaintenanceAction,p:Ports,pin:StorageRe
   }
   if(pins.length){
     requireMemoryEnabled(p.agentDir,p.cwd);
-    const config=readMemoryConfig(p.cwd,p.agentDir);
+    const config=(action==='backup'?readMemoryConfig:readMemoryRegistration)(p.cwd,p.agentDir);
     if(!config?.standalone)return blocked('Se requiere registro YTK standalone.');
     pin=trustedStorageRelease(config.command,pins);
   }

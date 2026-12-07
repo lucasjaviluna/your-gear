@@ -6,7 +6,7 @@ import {MAX_RELEASE_BYTES} from './release-verifier.ts';
 
 /** Independently reviewed binary digest for a signed, compatible release.
  * Never derive authority from installation.json, the registry or env. */
-export type StorageRelease=Readonly<{version:string;platform:string;arch:string;binarySha256:string}>;
+export type StorageRelease=Readonly<{version:string;platform:string;arch:string;binarySha256:string;/** Independently reviewed forward migration origins for this target. */ migrationFrom?:readonly string[]}>;
 export function approvedStorageReleases():readonly StorageRelease[]{return [];}
 export function approvedStorageRelease():StorageRelease|undefined{return approvedStorageReleases().at(-1);}
 export function trustedStorageRelease(command:string,releases:readonly StorageRelease[]=approvedStorageReleases()):StorageRelease{
