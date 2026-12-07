@@ -1,3 +1,4 @@
+import {assertRecallSnapshot,type RecallSnapshot} from './memory/recall.ts';
 import {binary} from './presentation.ts';
 import { createHash } from 'node:crypto';
 import { collectContext } from './context-engine.ts';
@@ -15,11 +16,12 @@ export const SDD_PLANNER_SYSTEM_PROMPT = PLANNER_SYSTEM_PROMPT + '\n' +
   'Solo si la entrada contiene scenarioCatalog, añade a las claves normales una clave scenarioBindings: array de {scenarioId,files,tests}. Asocia cada ID exacto una vez con archivos de código del contexto (no specs ni pruebas como files) y pruebas de verificationTests. kind=operation representa una eliminación o renombre documental, no un escenario inventado ni autorización de sync/archive. Usa delta y renamedTo; verifica efectos de comportamiento o regresión con evidencia pertinente. Si el cambio es solo documental o falta la spec base necesaria, usa unknowns en vez de inventar evidencia de código. No inventes rutas ni cobertura. Si falta una asociación pertinente, indica la limitación en unknowns; no autorices nada. Esta es una propuesta que requiere aprobación humana.';
 
 export type OpenSpecPlanSource = { provider:'openspec'; version:'2.2.0'; change:string; treeDigest:string; contextDigest:string; paths:string[]; writePaths?:string[]; traceVersion?:1 };
-export type OpenSpecPlanResult = {status:'cancelled'} | {status:'planned'|'needs-clarification'|'cancelled';source:OpenSpecPlanSource;plan:Plan;planDecision:PlanDecision;trace?:SddTrace;traceDecision?:SddTraceDecision};
-type Options = Omit<ReviewOptions,'requireAllSpecs'> & {onPlan?:(plan:Plan)=>void;complete:(message:string)=>Promise<string>; contextFiles?:readonly string[]; verificationTests?:readonly string[]; writePaths?:readonly string[]; request?:string};
+export type OpenSpecPlanResult = {status:'cancelled'} | {status:'planned'|'needs-clarification'|'cancelled';source:OpenSpecPlanSource;plan:Plan;planDecision:PlanDecision;trace?:SddTrace;traceDecision?:SddTraceDecision;recall?:RecallSnapshot};
+type Options = Omit<ReviewOptions,'requireAllSpecs'> & {onPlan?:(plan:Plan)=>void;complete:(message:string,recall?:RecallSnapshot)=>Promise<string>;recallForContext?:(request:string,context:ReturnType<typeof collectContext>)=>Promise<RecallSnapshot|undefined>;assertRecallCurrent?:(recall:RecallSnapshot)=>void; contextFiles?:readonly string[]; verificationTests?:readonly string[]; writePaths?:readonly string[]; request?:string};
 
-export function openSpecPlanInputDigest(request:string, source:OpenSpecPlanSource, context:ReturnType<typeof collectContext>, verificationTests?:readonly string[]):string {
-  const payload={request,selectedRoute:'sdd',source,context:context.entries,...(verificationTests ? {verificationTests:[...verificationTests]} : {}),...(source.traceVersion===1?{scenarioCatalog:scenarioCatalog(source,context)}:{})};
+export function openSpecPlanInputDigest(request:string, source:OpenSpecPlanSource, context:ReturnType<typeof collectContext>, verificationTests?:readonly string[],recall?:RecallSnapshot):string {
+  if(recall)assertRecallSnapshot(recall);
+  const payload={request,selectedRoute:'sdd',source,context:context.entries,...(verificationTests ? {verificationTests:[...verificationTests]} : {}),...(source.traceVersion===1?{scenarioCatalog:scenarioCatalog(source,context)}:{}),...(recall?{memoryRecall:recall.entries}:{})};
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 
@@ -49,22 +51,28 @@ export async function planOpenSpec(options:Options):Promise<OpenSpecPlanResult> 
       options.verificationTests.some(path=>!context.entries.some(entry=>entry.path===path))))
     throw new Error('Seleccioná de una a tres pruebas existentes dentro del contexto SDD.');
   const source:OpenSpecPlanSource={provider:'openspec',version:'2.2.0',change,treeDigest,contextDigest:context.digest,paths:context.entries.map(e=>e.path),...(writePaths.length?{writePaths,traceVersion:1 as const}:{})};
+  let recall:RecallSnapshot|undefined;
   const fresh=()=>{
+    if(recall){if(!options.assertRecallCurrent)throw Error('Falta comprobación del alcance de memoria.');options.assertRecallCurrent(recall);}
     check();
     if(snapshotOpenSpec(cwd,change).digest!==treeDigest || collectContext(cwd,selected,options.signal).digest!==context.digest)
       throw new Error('Los artefactos o el contexto cambiaron; repetí inspección y revisión SDD.');
   };
-  const payload={request:'Preparar un plan de implementación para el change OpenSpec revisado, sin ejecutar cambios.',
-    selectedRoute:'sdd',source,context:context.entries,...(options.request ? {request:options.request} : {}),...(options.verificationTests ? {verificationTests:[...options.verificationTests]} : {}),...(source.traceVersion===1?{scenarioCatalog:scenarioCatalog(source,context)}:{})};
+  const request=options.request??'Preparar un plan de implementación para el change OpenSpec revisado, sin ejecutar cambios.';
+  fresh();
+  recall=await options.recallForContext?.(request,context);
+  fresh();
+  const payload={request,
+    selectedRoute:'sdd',source,context:context.entries,...(options.verificationTests ? {verificationTests:[...options.verificationTests]} : {}),...(source.traceVersion===1?{scenarioCatalog:scenarioCatalog(source,context)}:{})};
   if('scenarioCatalog' in payload && payload.scenarioCatalog && payload.scenarioCatalog.length>128)throw new Error('Demasiados escenarios SDD para una ejecución acotada.');
   const message=JSON.stringify(payload);
-  const inputDigest=openSpecPlanInputDigest(payload.request,source,context,options.verificationTests);
+  const inputDigest=openSpecPlanInputDigest(payload.request,source,context,options.verificationTests,recall);
   fresh();
   const answer=await options.ask('Enviar al planificador SDD exactamente estos datos (revisar contenido sensible). No autoriza ejecución:\n'+safePreview(payload)+'\n¿Autorizar envío al modelo configurado? [s/N] ',binary('disclosure'));
   check();
   if(answer.trim().toLowerCase()!=='s')return {status:'cancelled'};
   fresh();
-  const output=await options.complete(message);
+  const output=await options.complete(message,recall);
   fresh();
   let draftOutput=output,rawBindings:unknown;
   if(source.traceVersion===1){
@@ -84,5 +92,5 @@ export async function planOpenSpec(options:Options):Promise<OpenSpecPlanResult> 
     ? 'Origen y límites del plan SDD (sin permiso de ejecución):\n'+safePreview({source,verificationTests:options.verificationTests ?? [],plan,...(trace?{scenarioCatalog:scenarioCatalog(source,context),trace}: {})})+'\n'+description
     : description,spec),options.signal);
   fresh();
-  return {status:planDecision.status==='approved'?'planned':planDecision.status,source,plan,planDecision,...(trace?{trace,...(planDecision.status==='approved'?{traceDecision:{status:'approved' as const,digest:trace.digest}}:{})}:{})};
+  return {status:planDecision.status==='approved'?'planned':planDecision.status,source,plan,planDecision,...(recall?{recall}:{}),...(trace?{trace,...(planDecision.status==='approved'?{traceDecision:{status:'approved' as const,digest:trace.digest}}:{})}:{})};
 }
