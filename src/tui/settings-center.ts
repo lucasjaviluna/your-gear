@@ -16,10 +16,10 @@ export const sections=[
   {label:'Agent Memory',ids:['connector.memory','component.ytk','registry.memory','component.registration','component.maintenance','connector.memoryWorkspace','connector.memoryBootstrap','connector.memoryCheckpoints','component.capture','execution.memory']},
   {label:'RAG',ids:['connector.rag','registry.rag','execution.rag']},
   {label:'SDD / OpenSpec',ids:['connector.sdd','execution.sdd']},
-  {label:'Workflows',ids:['execution.route','execution.session','execution.context','execution.evidence']},
+  {label:'Workflows',ids:['runtime.tuiDefaultRoute','execution.route','execution.session','execution.context','execution.evidence']},
   {label:'Resiliencia',ids:['runtime.timeoutMs','runtime.operationTimeoutMs','runtime.maxModelAttempts','runtime.maxRetries','runtime.retryBaseMs','runtime.retryCapMs','runtime.retryWindow']},
   {label:'Tokens',ids:['runtime.maxReportedTokens']},
-  {label:'Telemetría',ids:['runtime.telemetry','runtime.telemetryStorage','runtime.telemetryMaxRuns','runtime.telemetryRetentionDays','execution.telemetry']},
+  {label:'Telemetría',ids:['runtime.telemetry','runtime.telemetryStorage','runtime.telemetryMaxRuns','runtime.telemetryRetentionDays','runtime.tuiMetricsWindow','execution.telemetry']},
   {label:'Apariencia',ids:['runtime.tuiTitle','runtime.tuiColor','external.noColor']},
   {label:'Diagnóstico',ids:[]},
 ] as const;
@@ -103,6 +103,7 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
   // Only authorized provider options; technical entry remains available for explicit API binding.
   const candidate=auth?.mode==='pi-subscription'?'openai':auth?.mode==='api-key'?auth.boundProvider??report?.settings?.providerCandidate?.value:undefined;
   if((field.editor==='provider'||field.editor==='role-provider')&&validAuthProvider(candidate))choices=['--inherit',candidate];
+  if(field.editor==='runtime'&&field.kind==='enum'&&Array.isArray(field.constraints))choices=['--inherit',...field.constraints.filter((v):v is string=>typeof v==='string')];
   if(field.kind==='boolean')choices=field.editor==='connector'?['off','on','--inherit']:['false','true','--inherit'];
   if(field.editor==='model'&&report?.availableModels?.length)choices=['--inherit',...report.availableModels.filter(m=>safeLabel(m))];
   // Start with the user's saved preference, never copy an override into a file.
@@ -161,6 +162,7 @@ export function settingsArgs(field:SettingsField,value:string):string[]{
     if(value!=='--inherit'){
       if(schema.kind==='boolean'&&value!=='true'&&value!=='false')throw new Error('Seleccioná verdadero o falso.');
       if(schema.kind==='integer'&&(!/^(0|[1-9][0-9]{0,7})$/.test(value)||Number(value)<schema.min||Number(value)>schema.max))throw new Error('Ingresá un entero entre '+schema.min+' y '+schema.max+'.');
+      if(schema.kind==='enum'&&!(schema.choices as readonly string[]).includes(value))throw new Error('Seleccioná una opción válida.');
       if(schema.kind==='title'&&(!value.length||value.length>schema.maxLength||/[\x00-\x1f\x7f-\x9f\u2028\u2029\p{Cf}]/u.test(value)))throw new Error('Título inválido.');
     }
     return ['config','runtime',key,value];

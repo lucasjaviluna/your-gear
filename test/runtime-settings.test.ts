@@ -128,3 +128,24 @@ test('retry-window command commits one approved change, rejects invalid pairs an
   }}));
   assert.deepEqual(JSON.parse(readFileSync(f.path,'utf8')).values,{maxRetries:1});
 });
+
+test('TUI startup defaults are typed, non-secret and retain environment precedence',async t=>{
+  const f=fixture(t);
+  await runDeveloperCommand(['config','runtime','tuiDefaultRoute','auto'],f.ports);
+  await runDeveloperCommand(['config','runtime','tuiMetricsWindow','30'],f.ports);
+  const saved=resolveRuntime(f.agentDir,{});
+  assert.equal(saved.env.YOUR_GEAR_TUI_DEFAULT_ROUTE,'auto');
+  assert.equal(saved.env.YOUR_GEAR_TUI_METRICS_WINDOW,'30');
+  const over=resolveRuntime(f.agentDir,{YOUR_GEAR_TUI_DEFAULT_ROUTE:'plan'});
+  assert.equal(over.rows.find(r=>r.key==='tuiDefaultRoute')?.stored,'auto');
+  assert.equal(over.rows.find(r=>r.key==='tuiDefaultRoute')?.source,'environment');
+  assert.equal(over.env.YOUR_GEAR_TUI_DEFAULT_ROUTE,'plan');
+  const bad=resolveRuntime(f.agentDir,{YOUR_GEAR_TUI_DEFAULT_ROUTE:'PRIVATE_BAD_ROUTE'});
+  assert.equal(bad.rows.find(r=>r.key==='tuiDefaultRoute')?.status,'invalid');
+  assert.doesNotMatch(JSON.stringify(bad.rows),/PRIVATE_BAD_ROUTE/);
+  for(const [key,value] of [['tuiDefaultRoute','task'],['tuiDefaultRoute','--persist'],['tuiDefaultRoute','openspec'],['tuiMetricsWindow','365']]){
+    await assert.rejects(runDeveloperCommand(['config','runtime',key,value],f.ports));
+  }
+  await runDeveloperCommand(['config','runtime','tuiDefaultRoute','--inherit'],f.ports);
+  assert.equal(resolveRuntime(f.agentDir,{}).rows.find(r=>r.key==='tuiDefaultRoute')?.value,'direct');
+});

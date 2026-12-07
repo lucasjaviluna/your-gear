@@ -148,3 +148,15 @@ test('resilience and token settings expose all limits, inheritance, units and at
   assert.equal(fieldValue(field('Resiliencia','runtime.timeoutMs'),report).value,'5000 ms');
   assert.equal(fieldValue(field('Resiliencia','runtime.timeoutMs'),report).stored,'10000 ms');
 });
+
+test('guided TUI defaults expose only safe route and metrics window choices',()=>{
+  const route=field('Workflows','runtime.tuiDefaultRoute'),window=field('Telemetría','runtime.tuiMetricsWindow');
+  assert.deepEqual(createSettingsEditor(route)?.choices,['--inherit','direct','auto','plan']);
+  assert.deepEqual(createSettingsEditor(window)?.choices,['--inherit','7','30','90','all']);
+  assert.deepEqual(settingsArgs(route,'auto'),['config','runtime','tuiDefaultRoute','auto']);
+  assert.deepEqual(settingsArgs(window,'all'),['config','runtime','tuiMetricsWindow','all']);
+  assert.throws(()=>settingsArgs(route,'task'));
+  assert.throws(()=>settingsArgs(window,'500'));
+  for(const id of ['runtime.telemetry','runtime.telemetryStorage','runtime.telemetryMaxRuns','runtime.telemetryRetentionDays'])assert.ok(createSettingsEditor(field('Telemetría',id)));
+  for(const id of ['runtime.tuiTitle','runtime.tuiColor'])assert.ok(createSettingsEditor(field('Apariencia',id)));
+});

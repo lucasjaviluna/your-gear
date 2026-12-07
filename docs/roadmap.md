@@ -223,3 +223,6 @@ F integrado con PR #90 y CI verde 47746450803. Nuevo job native-component en Lin
 
 ### 9.D.6 — Resiliencia y presupuestos (en revisión)
 9.D.5.G integración automatizada #91 mergeada, CI 47752242459 verde; aceptación humana y releases/pins reales quedan abiertos. 9.D.6 completa edición individual existente y ventana atómica de backoff, unidades explícitas, origen/override y diagnóstico de pares efectivos inválidos. Conserva runtime.json de usuario, parsers y gates actuales; no agrega retry de herramientas ni promete límites duros de facturación. CI/merge pendientes; piloto sobre candidato final en 9.D.9.
+
+### 9.D.7 — Telemetría, workflows y preferencias visuales (en revisión)
+9.D.6 integrado (#92, CI 47830733394 verde). 9.D.7 completa las preferencias existentes de stream, almacenamiento, cuota, retención, título/color, con ruta inicial TUI direct/auto/plan y ventana inicial de métricas 7/30/90/all. Selección y detalle exacto de trazas locales desde Métricas; exportación de la muestra y OTLP externo conserva gates. Defaults solo al reabrir TUI; flags explícitos prevalecen, no persiste alcance ni permisos. CI/merge y piloto final pendientes. 9.D.8 siguiente incremento.

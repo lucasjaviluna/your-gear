@@ -85,6 +85,7 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
   let runtimeEnv=resolveRuntimePreferences({},location.env).env;
   try{const resolved=resolveRuntime(location.agentDir,location.env);runtime=resolved.rows;runtimeEnv=resolved.env;add('runtime-settings','ok','Preferencias runtime de usuario legibles.');}
   catch{add('runtime-settings','error','Preferencias runtime de usuario inválidas o inseguras.','Revisar ~/.your-gear/runtime.json; no se reparó automáticamente.');}
+  if(runtime?.some(row=>row.status==='invalid'&&(row.key==='tuiDefaultRoute'||row.key==='tuiMetricsWindow')))add('tui-defaults','warning','Preferencia TUI efectiva inválida; se usa el valor seguro predeterminado.','Revisá Settings y el override de entorno; no se modificaron preferencias.');
   try{readDeadlineMs(runtimeEnv.YOUR_GEAR_TIMEOUT_MS);readOperationLimits(runtimeEnv);add('limits','ok','Límites de operación válidos.');}
   catch{add('limits','error','Límites de operación inválidos.','Revisá Settings → Resiliencia y Tokens: valores efectivos, origen y ventana base/tope. Si prevalece un override YOUR_GEAR_*, corregilo o retiralo del entorno antes de ejecutar.');}
   try{

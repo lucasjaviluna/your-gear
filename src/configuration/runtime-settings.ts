@@ -6,7 +6,7 @@ import {MAX_STORED_RUNS} from '../telemetry/storage.ts';
 type Scalar=string|number|boolean;
 type Field=Readonly<{env:string;label:string;description:string;apply:'next-run'|'next-tui'}&
   ({kind:'integer';min:number;max:number;default:number|null;unit:'ms'|'tokens'|'attempts'|'runs'|'days'}|
-   {kind:'boolean';default:boolean}|{kind:'title';default:string;maxLength:number})>;
+   {kind:'boolean';default:boolean}|{kind:'title';default:string;maxLength:number}|{kind:'enum';default:string;choices:readonly string[]})>;
 /** Non-secret, user-only preferences. The existing runtime parsers remain
  * authoritative for environment overrides; no mutation of process.env. */
 export const runtimeSchema=Object.freeze({
@@ -21,6 +21,8 @@ export const runtimeSchema=Object.freeze({
   telemetryStorage:{env:'YOUR_GEAR_TELEMETRY_STORAGE',label:'Guardar telemetría',description:'Persistencia local opt-in; requiere telemetría.',apply:'next-run',kind:'boolean',default:false},
   telemetryMaxRuns:{env:'YOUR_GEAR_TELEMETRY_MAX_RUNS',label:'Trazas retenidas',description:'Cuota local de ejecuciones.',apply:'next-run',kind:'integer',min:1,max:MAX_STORED_RUNS,default:MAX_STORED_RUNS,unit:'runs'},
   telemetryRetentionDays:{env:'YOUR_GEAR_TELEMETRY_RETENTION_DAYS',label:'Retención',description:'Días de retención de trazas locales.',apply:'next-run',kind:'integer',min:1,max:365,default:30,unit:'days'},
+  tuiDefaultRoute:{env:'YOUR_GEAR_TUI_DEFAULT_ROUTE',label:'Ruta inicial TUI',description:'Direct, auto o plan al abrir sin flags. No concede herramientas, persistencia ni ejecución SDD. Flags explícitos prevalecen.',apply:'next-tui',kind:'enum',default:'direct',choices:['direct','auto','plan']},
+  tuiMetricsWindow:{env:'YOUR_GEAR_TUI_METRICS_WINDOW',label:'Ventana inicial de métricas',description:'Intervalo inicial del historial local. No cambia retención ni exporta.',apply:'next-tui',kind:'enum',default:'7',choices:['7','30','90','all']},
   tuiTitle:{env:'YOUR_GEAR_TUI_TITLE',label:'Título TUI',description:'Texto visible, sin controles ni secretos.',apply:'next-tui',kind:'title',default:'YOUR GEAR',maxLength:40},
   tuiColor:{env:'YOUR_GEAR_TUI_COLOR',label:'Colores TUI',description:'Color decorativo; NO_COLOR prevalece.',apply:'next-tui',kind:'boolean',default:true},
 } as const satisfies Record<string,Field>);
@@ -38,6 +40,7 @@ function validTitle(value:unknown,max:number):value is string{
 function validValue(field:Field,value:unknown):value is Scalar{
   if(field.kind==='boolean')return typeof value==='boolean';
   if(field.kind==='title')return validTitle(value,field.maxLength);
+  if(field.kind==='enum')return typeof value==='string'&&field.choices.includes(value);
   return typeof value==='number'&&Number.isSafeInteger(value)&&value>=field.min&&value<=field.max;
 }
 function preferenceEnvironment(values:RuntimePreferences):NodeJS.ProcessEnv{
@@ -67,7 +70,7 @@ export function editRuntimeFile(file:RuntimeFile,key:RuntimeKey,raw:string):Runt
   else{
     const field:Field=runtimeSchema[key];
     const value=field.kind==='boolean'?(raw==='true'?true:raw==='false'?false:undefined):
-      field.kind==='integer'&&/^(0|[1-9][0-9]{0,7})$/.test(raw)?Number(raw):field.kind==='title'?raw:undefined;
+      field.kind==='integer'&&/^(0|[1-9][0-9]{0,7})$/.test(raw)?Number(raw):field.kind==='title'||field.kind==='enum'?raw:undefined;
     if(!validValue(field,value))throw invalid(key);
     values[key]=value;
   }
@@ -100,6 +103,7 @@ export function resolveRuntimePreferences(values:RuntimePreferences,env:NodeJS.P
     if(raw!==undefined){
       if(field.kind==='boolean')value=field.default?raw!=='0':raw==='1';
       else if(field.kind==='title')value=validTitle(raw,field.maxLength)?raw:field.default;
+      else if(field.kind==='enum'){if(field.choices.includes(raw))value=raw;else{value=field.default;status='invalid';}}
       else if(/^(0|[1-9][0-9]{0,7})$/.test(raw)&&validValue(field,Number(raw)))value=Number(raw);
       else{value=null;status='invalid';}
     }
