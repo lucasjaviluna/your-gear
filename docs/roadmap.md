@@ -220,3 +220,6 @@ PR #88 de Gear y #3 de YTK integrados con CI verde. Nuevo contrato [YTK #4](http
 
 ### 9.D.5.G — Validación integral del Component Manager (en revisión)
 F integrado con PR #90 y CI verde 47746450803. Nuevo job native-component en Linux x64, Windows x64, macOS arm64: paquete Gear instalado, YTK real compilado de SHA a2f5d263d7370c5f251348c1bf2168186f2a3030, releases de fixture con clave descartable, SQLite/MCP real, gates internos de prueba, sin confianza de producción. Agrega checklist [G01–G14](component-manager-acceptance.md) y requisitos readiness independientes de CI nativo, confianza y piloto. Pendiente CI del PR, promoción de releases/pins y piloto humano sobre candidato final; G no aceptado. Continuar 9.D.6–9.D.9 sin fingir aceptación.
+
+### 9.D.6 — Resiliencia y presupuestos (en revisión)
+9.D.5.G integración automatizada #91 mergeada, CI 47752242459 verde; aceptación humana y releases/pins reales quedan abiertos. 9.D.6 completa edición individual existente y ventana atómica de backoff, unidades explícitas, origen/override y diagnóstico de pares efectivos inválidos. Conserva runtime.json de usuario, parsers y gates actuales; no agrega retry de herramientas ni promete límites duros de facturación. CI/merge pendientes; piloto sobre candidato final en 9.D.9.
