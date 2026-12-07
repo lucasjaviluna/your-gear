@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {inspectYtkMaintenance} from '../src/components/maintenance.ts';
 import {test} from 'node:test';
 import {chmodSync,existsSync,mkdirSync,mkdtempSync,realpathSync,rmSync,writeFileSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -71,5 +73,44 @@ test('managed slot rejects unsafe types and symlinks without following them',t=>
     assert.equal(inspectYtkComponent(f.location).managed,'invalid');
     rmSync(f.binary);f.managed();chmodSync(f.binary,0o777);
     assert.equal(inspectYtkComponent(f.location).managed,'invalid');
+  }
+});
+
+test('maintenance reports local drift, never treats a matching receipt as authority',t=>{
+  const f=fixture(t);
+  const inspect=()=>inspectYtkMaintenance(f.location,inspectYtkComponent(f.location).managed);
+  assert.equal(inspect().receipt,'not-applicable');
+  assert.equal(existsSync(f.agentDir),false);
+  f.managed();
+  assert.equal(inspect().receipt,'missing-receipt');
+  const receipt=join(f.dir,'installation.json');
+  const v={schema:1,version:'0.1.13',platform:'linux',arch:'x64',binary:'ytk-memory',
+    binarySha256:createHash('sha256').update('not an executable program').digest('hex'),
+    archiveSha256:'a'.repeat(64),publicKeySha256:'b'.repeat(64)};
+  writeFileSync(receipt,JSON.stringify(v),{mode:0o600});
+  assert.deepEqual(inspect(),{receipt:'matches-untrusted-receipt',trust:'not-established',updates:'not-checked',mutationAllowed:false});
+  writeFileSync(f.binary,'different contents');
+  assert.equal(inspect().receipt,'drift');
+  writeFileSync(receipt,JSON.stringify({...v,version:'0.1.14'}));
+  assert.equal(inspect().receipt,'invalid');
+  writeFileSync(receipt,JSON.stringify({...v,extra:true}));
+  assert.equal(inspect().receipt,'invalid');
+  writeFileSync(receipt,'x'.repeat(4097));
+  assert.equal(inspect().receipt,'invalid');
+  assert.equal(inspect().mutationAllowed,false);
+});
+
+test('maintenance does not read external binaries or require a readable registry under deny',t=>{
+  const f=fixture(t);f.register(process.execPath);
+  assert.equal(inspectYtkMaintenance(f.location,inspectYtkComponent(f.location).managed).receipt,'not-applicable');
+  f.managed();
+  writeFileSync(join(f.agentDir,'connectors.json'),JSON.stringify({schema:1,memory:false}));
+  writeFileSync(join(f.agentDir,'memory.json'),'{invalid');
+  const inventory=inspectYtkComponent(f.location);
+  assert.equal(inventory.registration,'disabled');
+  assert.equal(inspectYtkMaintenance(f.location,inventory.managed).receipt,'missing-receipt');
+  if(process.platform!=='win32'){
+    symlinkSync(f.binary,join(f.dir,'installation.json'));
+    assert.equal(inspectYtkMaintenance(f.location,inventory.managed).receipt,'invalid');
   }
 });
