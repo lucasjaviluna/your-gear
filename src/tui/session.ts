@@ -142,6 +142,7 @@ export class TuiSession{
   settingsCenter?:SettingsCenter;settingsError='';wizard?:WizardState;
   componentPhase?:Payload<'component-phase'>;componentInstall?:Payload<'component-install'>;
   componentRegistration?:Payload<'component-registration'>;
+  memoryCapture?:Payload<'memory-capture'>;
   gateChoice=0;gateArmed=false;
   gate?:Gate;
   active=false;cancelling=false;closed=false;
@@ -391,10 +392,15 @@ export class TuiSession{
     let args:string[];
     try{if(inherit&&!canInherit(e.field))throw new Error('Esta opción no admite herencia.');args=settingsArgs(e.field,inherit?'--inherit':e.choices.length?e.choices[e.index]:value);}
     catch(error){this.settingsError=error instanceof Error?error.message:'Valor inválido.';this.notify();return;}
-    s.editor=undefined;this.settingsError='';this.doctor=undefined;this.componentInstall=undefined;this.componentPhase=undefined;this.componentRegistration=undefined;this.notify();
+    s.editor=undefined;this.settingsError='';this.doctor=undefined;this.componentInstall=undefined;this.componentPhase=undefined;this.componentRegistration=undefined;this.memoryCapture=undefined;this.notify();
     const result=await this.query(args,'settings');
     if(this.closed||this.settingsCenter!==s||this.active)return result;
-    if(e.field.id==='component.registration'){
+    if(e.field.id==='component.capture'){
+      const observed=this.memoryCapture as Payload<'memory-capture'>|undefined;
+      if(observed?.status==='stored'&&result?.exitCode===0)this.setNotice('Nota técnica guardada y confirmada por lectura.');
+      else{this.settingsError='Nota no confirmada. Revisá estado antes de repetir; no se hará replay.';this.notify();}
+    }
+    else if(e.field.id==='component.registration'){
       const observed=this.componentRegistration as Payload<'component-registration'>|undefined;
       await this.refresh();
       if(this.closed||this.settingsCenter!==s)return result;
@@ -471,6 +477,7 @@ export class TuiSession{
       case 'reconciliation':if(view==='history'&&this.draft?.id===data.value.workflowId)this.reconciliation=data.value;break;
       case 'metrics':if(view==='metrics')this.metrics=data.value;break;
       case 'component-phase':if(view==='settings')this.componentPhase=data.value;break;
+      case 'memory-capture':if(view==='settings')this.memoryCapture=data.value;break;
       case 'component-registration':if(view==='settings')this.componentRegistration=data.value;break;
       case 'component-install':if(view==='settings')this.componentInstall=data.value;break;
       case 'doctor':if(view==='settings'){this.doctor=data.value;const s=this.settingsCenter;if(s)s.field=Math.min(s.field,Math.max(0,settingsFields(s.section,this.doctor).length-1));}break;
