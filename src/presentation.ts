@@ -29,5 +29,6 @@ export type Presentation=
   | {kind:'metrics';value:TelemetryHistory}
   | {kind:'doctor';value:DoctorReport}
   | {kind:'component-phase';value:import('./components/install.ts').InstallPhase}
-  | {kind:'component-install';value:Awaited<ReturnType<typeof import('./components/install.ts').installYtk>>};
+  | {kind:'component-install';value:Awaited<ReturnType<typeof import('./components/install.ts').installYtk>>}
+  | {kind:'component-registration';value:Awaited<ReturnType<typeof import('./components/memory-registration.ts').registerYtk>>|Awaited<ReturnType<typeof import('./components/memory-registration.ts').probeRegisteredYtk>>};
 export function testSummary({path,status,exitCode,outputTruncated}:TestEvidence):TestSummary{return {path,status,exitCode,outputTruncated};}
