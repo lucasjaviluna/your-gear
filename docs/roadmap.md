@@ -189,3 +189,7 @@ Por decisión del usuario, se retoma 9.D antes de obtener la aceptación manual 
 ### Continuación 9.D.5.B
 
 #81 integrado, CI 47718047079 verde. B.2/B.3 en revisión: extracción de un binario exacto, staging y lock, publicación versionada y acción explícita compartida Wizard/Settings con progreso, cancelación y omisión. La instalación real queda bloqueada hasta trust root independiente y versión compatible aprobadas. Vinculación/registro/base en 9.D.5.C; no se acredita piloto ni activación de memoria.
+
+### 9.D.5.C.1 — Inicialización nativa YTK
+
+#82 integrado; CI 47719716578 verde. [YTK PR #1](https://github.com/lucasjaviluna/your-team-knowledge/pull/1) incorpora init/storage-doctor independientes del host; Gear agrega contrato y orquestación interna con gates, validación exacta y no replay. Ambos PR en revisión, release firmado compatible y trust root pendientes. C.2 adapter/registro y C.3 UX/probe posteriores. No se cambia memoria existente ni se habilita instalación real. Hito 3 sigue pendiente de aceptación manual.

@@ -608,3 +608,5 @@ La siguiente entrega incorpora un verificador offline de distribución Ed25519/S
 ### YTK Memory administrado (9.D.5.B)
 
 Desde Wizard al finalizar F8, o Settings → Agent Memory → Instalar YTK Memory, se solicita instalación opcional del binario. También existe `your-gear component install ytk-memory`. Selección omit por defecto; no se modifica registro ni se crea/abre una base. En este candidato la acción informa bloqueo por falta de release compatible y raíz de confianza independiente aprobada; no descarga ni ejecuta. Vinculación de instalación existente y base corresponde a 9.D.5.C. Ver [Hito 9](docs/milestones/milestone-9.md).
+
+**9.D.5.C.1:** contrato de almacenamiento independiente del host en desarrollo ([YTK PR #1](https://github.com/lucasjaviluna/your-team-knowledge/pull/1)). Gear prepara preview/confirm/doctor con scope explícito y no recreación automática; no hay todavía comando de registro conectado a la TUI ni release aprobado. No usar setup pi como sustituto.
