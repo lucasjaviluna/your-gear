@@ -163,12 +163,120 @@ async function retire(p:Ports,pin:StorageRelease):Promise<MaintenanceResult>{
     for(const x of held.reverse())if(identity(stat(x.path),x.id))rmdirSync(x.path);
   }
 }
-export async function maintainYtk(action:MaintenanceAction,p:Ports,pin:StorageRelease|undefined=approvedStorageRelease(),run=runNativeStorage):Promise<MaintenanceResult>{
+const versionOrder=(a:string,b:string)=>{
+  const av=a.split('.').map(Number),bv=b.split('.').map(Number);
+  return av[0]-bv[0]||av[1]-bv[1]||av[2]-bv[2];
+};
+function compatiblePins(pins:readonly StorageRelease[]){
+  const result=pins.filter(p=>p.platform===process.platform&&p.arch===process.arch);
+  if(result.some(p=>!/^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/.test(p.version)||! /^[a-f0-9]{64}$/.test(p.binarySha256))||
+    new Set(result.map(p=>p.version)).size!==result.length)throw fail();
+  return result.sort((a,b)=>versionOrder(a.version,b.version));
+}
+function managedCommand(agentDir:string,pin:StorageRelease){
+  const target=ytkCatalog(process.platform,process.arch,pin.version).target;
+  if(!target)throw fail();
+  return join(agentDir,'components','ytk-memory',pin.version,target.binary);
+}
+function trustedManaged(agentDir:string,pin:StorageRelease){
+  const command=managedCommand(agentDir,pin);
+  assertTrustedStorageBinary(command,pin);
+  if(inspectYtkMaintenance({agentDir},'present-unverified',pin.version).receipt!=='matches-untrusted-receipt')throw fail();
+  return command;
+}
+type Installer=(p:Ports,approval:ApprovedRelease)=>ReturnType<typeof installYtk>;
+/** Switch only between independently reviewed managed versions that can open the
+ * same schema without migration. A backup and both read-only doctor checks are
+ * mandatory. Never overwrite a DB or change other registry entries. */
+async function transition(action:'update'|'rollback',p:Ports,pins:readonly StorageRelease[],run:typeof runNativeStorage,
+  releaseFor:(version:string)=>ApprovedRelease|undefined,install:Installer):Promise<MaintenanceResult>{
+  if(pins.length<2)return blocked('Faltan versiones YTK firmadas y compatibles aprobadas para la transición.');
+  if(!p.interactive)return blocked('Transición requiere terminal interactiva.');
+  requireMemoryEnabled(p.agentDir,p.cwd);
+  const config=readMemoryConfig(p.cwd,p.agentDir);
+  if(!config?.standalone)return blocked('Se requiere registro standalone administrado.');
+  const prior=trustedStorageRelease(config.command,pins);
+  if(config.command!==trustedManaged(p.agentDir,prior))return blocked('No se actualiza una instalación externa.');
+  const targets=pins.filter(pin=>action==='update'?versionOrder(pin.version,prior.version)>0:versionOrder(pin.version,prior.version)<0);
+  if(!targets.length)return blocked('No hay una versión aprobada en la dirección solicitada.');
+  const before=readConfigSnapshot(p.agentDir,'memory.json'),db=regular(config.database);
+  const current=()=>{
+    check(p);requireMemoryEnabled(p.agentDir,p.cwd);
+    const now=readConfigSnapshot(p.agentDir,'memory.json');
+    if(now.raw!==before.raw||now.dev!==before.dev||now.ino!==before.ino||
+      JSON.stringify(readMemoryConfig(p.cwd,p.agentDir))!==JSON.stringify(config)||
+      !identity(regular(config.database),db))throw fail();
+    trustedManaged(p.agentDir,prior);
+  };
+  current();
+  const version=await p.ask('Elegí versión aprobada para '+action+' desde '+prior.version+': '+JSON.stringify(targets.map(x=>x.version)));
+  current();
+  const target=targets.find(x=>x.version===version);
+  if(!target)return {status:'rejected'};
+  const command=managedCommand(p.agentDir,target);
+  if(!stat(command)){
+    const approval=releaseFor(target.version);
+    if(!approval||approval.version!==target.version)return blocked('No hay distribución firmada aprobada para instalar la versión elegida.');
+    // Separate download/extraction/publication gate. Never overwrite occupied slots.
+    const installed=await install(p,approval);
+    current();
+    if(installed.status!=='installed')return {status:installed.status==='rejected'?'rejected':'blocked',
+      reason:'No se instaló el destino; registro y DB sin cambios.'};
+  }
+  trustedManaged(p.agentDir,target);
+  // Backup runs under its own workspace lock and explicit full-DB consent.
+  // It is a point-in-time snapshot, not a freeze of other processes.
+  const backup=await snapshot('backup',p,prior,run);
+  if(backup.status!=='backed-up'||!backup.destination)return backup;
+  current();
+  const lock=acquireWorkspaceLock(config.cwd,p.agentDir,p.signal);
+  try{
+    const verify=()=>{current();trustedManaged(p.agentDir,target);regular(backup.destination!);};
+    verify();
+    const selection={project:config.project,database:config.database,...(config.area?{area:config.area}:{})};
+    if(!await p.approve('Comprobar esquema sin migración con ambos binarios aprobados. Si uno no acepta el esquema actual se cancela.\n'+
+      JSON.stringify({from:prior.version,to:target.version,source:config.database,backup:backup.destination})))return {status:'rejected'};
+    for(const binary of [config.command,command]){
+      verify();
+      const raw=await run(binary,config.cwd,storageArgs(selection,'doctor','reuse'),p.signal);
+      verify();parseStorageReport(raw,selection,'doctor','reuse');
+    }
+    const registry:unknown=JSON.parse(before.raw??'null');
+    if(!record(registry)||Object.keys(registry).length!==1||!record(registry.workspaces))throw fail();
+    const entry=registry.workspaces[config.cwd];
+    if(!record(entry)||entry.standalone!==true||entry.command!==config.command||entry.database!==config.database)throw fail();
+    const next={...entry,command},raw=JSON.stringify({workspaces:{...registry.workspaces,[config.cwd]:next}},null,2)+'\n';
+    if(Buffer.byteLength(raw)>256*1024)throw fail();
+    if(!await p.approve('Cambiar únicamente el binario del registro del workspace actual. Se conserva DB, scope, versión anterior y snapshot; no inicia MCP.\n'+
+      JSON.stringify({workspace:config.cwd,before:entry,after:next,backup:backup.destination},null,2)))return {status:'rejected'};
+    verify();
+    publishMemoryRegistry(p.agentDir,before,raw,verify);
+    return {status:action==='update'?'updated':'rolled-back',version:target.version,backup:backup.destination};
+  }finally{lock.release();}
+}
+export async function maintainYtk(action:MaintenanceAction,p:Ports,pin:StorageRelease|undefined=approvedStorageRelease(),run=runNativeStorage,
+  releases:readonly StorageRelease[]=approvedStorageReleases(),releaseFor=approvedYtkRelease,install:Installer=installYtk):Promise<MaintenanceResult>{
   check(p);
-  // No release/network discovery from untrusted metadata or latest.
-  if(action==='check-updates')return {status:'checked',reason:'Catálogo local '+ytkCatalog().version+'; actualizaciones remotas no consultadas; no hay destino aprobado.'};
-  if(action==='update'||action==='rollback')return blocked('Faltan catálogo multiversión, pins aprobados y compatibilidad de esquema/migración. No se cambia binario, registro ni DB.');
+  const pins=compatiblePins(releases);
+  if(action==='check-updates')return {status:'checked',versions:pins.map(x=>x.version),
+    reason:pins.length?'Versiones aprobadas en catálogo local; disponibilidad remota no comprobada.':'Catálogo local '+ytkCatalog().version+'; actualizaciones remotas no consultadas; no hay destino aprobado.'};
+  if(action==='update'||action==='rollback')return transition(action,p,pins,run,releaseFor,install);
   if(!pin||pin.platform!==process.platform||pin.arch!==process.arch)return blocked('Falta release firmado aprobado con contrato de mantenimiento.');
-  if(action==='uninstall')return retire(p,pin);
+  if(action==='uninstall'){
+    if(pins.length>1){
+      if(!p.interactive)return blocked('Retiro requiere terminal interactiva.');
+      const version=await p.ask('Elegí versión administrada para retirar: '+JSON.stringify(pins.map(x=>x.version)));
+      check(p);
+      const selected=pins.find(x=>x.version===version);if(!selected)return {status:'rejected'};
+      return retire(p,selected);
+    }
+    return retire(p,pin);
+  }
+  if(pins.length){
+    requireMemoryEnabled(p.agentDir,p.cwd);
+    const config=readMemoryConfig(p.cwd,p.agentDir);
+    if(!config?.standalone)return blocked('Se requiere registro YTK standalone.');
+    pin=trustedStorageRelease(config.command,pins);
+  }
   return snapshot(action,p,pin,run);
 }
