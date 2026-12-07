@@ -5,13 +5,16 @@ import {directory,readConfigSnapshot} from '../configuration/file.ts';
 import {requireMemoryEnabled,memoryWorkspaceKey} from '../connectors/policy.ts';
 import {readMemoryConfig} from '../memory/config.ts';
 import {acquireWorkspaceLock} from '../reliability/workspace-lock.ts';
-import {approvedStorageRelease,assertTrustedStorageBinary,runNativeStorage,type StorageRelease} from './storage-native.ts';
+import {approvedStorageRelease,approvedStorageReleases,trustedStorageRelease,assertTrustedStorageBinary,runNativeStorage,type StorageRelease} from './storage-native.ts';
 import {ytkCatalog} from './catalog.ts';
 import {inspectYtkMaintenance} from './maintenance.ts';
+import {approvedYtkRelease,installYtk,type ApprovedRelease} from './install.ts';
+import {publishMemoryRegistry} from './memory-registration.ts';
+import {storageArgs,parseStorageReport} from './storage-contract.ts';
 
 export const maintenanceActions=['check-updates','backup','list-backups','restore','update','rollback','uninstall'] as const;
 export type MaintenanceAction=typeof maintenanceActions[number];
-export type MaintenanceResult={status:'blocked'|'rejected'|'checked'|'backed-up'|'restored-copy'|'listed'|'retired';reason?:string;files?:string[];destination?:string};
+export type MaintenanceResult={status:'blocked'|'rejected'|'checked'|'backed-up'|'restored-copy'|'listed'|'retired'|'updated'|'rolled-back';reason?:string;files?:string[];destination?:string;version?:string;backup?:string;versions?:string[]};
 type Ports={cwd:string;agentDir:string;signal:AbortSignal;interactive:boolean;
   approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>};
 const blocked=(reason:string):MaintenanceResult=>({status:'blocked',reason});
@@ -128,8 +131,8 @@ export function assertUnreferencedSlot(agentDir:string,slot:string){
  * touch external binaries or data. Other-host use cannot be inferred. */
 async function retire(p:Ports,pin:StorageRelease):Promise<MaintenanceResult>{
   if(!p.interactive)return blocked('Retiro requiere terminal interactiva.');
-  const catalog=ytkCatalog(),target=catalog.target;
-  if(!target||pin.version!==catalog.version)return blocked('No hay slot compatible administrado aprobado.');
+  const catalog=ytkCatalog(process.platform,process.arch,pin.version),target=catalog.target;
+  if(!target)return blocked('No hay slot compatible administrado aprobado.');
   if(!isAbsolute(p.agentDir))throw fail();
   const root=join(p.agentDir,'components'),component=join(root,'ytk-memory'),slot=join(component,pin.version);
   const paths=[p.agentDir,root,component,slot],ids=paths.map(path=>{const s=directory(path,true);if(!s||realpathSync(path)!==path)throw fail();return s;});
@@ -141,7 +144,7 @@ async function retire(p:Ports,pin:StorageRelease):Promise<MaintenanceResult>{
     if(names.length!==2||!names.includes(target.binary)||!names.includes('installation.json'))throw fail();
     regular(receipt);
     assertTrustedStorageBinary(binary,pin);
-    if(inspectYtkMaintenance(p,'present-unverified').receipt!=='matches-untrusted-receipt')throw fail();
+    if(inspectYtkMaintenance(p,'present-unverified',pin.version).receipt!=='matches-untrusted-receipt')throw fail();
     return assertUnreferencedSlot(p.agentDir,slot);
   };
   const before=validate(),destination=join(component,'.retired-'+pin.version+'-'+randomUUID());
