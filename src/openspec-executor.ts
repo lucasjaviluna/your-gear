@@ -1,3 +1,4 @@
+import type {RecallSnapshot} from './memory/recall.ts';
 import {binary,type Ask} from './presentation.ts';
 import { collectContext, type ContextSnapshot } from './context-engine.ts';
 import { snapshotOpenSpec } from './openspec-inspect.ts';
@@ -42,6 +43,7 @@ export type SddExecutionInput = {
   verificationTests:readonly string[];
   trace:SddTrace;
   traceDecision:SddTraceDecision;
+  recall?:RecallSnapshot;
 };
 
 function valid(input:SddExecutionInput):boolean {
@@ -54,7 +56,7 @@ function valid(input:SddExecutionInput):boolean {
     !!source.writePaths?.length && new Set(source.writePaths).size===source.writePaths.length &&
     source.writePaths.every(path=>path!=='openspec' && !path.startsWith('openspec/') && context.entries.some(entry=>entry.path===path) && !verificationTests.includes(path)) &&
     JSON.stringify(plan.verificationTests)===JSON.stringify(verificationTests) &&
-    plan.inputDigest===openSpecPlanInputDigest(request,source,context,verificationTests) &&
+    plan.inputDigest===openSpecPlanInputDigest(request,source,context,verificationTests,input.recall) &&
     hasVerificationContract(plan,context) && isPlanApproved(plan,planDecision);
 }
 
@@ -64,11 +66,14 @@ export async function executeApprovedOpenSpec(input:SddExecutionInput, options:{
   refreshContext:()=>ContextSnapshot;
   execute:(message:string,writePaths:readonly string[])=>Promise<{summary:string;blockedCalls:number;toolErrors:number}>;
   signal?:AbortSignal;
+  assertRecallCurrent?:(recall:RecallSnapshot)=>void;
 }):Promise<{status:'cancelled'|'blocked';reason:string}|{status:'awaiting-verification';report:{summary:string;blockedCalls:number;toolErrors:number}}>{
   const check=()=>{if(options.signal?.aborted)throw new Error('La ejecución fue cancelada.');};
   check();
-  const fresh=()=>snapshotOpenSpec(input.cwd,input.source.change).digest===input.source.treeDigest &&
-    options.refreshContext().digest===input.source.contextDigest;
+  const fresh=()=>{
+    if(input.recall){if(!options.assertRecallCurrent)throw Error('Falta comprobación del alcance de memoria.');options.assertRecallCurrent(input.recall);}
+    return snapshotOpenSpec(input.cwd,input.source.change).digest===input.source.treeDigest && options.refreshContext().digest===input.source.contextDigest;
+  };
   if(!valid(input) || !fresh())return {status:'blocked',reason:'El plan, el change, el contexto, las pruebas o el scope SDD no están vigentes y aprobados.'};
   const answer=await options.ask('Iniciar ejecución SDD? El plan revisado no concede permiso por sí solo. Alcance de escritura y pruebas:\n'+
     safePreview({change:input.source.change,planDigest:input.plan.digest,writePaths:input.source.writePaths,verificationTests:input.verificationTests,traceDigest:input.trace.digest})+
