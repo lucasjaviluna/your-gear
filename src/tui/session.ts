@@ -419,7 +419,7 @@ export class TuiSession{
     else if(e.field.id==='component.maintenance'){
       const observed=this.componentMaintenance as Payload<'component-maintenance'>|undefined;
       if(result?.exitCode===0&&observed){
-        const detail=observed.reason??(observed.files?JSON.stringify(observed.files):observed.destination?JSON.stringify(observed.destination):observed.status);
+        const detail=observed.reason??(observed.files?JSON.stringify(observed.files):observed.destination?JSON.stringify(observed.destination):observed.version?observed.status+' '+observed.version+' · backup '+JSON.stringify(observed.backup):observed.status);
         this.setNotice(detail);
       }else{this.settingsError=observed?.reason??'Mantenimiento no confirmado; revisá estado antes de repetir.';this.notify();}
     }
