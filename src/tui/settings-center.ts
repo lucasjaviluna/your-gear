@@ -13,7 +13,7 @@ export const sections=[
   {label:'Autenticación',ids:['auth.mode','auth.apiKey','auth.pi','auth.provider']},
   {label:'Modelos',ids:descriptors.filter(e=>e.group==='models').map(e=>e.id)},
   {label:'MCP',ids:['connector.mcp','connector.mcpServers','registry.mcp','execution.tools']},
-  {label:'Agent Memory',ids:['component.ytk','connector.memory','registry.memory','execution.memory']},
+  {label:'Agent Memory',ids:['connector.memory','component.ytk','registry.memory','execution.memory']},
   {label:'RAG',ids:['connector.rag','registry.rag','execution.rag']},
   {label:'SDD / OpenSpec',ids:['connector.sdd','execution.sdd']},
   {label:'Workflows',ids:['execution.route','execution.session','execution.context','execution.evidence']},
