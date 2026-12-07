@@ -73,6 +73,19 @@ export function editRuntimeFile(file:RuntimeFile,key:RuntimeKey,raw:string):Runt
   }
   return parseRuntimeFile(JSON.stringify({schema:1,values}));
 }
+/** Edit both backoff bounds as one transaction; intermediate states need not
+ * be valid, but the final stored pair must pass the authoritative parser. */
+export function editRetryWindow(file:RuntimeFile,base:string,cap:string):RuntimeFile{
+  const values={...file.values};
+  for(const [key,raw] of [['retryBaseMs',base],['retryCapMs',cap]] as const){
+    if(raw==='--inherit')delete values[key];
+    else{
+      if(!/^[1-9][0-9]{0,4}$/.test(raw)||Number(raw)>60000)throw invalid(key);
+      values[key]=Number(raw);
+    }
+  }
+  return parseRuntimeFile(JSON.stringify({schema:1,values}));
+}
 export type RuntimeRow=Readonly<{key:RuntimeKey;source:'environment'|'user'|'default';value:Scalar|null;stored?:Scalar;status:'valid'|'invalid';scope:'user';sensitivity:'non-secret';apply:Field['apply']}>;
 /** Narrow projection: never copy arbitrary process environment or auth secrets.
  * Expose only validated values in rows, not raw invalid numeric overrides. */
@@ -93,5 +106,13 @@ export function resolveRuntimePreferences(values:RuntimePreferences,env:NodeJS.P
     if(key==='tuiColor'&&env.NO_COLOR!==undefined){effective.NO_COLOR=env.NO_COLOR;return Object.freeze({key,source:'environment',value:false,stored,status,scope:'user',sensitivity:'non-secret',apply:field.apply});}
     return Object.freeze({key,source,value,stored,status,scope:'user',sensitivity:'non-secret',apply:field.apply});
   });
+  // A valid scalar can still participate in an invalid effective pair.
+  const base=rows.find(row=>row.key==='retryBaseMs')!,cap=rows.find(row=>row.key==='retryCapMs')!;
+  if(typeof base.value==='number'&&typeof cap.value==='number'&&base.value>cap.value){
+    for(const key of ['retryBaseMs','retryCapMs']){
+      const index=rows.findIndex(row=>row.key===key);
+      rows[index]=Object.freeze({...rows[index],status:'invalid' as const});
+    }
+  }
   return Object.freeze({env:Object.freeze(effective),rows:Object.freeze(rows)});
 }
