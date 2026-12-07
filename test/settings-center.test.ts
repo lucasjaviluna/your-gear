@@ -113,3 +113,10 @@ test('workspace YTK registration and probe are separate explicit Settings intent
   assert.deepEqual(calls,[['doctor','--json'],['component','register','ytk-memory'],['doctor','--json']]);
   assert.match(s.settingsError,/Falta release compatible/);
 });
+
+test('memory offers and curated capture use explicit Settings intents',()=>{
+  assert.deepEqual(settingsArgs(field('Agent Memory','connector.memoryBootstrap'),'on'),['config','connector','memoryBootstrap','on']);
+  assert.deepEqual(settingsArgs(field('Agent Memory','connector.memoryCheckpoints'),'--inherit'),['config','connector','memoryCheckpoints','--inherit']);
+  assert.deepEqual(createSettingsEditor(field('Agent Memory','component.capture'))?.choices,['omit','capture']);
+  assert.deepEqual(settingsArgs(field('Agent Memory','component.capture'),'capture'),['memory','capture','--guided']);
+});
