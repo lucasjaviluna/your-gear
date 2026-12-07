@@ -1,6 +1,8 @@
 # Roadmap evolutivo — Your Gear
 
-**Estado al 2026-12-01:** 3.E.4.B está integrado mediante [PR #32](https://github.com/lucasjaviluna/your-gear/pull/32). OpenSpec permite inspección, planificación y ejecución SDD experimental con gates. La ejecución real pasó en un fixture Windows con OpenSpec 2.2.0 y modelo Pi; el Hito 3 permanece abierto por A7 de task/verificación y por 3.E.4.C. Consultar resultados y límites en la [guía](spikes/milestone-3-acceptance.md).
+**Estado al 2026-12-07:** #94 (9.D.8–9.D.9) mergeado en main `20a4b49c0b22697a63547f6175521a712f56526d`. Desarrollo 9.D integrado para el alcance acordado; CI del PR [47886827861](https://github.com/lucasjaviluna/your-gear/actions/runs/47886827861) con nueve jobs exitosos y round-trip de credenciales macOS cancelado. CI main [47893274151](https://github.com/lucasjaviluna/your-gear/actions/runs/47893274151) en cola al revisar. No se acredita CI verde del commit, release instalado, promoción de YTK ni piloto humano.
+
+**Resumen vigente:** Hitos 0–2 aceptados en su alcance; Hitos 3–8 implementados con aceptación real pendiente (RAG productivo bloqueado); Hito 9.A–D.9 integrado y pendiente CI exacto/piloto; Hito 10.A–C integrado (#60–#62), sin cierre operativo. Las notas cronológicas inferiores conservan el estado de cada corte al momento de escribirlo.
 
 CI de implementación de referencia: [PR #28, run 45735634433](https://github.com/lucasjaviluna/your-gear/actions/runs/45735634433), exitoso en Windows, Linux y macOS: typecheck, tests, build, pack, instalación y smoke del CLI. No incluye inferencia real ni binario YTK real. El [CI del PR #23 documental](https://github.com/lucasjaviluna/your-gear/actions/runs/45506701591) también finalizó correctamente; se encuentra mergeado.
 
@@ -26,7 +28,7 @@ Skills y MCP bajo policy, configuración por usuario/proyecto, tests de herramie
 
 **Estado:** incrementos 2.A–2.D integrados, CI multiplataforma exitoso y aceptación Windows para el alcance registrado. [Hito 2](milestones/milestone-2.md) y [matriz de aceptación](spikes/milestone-2-acceptance.md) detallan evidencia real y simulada y sus límites.
 
-## Hito 3 — Workflows con humanos en el circuito (implementado hasta 3.D.4; aceptación pendiente)
+## Hito 3 — Workflows con humanos en el circuito (implementación 3.A–3.E.4.C integrada; aceptación pendiente)
 
 | Incremento | Entrega integrada                                                | PR                                                                                                                  |
 | ---------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -65,8 +67,8 @@ La visión de largo plazo fue aprobada por el usuario el 2026-11-24. Los Hitos 0
 | 6    | Reliability & Resilience   | 6.A–C integrados; CI verde; aceptación real pendiente |
 | 7    | Advanced Context & Memory  | 7.A–B y 7.C laboratorio integrados; RAG productivo y aceptación pendientes |
 | 8    | Telemetry & Observability  | 8.A–C integrados; piloto pendiente |
-| 9    | Developer Experience & TUI | 9.A–C integrados; 9.D aprobado; 9.D.1 integrado (PR #66/#67); 9.D.2 integrado (#68/#69); 9.D.3.A integrado (#70); 9.D.3.B modo integrado (#71); almacén Linux integrado (#72); Credential Store multiplataforma integrado (#73); 9.D.4 integrado (PR #74; CI verde); 9.D.5.A inventario y verificación integrados (#75/#76); descarga 9.D.5.B.1 en revisión; aceptación real pendiente |
-| 10   | Production Readiness       | 10.A/B integrados; 10.C.1–4 en revisión; piloto integral y release bloqueados por 9.D y aceptación real |
+| 9 | Developer Experience & TUI | 9.A–D.9 integrados hasta #94; CI main pendiente; releases/pins YTK y aceptación real pendientes |
+| 10 | Production Readiness | 10.A/B/C integrados (#60–#62); candidato, auditorías, pruebas y gate de distribución pendientes |
 
 Los siguientes cortes son una descomposición inicial de la visión acordada. El alcance exacto y las pruebas se detallarán antes de implementar cada uno; no implican una API, dependencia o biblioteca elegida.
 
@@ -148,7 +150,7 @@ Ver [Hito 9 — detalle y diagramas TUI](milestones/milestone-9.md). Se avanza p
 Ver [Hito 10 — 12 incrementos](milestones/milestone-10.md). Inicio acordado tras PR #59; aceptación real de hitos previos pendiente.
 - 10.A.1 versionado/licencias/changelog; 10.A.2 packaging npm y reproducibilidad; 10.A.3 instalación/update/migración/rollback; 10.A.4 guía de instalación y operación (los cuatro integrados, CI verde; candidato privado 0.1.0-rc.1).
 - 10.B.1 auditoría y amenazas; 10.B.2 aislamiento, permisos y concurrencia; 10.B.3 protección de datos y retención; 10.B.4 compatibilidad y vulnerabilidades (integrados, PR #61, CI 47550835877 verde; [auditoría](operations/security-review.md), evidencia externa pendiente).
-- 10.C.1 E2E y cierre de pruebas anteriores; 10.C.2 rendimiento/estrés; 10.C.3 piloto real; 10.C.4 soporte, mantenimiento y criterios de release (entrega en revisión; [validación y piloto](operations/readiness.md), [soporte](operations/support.md)). No equivale a cierre operativo: faltan pruebas con sistemas reales y decisión humana.
+- 10.C.1 E2E y cierre de pruebas anteriores; 10.C.2 rendimiento/estrés; 10.C.3 piloto real; 10.C.4 soporte, mantenimiento y criterios de release (integrados #62; [validación y piloto](operations/readiness.md), [soporte](operations/support.md)). No equivale a cierre operativo: faltan pruebas con sistemas reales y decisión humana.
 
 **Criterio:** instalación y actualización verificadas, evidencia de aceptación real, límites de seguridad explícitos, recuperación y observabilidad probadas, guía de operación y soporte. No declarar producción por el éxito del CI ni publicar sin decisión de release.
 
@@ -227,5 +229,18 @@ F integrado con PR #90 y CI verde 47746450803. Nuevo job native-component en Lin
 ### 9.D.7 — Telemetría, workflows y preferencias visuales (integrado #93)
 9.D.6 integrado (#92, CI 47830733394 verde). 9.D.7 completa las preferencias existentes de stream, almacenamiento, cuota, retención, título/color, con ruta inicial TUI direct/auto/plan y ventana inicial de métricas 7/30/90/all. Selección y detalle exacto de trazas locales desde Métricas; exportación de la muestra y OTLP externo conserva gates. Defaults solo al reabrir TUI; flags explícitos prevalecen, no persiste alcance ni permisos. CI 47881154573 verde; piloto final pendiente.
 
-### 9.D.8–9.D.9 — Configuración portable y aceptación integral (en revisión)
-Ámbito explícito usuario/proyecto para proveedor y modelos por rol; solo campos de proyecto ya admitidos por runtime. Bundles schema 1 de runtime seguro o IDs de modelos, exportación exclusiva a archivo nuevo, preview sin escritura, restauración selectiva con aprobación y control concurrente. No importa credenciales, registros, proveedor/auth, políticas o permisos. Matriz exhaustiva catálogo → Settings/editor o excepción documentada, regresión de portabilidad, inclusión en smoke instalado; [matriz](configuration-acceptance.md) y [guía de preproducción](pre-production.md). Readiness añade configuration-regression y configuration-onboarding-pilot. CI y merge pendientes; tras integrarse, 9.D queda con desarrollo implementado según alcance documentado, no aceptado en producción. Pendientes: construir candidato, releases/pins YTK de distribución, piloto instalado y demás gates 10.C.4. No publicar automáticamente.
+### 9.D.8–9.D.9 — Configuración portable y aceptación integral (integrado #94)
+Ámbito explícito usuario/proyecto para proveedor y modelos por rol; solo campos de proyecto ya admitidos por runtime. Bundles schema 1 de runtime seguro o IDs de modelos, exportación exclusiva a archivo nuevo, preview sin escritura, restauración selectiva con aprobación y control concurrente. No importa credenciales, registros, proveedor/auth, políticas o permisos. Matriz exhaustiva catálogo → Settings/editor o excepción documentada, regresión de portabilidad, inclusión en smoke instalado; [matriz](configuration-acceptance.md) y [guía de preproducción](pre-production.md). Readiness añade configuration-regression y configuration-onboarding-pilot. #94 integrado; CI exacto main pendiente. 9.D queda implementado según alcance documentado, no aceptado en producción. Pendientes: construir candidato, releases/pins YTK de distribución, piloto instalado y demás gates 10.C.4. No publicar automáticamente.
+
+## Roadmap restante — orden de ejecución propuesto (2026-12-07)
+
+| Orden | Trabajo | Evidencia/condición de cierre |
+|---|---|---|
+| 1 | Estabilizar main y consolidar documentación (#63) | CI completo del commit exacto, incluidos native-component y credential-store en tres OS; no aceptar jobs cancelados |
+| 2 | Preparar distribución YTK independiente | Releases firmados compatibles (dos para upgrade/rollback), raíz independiente y hashes/pins por target revisados en Gear; YTK permanece fail-closed sin aprobación |
+| 3 | Construir candidato privado Gear | Versión no reutilizada si bytes distribuidos cambiaron, tarball reproducible, manifest, hash, CI y canal autorizado |
+| 4 | Ejecutar preproducción | [Protocolo integral](pre-production.md) P01–P21, C01–C12, G01–G14; A7, benchmark clasificador 28 casos, SDD real y decisión lifecycle; pruebas con/sin SDD/memoria, tokens/tiempos/calidad, recovery y seguridad |
+| 5 | Resolver defectos y revalidar | Nuevo candidato si cambia código/paquete, evidencia por versión y regresión; completar revisiones de advisories, permisos, privacidad, rendimiento y soporte |
+| 6 | Decisión humana de primera distribución | 33 requisitos del checklist ejecutable en PASS, revisión de evidencias, licencia, responsables y autorización; sin publicación automática |
+
+RAG productivo sigue bloqueado por backend/auth/retrieval. Propuesta para primera versión: mantenerlo deshabilitado y conservar solo laboratorio; requiere acuerdo explícito de alcance. Sync/Archive externos y explícitos es propuesta pendiente de decisión, no automatizar. No ampliar desarrollo funcional sin evidencia del piloto salvo bloqueos de distribución/seguridad. Las cifras anteriores de CI y pilotos son históricas; no acreditan automáticamente el nuevo candidato.

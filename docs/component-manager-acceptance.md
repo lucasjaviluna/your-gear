@@ -1,6 +1,6 @@
 # 9.D.5.G — Component Manager: aceptación integral
 
-Estado inicial: F integrado mediante PR #90, CI verde (47746450803), merge 53cd73563f770b6c54d027066c9244ec18dfd650. Contrato nativo YTK revisado en a2f5d263d7370c5f251348c1bf2168186f2a3030. Esta guía no acredita pruebas ejecutadas.
+Estado histórico: F integrado mediante PR #90, CI verde (47746450803), merge 53cd73563f770b6c54d027066c9244ec18dfd650. Contrato nativo YTK revisado en a2f5d263d7370c5f251348c1bf2168186f2a3030. G automatizado integrado #91 (CI 47752242459 verde); el CI de #94 también tuvo éxito en los tres jobs native-component. Confianza y piloto humano siguen pendientes; exigir nuevamente los tres jobs del candidato exacto. Esta guía no acredita pilotos ejecutados.
 
 ## 1. Evidencia automática (sin confianza de producción)
 
@@ -17,7 +17,7 @@ Evidencia: referencia al run completo para el commit exacto de Gear, los tres jo
 - Elegir versiones semánticas nuevas que incluyan standalone init, storage-doctor, storage-backup y storage-migrate-copy, con código y CI revisados. Para validar update/rollback se necesitan al menos dos versiones aprobadas. Para declarar migración entre esquemas diferentes se exige una pareja real de esquemas y preservación de contenido, no solo dos etiquetas.
 - Descargar las cinco piezas por target desde el release publicado, verificar firma y archivo contra raíz independiente, extraer estrictamente y obtener SHA-256 del ejecutable. Registrar versión, OS/arch, commit/tag, hash de archivo, hash de binario, fingerprint de clave, compatibilidad de schema/protocol y contratos nativos. Revisión humana separada de la salida del workflow; no aprobar un recibo local como raíz de confianza.
 - PR de promoción en Gear con pins de distribución/binario por plataforma y rutas migrationFrom revisadas; elegir catálogo candidato correspondiente. Verificar onboarding y Doctor con la versión aprobada; no habilitar un target no validado. No permitir pins configurados por env, workspace o assets.
-- Generar el candidato Gear destinado al piloto después de completar las funcionalidades 9.D restantes. Registrar SHA, versión y hash del paquete exacto; no usar checkout de desarrollo para dar PASS al recorrido instalado.
+- Generar el candidato Gear destinado al piloto después del CI exacto de 9.D.8–9.D.9 integrado #94 y promoción de pins. Registrar SHA, versión y hash del paquete exacto; no usar checkout de desarrollo para dar PASS al recorrido instalado.
 
 ## 3. Piloto humano desde ejecutable instalado
 

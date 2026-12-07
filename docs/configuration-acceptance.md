@@ -1,6 +1,6 @@
 # 9.D.8–9.D.9 — Configuración y aceptación
 
-Estado: 9.D.7 integrado en #93 (CI 47881154573 verde). Este corte prepara el cierre de desarrollo; no acredita la aceptación humana. Ver [preproducción](pre-production.md) y [Component Manager](component-manager-acceptance.md).
+**Estado al 2026-12-07:** #94 (9.D.8–9.D.9) mergeado en main `20a4b49c0b22697a63547f6175521a712f56526d`. Desarrollo 9.D integrado para el alcance acordado; CI del PR [47886827861](https://github.com/lucasjaviluna/your-gear/actions/runs/47886827861) con nueve jobs exitosos y round-trip de credenciales macOS cancelado. CI main [47893274151](https://github.com/lucasjaviluna/your-gear/actions/runs/47893274151) en cola al revisar. No se acredita CI verde del commit, release instalado, promoción de YTK ni piloto humano. Ver [preproducción](pre-production.md) y [Component Manager](component-manager-acceptance.md).
 
 ## Matriz de configuración
 
@@ -31,4 +31,4 @@ Previsualizar o importar indicando ruta absoluta canónica de archivo local regu
 
 ## Criterio de cierre
 
-`configuration-regression`: CI de candidato exacto incluyendo test/configuration-acceptance.test.ts, test/configuration-portability.test.ts, suites existentes y smoke del paquete. `configuration-onboarding-pilot`: evidencia humana de C01–C12 (guía de preproducción) en Windows, Linux, macOS y terminal VS Code. No sustituir uno por otro ni por fixtures. La revisión humana y confianza de YTK siguen exigidas separadamente. Estado: implementación en revisión; sin candidato publicado ni PASS de piloto.
+`configuration-regression`: CI de candidato exacto incluyendo test/configuration-acceptance.test.ts, test/configuration-portability.test.ts, suites existentes y smoke del paquete. `configuration-onboarding-pilot`: evidencia humana de C01–C12 (guía de preproducción) en Windows, Linux, macOS y terminal VS Code. No sustituir uno por otro ni por fixtures. La revisión humana y confianza de YTK siguen exigidas separadamente. Estado: implementación integrada #94; CI main, candidato y piloto pendientes.

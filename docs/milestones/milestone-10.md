@@ -14,10 +14,10 @@ Consolidar Your Gear como herramienta instalable y mantenible por cada desarroll
 | 10.B.2 | Aislamiento, permisos y concurrencia | Integrado; aceptación pendiente |
 | 10.B.3 | Protección de datos, credenciales y retención | Integrado; aceptación pendiente |
 | 10.B.4 | Compatibilidad, dependencias y vulnerabilidades | Integrado; aceptación pendiente |
-| 10.C.1 | E2E y aceptación de funcionalidades de hitos previos | Entrega en revisión; evidencia real pendiente |
-| 10.C.2 | Rendimiento, recursos y estrés | Entrega en revisión; evidencia real pendiente |
-| 10.C.3 | Piloto con desarrolladores, plataformas, modelos y conectores reales | Entrega en revisión; evidencia real pendiente |
-| 10.C.4 | Soporte, mantenimiento y decisión de release | Entrega en revisión; evidencia real pendiente |
+| 10.C.1 | E2E y aceptación de funcionalidades de hitos previos | Integrado #62; evidencia real pendiente |
+| 10.C.2 | Rendimiento, recursos y estrés | Integrado #62; evidencia real pendiente |
+| 10.C.3 | Piloto con desarrolladores, plataformas, modelos y conectores reales | Integrado #62; evidencia real pendiente |
+| 10.C.4 | Soporte, mantenimiento y decisión de release | Integrado #62; evidencia real pendiente |
 
 ## 10.A — Distribution & Release Management
 
@@ -68,13 +68,13 @@ Entrega B: [modelo de amenazas, evidencia, matriz de datos, dependencias y contr
 
 ## 10.C — Validation & Production Readiness
 
-**Dependencia aprobada 2026-12-05:** [Hito 9.D — Configuration & Developer Onboarding](milestone-9.md#9d--configuration--developer-onboarding-plan-aprobado-pendiente) pendiente de implementación. Completarlo antes del candidato para el piloto integral de preproducción; la aceptación real de 9.D se realiza sobre ese candidato y bloquea la decisión de producción (10.C.4). No invalida pruebas focalizadas ni evidencia histórica. En 9.D.9 actualizar matriz, guía de preproducción y checklist ejecutable; la anotación documental no equivale a un nuevo gate automatizado.
+**Dependencia aprobada 2026-12-05, actualizada 2026-12-07:** 9.D.8–9.D.9 integrados en #94; CI main pendiente. Completar CI exacto y promoción de YTK antes del candidato integral; aceptación 9.D sigue bloqueante de 10.C.4. La [guía integral](../pre-production.md) incorpora P01–P21, C01–C12, G01–G14 y los 33 requisitos del checklist. No acredita pilotos.
 
 - C.1: matriz de evidencias de Hitos 0–9, cerrar A7/3.E.4.C y pilotos de task, auto, SDD, YTK, RAG lab, recovery, presupuesto, observabilidad y TUI. Separar fixture automatizado de modelo/conector real y validar fallos/cancelación. Registrar escenarios bloqueados por proveedor/credenciales/datos, no inventar aceptación. RAG productivo requiere su backend y auth reales; el laboratorio no los sustituye.
 - C.2: baseline de latencia/CPU/RSS y límites de recursos, tamaños y cuotas, stress/concurrencia y larga sesión con cancelación; reproducibilidad de medición, umbrales acordados tras observar datos, no cifras ficticias.
 - C.3: piloto opt-in con desarrolladores y workspaces descartables, Windows/Linux/macOS/VS Code, suscripción/credenciales autorizadas, conectores y Collector real; recopilar evidencia mínima sin prompts ni secretos. Usabilidad, instalación/update/rollback real, privacidad y recuperación. No lanzar a toda la organización por aprobar el CI.
 - C.4: guía de soporte, triage, diagnóstico y recuperación, responsables, compatibilidad, changelog/seguridad, checklist release con decisión humana de licencia, registro y distribución. Gate de release explícito; CI verde necesario, no suficiente. Si hay bloqueo crítico o piloto no ejecutado, no declarar listo para producción.
 
-### Entrega 10.C
+### Entrega 10.C (integrada #62)
 
 [Validación y piloto](../operations/readiness.md) reúne la matriz de hitos, comandos, criterios, evidencia mínima y bloqueos. `npm run eval:readiness` mide y comprueba límites funcionales de contexto, gates, exclusión entre procesos, almacenamiento y sesión TUI sintética. `npm run test:readiness` verifica el checklist cerrado por defecto, y `npm run release:readiness -- --template` genera un registro vinculado al commit y versión. [Runbook de soporte](../operations/support.md) establece triage, recuperación y decisión de release. No ejecutar modelos, instalar conectores reales, elegir responsables/licencia ni distribuir automáticamente. Aceptación de 10.C y producción siguen pendientes hasta evidencia real.
