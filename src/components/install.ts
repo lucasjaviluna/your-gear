@@ -11,7 +11,7 @@ export type InstallPhase='metadata'|'archive'|'verified'|'extracting'|'publishin
 export type ApprovedRelease=Readonly<{version:string;trust:ReleaseTrust}>;
 /** Distributor-controlled, not a setting. No production key/version approved yet.
  * Never populate this from a downloaded .pub, workspace or environment. */
-export function approvedYtkRelease():ApprovedRelease|undefined{return undefined;}
+export function approvedYtkRelease(_version?:string):ApprovedRelease|undefined{return undefined;}
 type Options={agentDir:string;signal:AbortSignal;interactive:boolean;
   approve:(description:string)=>Promise<boolean>;onPhase?:(phase:InstallPhase)=>void};
 const failure=()=>new Error('Instalación YTK bloqueada: slot ocupado, ruta insegura, cancelación o error de publicación.');
@@ -23,7 +23,7 @@ const sha=(b:Uint8Array)=>createHash('sha256').update(b).digest('hex');
 /** Internal install transaction; only a distributor-reviewed approval can
  * enter it from production. Injected approvals/transport are for tests only. */
 export async function installYtk(options:Options,approval:ApprovedRelease|undefined=approvedYtkRelease(),hop?:ReleaseHop){
-  const catalog=ytkCatalog(),target=catalog.target;
+  const catalog=ytkCatalog(process.platform,process.arch,approval?.version),target=catalog.target;
   if(!target)return {status:'blocked' as const,reason:'Plataforma no soportada por el catálogo.'};
   if(!approval||approval.version!==catalog.version||!/^[a-f0-9]{64}$/.test(approval.trust.publicKeySha256))
     return {status:'blocked' as const,reason:'Falta release compatible y raíz de confianza independiente aprobada.'};
@@ -56,7 +56,7 @@ export async function installYtk(options:Options,approval:ApprovedRelease|undefi
   const phase=(p:InstallPhase)=>{check(signal);try{options.onPhase?.(p);}catch{/* display only */}check(signal);};
   try{
     if(!current()||stat(slot))throw failure();
-    const result=await downloadVerifiedYtkRelease({trust,signal,onPhase:phase},hop);
+    const result=await downloadVerifiedYtkRelease({trust,signal,version:catalog.version,onPhase:phase},hop);
     if(!current()||stat(slot))throw failure();
     phase('extracting');
     const binary=extractYtkBinary(result.archive);
