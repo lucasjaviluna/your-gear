@@ -15,6 +15,7 @@ import { type VerificationResult } from './verification.ts';
 import { createWorkflowJournal, inspectWorkflow, listWorkflows, type WorkflowJournal } from './workflow-journal.ts';
 import { prepareRecovery, assertRecoverySource, recoveryRequest } from './workflow-recovery.ts';
 import type { WorkflowMemory } from './memory/workflow-memory.ts';
+import {selectMemoryOffers,composeSystemPrompt} from './capability-composition.ts';
 import { parseRecallArgs, recallForPlanning, assertRecallScope, type RecallSnapshot } from './memory/recall.ts';
 import { parseRagArgs,documentsForPlanning,assertDocumentScope,type DocumentSnapshot } from './rag/context.ts';
 import { selectModel,availableSubscriptionModels } from './model-selection.ts';
@@ -431,7 +432,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
   if (explicitRecord) taskStart++;
   const useMemory = executing && args[taskStart] === '--memory';
   if (useMemory) taskStart++;
-  const recording = recovering || explicitRecord || useMemory;
+  const checkpointOffer=executing&&!recovering&&selectMemoryOffers({cwd:process.cwd(),agentDir:join(homedir(),'.your-gear')},'task',{interactive:Boolean(ports.inputTTY&&ports.outputTTY&&ports.diagnosticTTY)}).checkpoints;
+  const recording = recovering || explicitRecord || useMemory || checkpointOffer;
   const planning = args[0] === '--plan' || executing;
   const review = auto || args[0] === '--review-route' || planning;
   const classify = args[0] === '--analyze-only' || review;
@@ -662,10 +664,12 @@ async function main(controller: AbortController, state: CliState, args: readonly
       let recall:RecallSnapshot|undefined;
       let documents:DocumentSnapshot|undefined;
       let recallStatus:import('./context-evaluation.ts').PlanningEvaluation['recallStatus']='baseline';
-      const usesRecall=!!(recallOptions.query||recallOptions.bootstrap);
+      const offer=selectMemoryOffers({cwd,agentDir},'task',{interactive:Boolean(ports.inputTTY&&ports.outputTTY&&ports.diagnosticTTY),documentSelected:!!ragOptions.query,explicitRecall:!!(recallOptions.query||recallOptions.bootstrap),planningOnly:!executing});
+      const bootstrap=!!recallOptions.bootstrap||offer.bootstrap;
+      const usesRecall=!!(recallOptions.query||bootstrap);
       if(usesRecall){
-        const recalled=await measureConnector('memory',recallOptions.bootstrap?'bootstrap':'recall',()=>recallForPlanning(recallOptions.query??classificationRequest,{
-          bootstrap:recallOptions.bootstrap,maxBytes:remainingRecallBytes,
+        const recalled=await measureConnector('memory',bootstrap?'bootstrap':'recall',()=>recallForPlanning(recallOptions.query??classificationRequest,{
+          bootstrap,maxBytes:remainingRecallBytes,
           ...memoryOptions,
           onQuality:quality=>{ports.diagnostic('Your Gear memory quality: '+JSON.stringify(quality)+'\n');},
           onCleanupUncertain:()=>{state.journalUncertain=true;state.lifecycle?.markCleanupFailure();observe(observer,{kind:'connector-phase',connector:'memory',phase:'cleanup-uncertain'});},
@@ -707,7 +711,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const plan = await reason(state,'planner',async()=>{
         if(recall)assertRecallScope({cwd,agentDir},recall);
         if(documents)assertDocumentScope({cwd,agentDir},documents);
-        const session=await createPlannerSession({ cwd, agentDir, modelRuntime, model: plannerModel });
+        const session=await createPlannerSession({ cwd, agentDir, modelRuntime, model: plannerModel },recall,documents);
         try{
           if(recall)assertRecallScope({cwd,agentDir},recall);
           if(documents)assertDocumentScope({cwd,agentDir},documents);
@@ -722,7 +726,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
         const afterPlanning=state.budget.summary();
         const evaluation=planningEvaluation({
           request:classificationRequest,contextDigest:context.digest,assessment,
-          environment:{classifier:[model.provider,model.id,config.authMode],planner:[plannerModel.provider,plannerModel.id,plannerConfig.authMode],system:PLANNER_SYSTEM_PROMPT,contextPolicy,
+          environment:{classifier:[model.provider,model.id,config.authMode],planner:[plannerModel.provider,plannerModel.id,plannerConfig.authMode],system:PLANNER_SYSTEM_PROMPT,compositionVersion:1,contextPolicy,
             limits:[state.runtimeEnv.YOUR_GEAR_TIMEOUT_MS??null,afterPlanning.timeoutMs,afterPlanning.maxAttempts,afterPlanning.maxRetries,afterPlanning.retryBaseMs,afterPlanning.retryCapMs,afterPlanning.maxReportedTokens]},
           verificationTests,inputDigest:plan.inputDigest,planDigest:plan.digest,recallStatus,localBytes:context.bytes,
           recallBytes:recall?.bytes??0,criteria:plan.acceptanceCriteria.length,unknowns:plan.unknowns.length,
@@ -735,7 +739,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const planDecision = await reviewPlan(plan, ask, controller.signal);
       present({kind:'plan-decision',value:planDecision});
       journal?.record({ kind: 'plan', digest: plan.digest, version: plan.version, criteria: plan.acceptanceCriteria.length, decision: planDecision.status });
-      if (useMemory && journal && planDecision.status === 'approved') {
+      if ((useMemory || checkpointOffer) && journal && planDecision.status === 'approved') {
         const { openWorkflowMemory } = await import('./memory/workflow-memory.ts');
         state.memory = await measureConnector('memory','workflow-open',()=>openWorkflowMemory(memoryOptions,journal,plan,context.entries.map(e=>e.path)),controller.signal,observer,r=>r?'returned':'degraded');
         await state.memory?.checkpoint('plan','Plan histórico aprobado; ninguna implementación confirmada en este checkpoint.');
