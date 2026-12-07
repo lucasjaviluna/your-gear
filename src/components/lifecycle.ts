@@ -193,6 +193,10 @@ function currentStamp(path:string){
   if(!stat(path)){missing(path);return null;}
   return stableBytes(path);
 }
+function registryRaw(entries:Record<string,unknown>){
+  const raw=JSON.stringify({workspaces:entries},null,2)+'\n';
+  if(Buffer.byteLength(raw)>256*1024)throw fail();return raw;
+}
 function registryEntries(raw:string|null):Record<string,unknown>{
   const parsed:unknown=JSON.parse(raw??'{"workspaces":{}}');
   if(!record(parsed)||Object.keys(parsed).length!==1||!record(parsed.workspaces))throw fail();
@@ -253,7 +257,7 @@ async function detach(p:Ports):Promise<MaintenanceResult>{
     verify();
     const next={...entries};delete next[cwd];
     const receipt=journal(p,entry,null,'detach',verify);
-    publishMemoryRegistry(p.agentDir,before,JSON.stringify({workspaces:next},null,2)+'\n',verify);
+    publishMemoryRegistry(p.agentDir,before,registryRaw(next),verify);
     return {status:'detached',receipt};
   }finally{lock.release();}
 }
@@ -284,7 +288,7 @@ type Installer=(p:Ports,approval:ApprovedRelease)=>ReturnType<typeof installYtk>
 /** Switch only between independently reviewed managed versions that can open the
  * same schema without migration. A backup and both read-only doctor checks are
  * mandatory. Never overwrite a DB or change other registry entries. */
-async function transition(action:'update'|'rollback'|'migrate-copy',p:Ports,pins:readonly StorageRelease[],run:typeof runNativeStorage,
+async function transition(action:'update'|'rollback'|'migrate-copy'|'migrate-activate',p:Ports,pins:readonly StorageRelease[],run:typeof runNativeStorage,
   releaseFor:(version:string)=>ApprovedRelease|undefined,install:Installer):Promise<MaintenanceResult>{
   if(pins.length<2)return blocked('Faltan versiones YTK firmadas y compatibles aprobadas para la transición.');
   if(!p.interactive)return blocked('Transición requiere terminal interactiva.');
@@ -294,9 +298,11 @@ async function transition(action:'update'|'rollback'|'migrate-copy',p:Ports,pins
   const prior=trustedStorageRelease(config.command,pins);
   if(config.command!==trustedManaged(p.agentDir,prior))return blocked('No se actualiza una instalación externa.');
   const targets=pins.filter(pin=>action==='rollback'?versionOrder(pin.version,prior.version)<0:
-    versionOrder(pin.version,prior.version)>0&&(action!=='migrate-copy'||pin.migrationFrom?.includes(prior.version)));
+    versionOrder(pin.version,prior.version)>0&&((action!=='migrate-copy'&&action!=='migrate-activate')||pin.migrationFrom?.includes(prior.version)));
   if(!targets.length)return blocked('No hay una versión aprobada en la dirección solicitada.');
   const before=readConfigSnapshot(p.agentDir,'memory.json'),db=regular(config.database);
+  const entries=registryEntries(before.raw),entry=validatedEntry(entries[config.cwd]);
+  let cutoverStamp:string|undefined;
   const current=()=>{
     check(p);requireMemoryEnabled(p.agentDir,p.cwd);
     const now=readConfigSnapshot(p.agentDir,'memory.json');
@@ -304,6 +310,7 @@ async function transition(action:'update'|'rollback'|'migrate-copy',p:Ports,pins
       JSON.stringify(readMemoryConfig(p.cwd,p.agentDir))!==JSON.stringify(config)||
       !identity(regular(config.database),db))throw fail();
     trustedManaged(p.agentDir,prior);
+    if(cutoverStamp!==undefined){assertExclusiveDb(entries,config.cwd,config.database);if(stableBytes(config.database)!==cutoverStamp)throw new Error('La base original cambió: cancelá y generá una migración nueva.');}
   };
   current();
   const version=await p.ask('Elegí versión aprobada para '+action+' desde '+prior.version+': '+JSON.stringify(targets.map(x=>x.version)));
@@ -321,6 +328,11 @@ async function transition(action:'update'|'rollback'|'migrate-copy',p:Ports,pins
       reason:'No se instaló el destino; registro y DB sin cambios.'};
   }
   trustedManaged(p.agentDir,target);
+  if(action==='migrate-activate'){
+    assertExclusiveDb(entries,config.cwd,config.database);
+    if(!await p.approve('Cutover desde estado actual: cerrá todos los agentes y escritores externos que usan esta DB, incluidos otros hosts. No continúes si no podés garantizarlo. Se verifican bytes y ausencia de sidecars; cualquier cambio obliga a repetir desde un backup nuevo.'))return {status:'rejected'};
+    current();cutoverStamp=stableBytes(config.database);current();
+  }
   // Backup runs under its own workspace lock and explicit full-DB consent.
   // It is a point-in-time snapshot, not a freeze of other processes.
   const backup=await snapshot('backup',p,prior,run);
@@ -333,11 +345,11 @@ async function transition(action:'update'|'rollback'|'migrate-copy',p:Ports,pins
       if(!identity(observed,backupId)||observed.size!==backupId.size||observed.mtimeMs!==backupId.mtimeMs||observed.ctimeMs!==backupId.ctimeMs)throw fail();};
     verify();
     const selection={project:config.project,database:config.database,...(config.area?{area:config.area}:{})};
-    if(action==='migrate-copy'){
+    if(action==='migrate-copy'||action==='migrate-activate'){
       const {root,folder}=backupFolder(p);
       const rootId=directory(root,true),folderId=directory(folder,true);
       if(!rootId||!folderId||realpathSync(folder)!==folder)throw fail();
-      const source=backup.destination,targetPath=join(folder,'migrated-'+randomUUID()+'.sqlite');
+      const source=backup.destination,targetPath=join(folder,(action==='migrate-activate'?'active-':'migrated-')+randomUUID()+'.sqlite');
       const recheck=()=>{verify();if(!identity(directory(root,true),rootId)||!identity(directory(folder,true),folderId)||realpathSync(folder)!==folder)throw fail();};
       if(!await p.approve('Migrar únicamente una copia del snapshot completo. No cambia la base activa ni el registro; las escrituras posteriores al backup quedan en el original.\\n'+
         JSON.stringify({from:prior.version,to:target.version,source,destination:targetPath,project:config.project,area:config.area??null})))return {status:'rejected'};
@@ -352,7 +364,16 @@ async function transition(action:'update'|'rollback'|'migrate-copy',p:Ports,pins
       const doctor=await run(command,config.cwd,storageArgs(migratedSelection,'doctor','reuse'),p.signal);
       recheck();if(!identity(regular(targetPath),migrated))throw fail();
       parseStorageReport(doctor,migratedSelection,'doctor','reuse');
-      return {status:'migrated-copy',destination:targetPath,version:target.version,backup:source};
+      if(action==='migrate-copy')return {status:'migrated-copy',destination:targetPath,version:target.version,backup:source};
+      const candidateStamp=stableBytes(targetPath);
+      const assertCutover=()=>{recheck();if(stableBytes(targetPath)!==candidateStamp)throw fail();assertExclusiveDb(entries,config.cwd,config.database,targetPath);};
+      const next={...entry,command,database:targetPath};
+      if(!await p.approve('Activar la copia migrada recién creada desde la base actual. Conserva original y backup; no inicia MCP. Si la base original cambió se bloquea. Confirmá que todos los escritores externos siguen detenidos.\n'+
+        JSON.stringify({before:entry,after:next,backup:source},null,2)))return {status:'rejected'};
+      assertCutover();
+      const receipt=journal(p,entry,next,action,assertCutover,{backup:source});
+      publishMemoryRegistry(p.agentDir,before,registryRaw({...entries,[config.cwd]:next}),assertCutover);
+      return {status:'activated',destination:targetPath,version:target.version,backup:source,receipt};
     }
     if(!await p.approve('Comprobar esquema sin migración con ambos binarios aprobados. Si uno no acepta el esquema actual se cancela.\n'+
       JSON.stringify({from:prior.version,to:target.version,source:config.database,backup:backup.destination})))return {status:'rejected'};
@@ -363,12 +384,12 @@ async function transition(action:'update'|'rollback'|'migrate-copy',p:Ports,pins
     }
     const registry:unknown=JSON.parse(before.raw??'null');
     if(!record(registry)||Object.keys(registry).length!==1||!record(registry.workspaces))throw fail();
-    const entry=registry.workspaces[config.cwd];
-    if(!record(entry)||entry.standalone!==true||entry.command!==config.command||entry.database!==config.database)throw fail();
-    const next={...entry,command},raw=JSON.stringify({workspaces:{...registry.workspaces,[config.cwd]:next}},null,2)+'\n';
+    const registered=registry.workspaces[config.cwd];
+    if(!record(registered)||registered.standalone!==true||registered.command!==config.command||registered.database!==config.database)throw fail();
+    const next={...registered,command},raw=JSON.stringify({workspaces:{...registry.workspaces,[config.cwd]:next}},null,2)+'\n';
     if(Buffer.byteLength(raw)>256*1024)throw fail();
     if(!await p.approve('Cambiar únicamente el binario del registro del workspace actual. Se conserva DB, scope, versión anterior y snapshot; no inicia MCP.\n'+
-      JSON.stringify({workspace:config.cwd,before:entry,after:next,backup:backup.destination},null,2)))return {status:'rejected'};
+      JSON.stringify({workspace:config.cwd,before:registered,after:next,backup:backup.destination},null,2)))return {status:'rejected'};
     verify();
     publishMemoryRegistry(p.agentDir,before,raw,verify);
     return {status:action==='update'?'updated':'rolled-back',version:target.version,backup:backup.destination};
