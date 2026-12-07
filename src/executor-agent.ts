@@ -43,6 +43,7 @@ export async function createExecutorSession(options: Pick<Options, 'cwd' | 'agen
   const block = (reason: string) => { blockedCalls++; halted = true; return { block: true as const, reason }; };
   const loader = new DefaultResourceLoader({
     cwd, agentDir, settingsManager, systemPrompt,
+    appendSystemPromptOverride:()=>[],
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
     extensionFactories: [pi => {
       pi.on('tool_call', async event => measureToolAuthorization(event.toolName,async()=>{
