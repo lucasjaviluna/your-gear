@@ -13,9 +13,9 @@ import {publishMemoryRegistry} from './memory-registration.ts';
 import {storageArgs,parseStorageReport} from './storage-contract.ts';
 import {checkVerifiedYtkReleaseMetadata} from './release-download.ts';
 
-export const maintenanceActions=['check-updates','backup','list-backups','restore','update','rollback','migrate-copy','migrate-activate','activate-copy','rollback-data','detach','uninstall'] as const;
+export const maintenanceActions=['check-updates','backup','list-backups','restore','update','rollback','migrate-copy','migrate-activate','activate-copy','rollback-data','detach','reattach','uninstall'] as const;
 export type MaintenanceAction=typeof maintenanceActions[number];
-export type MaintenanceResult={status:'blocked'|'rejected'|'checked'|'backed-up'|'restored-copy'|'listed'|'retired'|'updated'|'rolled-back'|'migrated-copy'|'activated'|'data-rolled-back'|'detached';reason?:string;files?:string[];destination?:string;version?:string;backup?:string;versions?:string[];receipt?:string};
+export type MaintenanceResult={status:'blocked'|'rejected'|'checked'|'backed-up'|'restored-copy'|'listed'|'retired'|'updated'|'rolled-back'|'migrated-copy'|'activated'|'data-rolled-back'|'detached'|'reattached';reason?:string;files?:string[];destination?:string;version?:string;backup?:string;versions?:string[];receipt?:string};
 type Ports={cwd:string;agentDir:string;signal:AbortSignal;interactive:boolean;
   approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>};
 const blocked=(reason:string):MaintenanceResult=>({status:'blocked',reason});
@@ -263,6 +263,64 @@ async function detach(p:Ports):Promise<MaintenanceResult>{
   }finally{lock.release();}
 }
 
+
+/** A detached intent is only a local selection hint, never authority to run a
+ * binary. Reattach validates the exact workspace, pin, database and doctor. */
+function readDetachReceipt(path:string,cwd:string){
+  const before=regular(path);
+  if(before.size>32768)throw fail();
+  const stamp=stableBytes(path),fd=openSync(path,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
+  let parsed:unknown;
+  try{
+    const opened=fstatSync(fd);
+    if(!identity(opened,before)||opened.size!==before.size||!opened.isFile()||opened.nlink!==1)throw fail();
+    const buffer=Buffer.alloc(opened.size);let used=0;
+    while(used<buffer.length){const n=readSync(fd,buffer,used,buffer.length-used,null);if(!n)throw fail();used+=n;}
+    parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buffer));
+  }finally{closeSync(fd);}
+  if(stableBytes(path)!==stamp||!record(parsed)||Object.keys(parsed).sort().join(',')!=='after,before,createdAt,operation,schema,workspace'||
+    parsed.schema!==1||parsed.operation!=='detach'||parsed.workspace!==cwd||parsed.after!==null||typeof parsed.createdAt!=='string')throw fail();
+  return {entry:validatedEntry(parsed.before),stamp};
+}
+async function reattach(p:Ports,pins:readonly StorageRelease[],run:typeof runNativeStorage):Promise<MaintenanceResult>{
+  if(!pins.length)return blocked('Falta release YTK firmado aprobado para volver a vincular.');
+  if(!p.interactive)return blocked('Revinculación requiere terminal interactiva.');
+  requireMemoryEnabled(p.agentDir,p.cwd);
+  const cwd=realpathSync(p.cwd),before=readConfigSnapshot(p.agentDir,'memory.json'),entries=registryEntries(before.raw);
+  if(Object.hasOwn(entries,cwd))return blocked('Ya existe un registro; no se reemplaza.');
+  if(!directory(p.agentDir,true)||realpathSync(p.agentDir)!==p.agentDir)throw fail();
+  const root=join(p.agentDir,'ytk-maintenance-history'),rootId=directory(root,true);
+  if(!rootId)return blocked('No hay intenciones de desvinculación.');
+  const lock=acquireWorkspaceLock(cwd,p.agentDir,p.signal);
+  try{
+    const current=()=>{check(p);requireMemoryEnabled(p.agentDir,p.cwd);const now=readConfigSnapshot(p.agentDir,'memory.json');
+      if(realpathSync(p.cwd)!==cwd||now.raw!==before.raw||now.dev!==before.dev||now.ino!==before.ino||
+        !identity(directory(root,true),rootId)||realpathSync(root)!==root)throw fail();};
+    current();
+    if(!await p.approve('Consultar intenciones locales de desvinculación de este workspace. No se inicia YTK.'))return {status:'rejected'};
+    current();
+    const files=readdirSync(root,{withFileTypes:true});
+    if(files.length>512)throw fail();
+    const candidates=files.filter(f=>f.isFile()&&/^detach-[a-f0-9-]{36}\.json$/.test(f.name)).map(f=>f.name).sort();
+    const choices=candidates.filter(name=>{try{readDetachReceipt(join(root,name),cwd);return true;}catch{return false;}});
+    if(!choices.length)return blocked('No hay una intención válida de este workspace.');
+    const name=await p.ask('Elegí una intención de desvinculación: '+JSON.stringify(choices));
+    current();if(!choices.includes(name))return {status:'rejected'};
+    const source=join(root,name),{entry,stamp}=readDetachReceipt(source,cwd);
+    if(!entry.standalone)return blocked('Registro anterior no standalone; usá configuración guiada.');
+    const pin=trustedStorageRelease(entry.command,pins),db=regular(entry.database);
+    const verify=()=>{current();if(stableBytes(source)!==stamp||!identity(regular(entry.database),db))throw fail();assertTrustedStorageBinary(entry.command,pin);};
+    verify();
+    if(!await p.approve('Verificar base y binario existentes y volver a vincular SOLO el registro archivado. No se recrea una base ausente, no se cambia política ni se inicia MCP.\n'+JSON.stringify({workspace:cwd,entry,version:pin.version},null,2)))return {status:'rejected'};
+    verify();
+    const report=await run(entry.command,cwd,storageArgs(entry,'doctor','reuse'),p.signal);
+    verify();parseStorageReport(report,entry,'doctor','reuse');
+    const receipt=journal(p,null,entry,'reattach',verify,{source});
+    publishMemoryRegistry(p.agentDir,before,registryRaw({...entries,[cwd]:entry}),verify);
+    return {status:'reattached',version:pin.version,receipt};
+  }finally{lock.release();}
+}
+
 const versionOrder=(a:string,b:string)=>{
   const av=a.split('.').map(Number),bv=b.split('.').map(Number);
   return av[0]-bv[0]||av[1]-bv[1]||av[2]-bv[2];
@@ -505,6 +563,7 @@ export async function maintainYtk(action:MaintenanceAction,p:Ports,pin:StorageRe
     return {status:'checked',versions,version:target.version,reason:'Metadata firmada verificada de '+target.version+'; archivo ejecutable no consultado ni instalado. No se descubren versiones no aprobadas.'};
   }
   if(action==='detach')return detach(p);
+  if(action==='reattach')return reattach(p,pins,run);
   if(action==='update'||action==='rollback'||action==='migrate-copy'||action==='migrate-activate')return transition(action,p,pins,run,releaseFor,install);
   if(action==='activate-copy'||action==='rollback-data')return activateHistory(action,p,pins,run,releaseFor,install);
   if(!pin||pin.platform!==process.platform||pin.arch!==process.arch)return blocked('Falta release firmado aprobado con contrato de mantenimiento.');
