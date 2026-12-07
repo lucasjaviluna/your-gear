@@ -90,3 +90,26 @@ test('YTK install intent uses fixed command; omit has no effects and blocked res
   assert.deepEqual(calls,[['doctor','--json'],['component','install','ytk-memory'],['doctor','--json']]);
   assert.match(s.settingsError,/Falta release compatible/);
 });
+
+test('workspace YTK registration and probe are separate explicit Settings intents',async()=>{
+  const calls:string[][]=[];
+  const s=new TuiSession(parseLaunch([]),async(args,p)=>{
+    calls.push([...args]);
+    if(args[0]==='component'){
+      p.observe?.({kind:'presentation',data:{kind:'component-registration',value:{status:'blocked',reason:'Falta release compatible'}}});
+      return {...done,exitCode:1};
+    }
+    return done;
+  });
+  const f=field('Agent Memory','component.registration');
+  assert.deepEqual(createSettingsEditor(f)?.choices,['omit','configure','probe']);
+  assert.deepEqual(settingsArgs(f,'configure'),['component','register','ytk-memory']);
+  assert.deepEqual(settingsArgs(f,'probe'),['component','probe','ytk-memory']);
+  s.selectNext(-1);await s.openSettingsCenter();s.moveSettingsSection(section('Agent Memory'));
+  const fields=settingsFields(section('Agent Memory'));
+  s.moveSettingsField(fields.findIndex(item=>item.id===f.id));s.startSettingsEdit();await s.saveSettingsValue('');
+  assert.deepEqual(calls,[['doctor','--json']]);
+  s.startSettingsEdit();s.moveSettingsChoice(1);await s.saveSettingsValue('');
+  assert.deepEqual(calls,[['doctor','--json'],['component','register','ytk-memory'],['doctor','--json']]);
+  assert.match(s.settingsError,/Falta release compatible/);
+});

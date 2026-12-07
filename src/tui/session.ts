@@ -141,6 +141,7 @@ export class TuiSession{
   metrics?:Payload<'metrics'>;windowIndex=0;doctor?:Payload<'doctor'>;draft?:RecoveryDraft;preferencesEditing=false;exportEditing=false;showDiagnostics=false;
   settingsCenter?:SettingsCenter;settingsError='';wizard?:WizardState;
   componentPhase?:Payload<'component-phase'>;componentInstall?:Payload<'component-install'>;
+  componentRegistration?:Payload<'component-registration'>;
   gateChoice=0;gateArmed=false;
   gate?:Gate;
   active=false;cancelling=false;closed=false;
@@ -340,6 +341,17 @@ export class TuiSession{
     else{await this.wizardDiagnostic();this.setNotice('Binario instalado; registro y activación separados.');}
     this.notify();return result;
   }
+  async wizardRegisterYtk(){
+    const w=this.wizard;if(!w||w.step!=='finish'||this.active||this.gate||this.closed)return;
+    w.error=undefined;this.componentRegistration=undefined;
+    const result=await this.query(['component','register','ytk-memory'],'settings');
+    if(this.closed||this.wizard!==w)return result;
+    const observed=this.componentRegistration as Payload<'component-registration'>|undefined;
+    if(observed?.status==='blocked')w.error=observed.reason;
+    else if(result?.exitCode!==0)w.error='Registro no confirmado. Revisá la base; Enter continúa sin configurar.';
+    else{await this.wizardDiagnostic();this.setNotice('Registro guardado; probe MCP separado en Settings.');}
+    this.notify();return result;
+  }
   async wizardSettings(){
     if(!this.wizard||this.wizard.step!=='finish'||this.active||this.gate||this.closed)return;
     this.wizard=undefined;return this.openSettingsCenter();
@@ -379,10 +391,18 @@ export class TuiSession{
     let args:string[];
     try{if(inherit&&!canInherit(e.field))throw new Error('Esta opción no admite herencia.');args=settingsArgs(e.field,inherit?'--inherit':e.choices.length?e.choices[e.index]:value);}
     catch(error){this.settingsError=error instanceof Error?error.message:'Valor inválido.';this.notify();return;}
-    s.editor=undefined;this.settingsError='';this.doctor=undefined;this.componentInstall=undefined;this.componentPhase=undefined;this.notify();
+    s.editor=undefined;this.settingsError='';this.doctor=undefined;this.componentInstall=undefined;this.componentPhase=undefined;this.componentRegistration=undefined;this.notify();
     const result=await this.query(args,'settings');
     if(this.closed||this.settingsCenter!==s||this.active)return result;
-    if(e.field.editor==='component'){
+    if(e.field.id==='component.registration'){
+      const observed=this.componentRegistration as Payload<'component-registration'>|undefined;
+      await this.refresh();
+      if(this.closed||this.settingsCenter!==s)return result;
+      if(observed?.status==='registered'&&result?.exitCode===0)this.setNotice('Registro guardado; probe MCP separado.');
+      else if(observed?.status==='available'&&result?.exitCode===0)this.setNotice('Probe MCP disponible en esta comprobación; no concede permisos.');
+      else{this.settingsError=observed?.status==='blocked'?observed.reason:'Operación no confirmada; revisá base, registro y cleanup antes de reintentar.';this.notify();}
+    }
+    else if(e.field.editor==='component'){
       const observed=this.componentInstall as Payload<'component-install'>|undefined;
       if(result?.exitCode===0){await this.refresh();this.setNotice('Binario instalado; registro y activación separados.');}
       else{await this.refresh();this.settingsError=observed?.status==='blocked'?observed.reason:'Instalación no aplicada; Enter reintenta o Esc omite.';this.notify();}
@@ -451,6 +471,7 @@ export class TuiSession{
       case 'reconciliation':if(view==='history'&&this.draft?.id===data.value.workflowId)this.reconciliation=data.value;break;
       case 'metrics':if(view==='metrics')this.metrics=data.value;break;
       case 'component-phase':if(view==='settings')this.componentPhase=data.value;break;
+      case 'component-registration':if(view==='settings')this.componentRegistration=data.value;break;
       case 'component-install':if(view==='settings')this.componentInstall=data.value;break;
       case 'doctor':if(view==='settings'){this.doctor=data.value;const s=this.settingsCenter;if(s)s.field=Math.min(s.field,Math.max(0,settingsFields(s.section,this.doctor).length-1));}break;
     }

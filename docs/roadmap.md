@@ -193,3 +193,7 @@ Por decisión del usuario, se retoma 9.D antes de obtener la aceptación manual 
 ### 9.D.5.C.1 — Inicialización nativa YTK
 
 #82 integrado; CI 47719716578 verde. [YTK PR #1](https://github.com/lucasjaviluna/your-team-knowledge/pull/1) incorpora init/storage-doctor independientes del host; Gear agrega contrato y orquestación interna con gates, validación exacta y no replay. Ambos PR en revisión, release firmado compatible y trust root pendientes. C.2 adapter/registro y C.3 UX/probe posteriores. No se cambia memoria existente ni se habilita instalación real. Hito 3 sigue pendiente de aceptación manual.
+
+### 9.D.5.C.2/C.3 — Registro nativo y TUI
+
+#83 y YTK #1 integrados con CI verde. Se agrega adapter nativo con pin independiente, registro exacto con gates y locks, UX Wizard/Settings y probe explícito; [YTK PR #2](https://github.com/lucasjaviluna/your-team-knowledge/pull/2) agrega MCP standalone sin config de host. C.2/C.3 en revisión; v0.1.13 carece del nuevo contrato, no hay release aprobado. Sin piloto real ni activación; mantener memoria existente. Próximo D: suspensión/reactivación con política efectiva y conservación de registro/base. Hito 3 manual pendiente.
