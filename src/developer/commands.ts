@@ -6,13 +6,13 @@ import {connectorIdentifier,connectorEnabled,editMemoryWorkspace,memoryWorkspace
 import {readConfigSnapshot,settingsFrom,policyFrom,commitPreference,checkNotCancelled,safeLabel,assertSettingsLabels} from './preferences.ts';
 import {diagnose,formatDoctor,readDeveloperSettings,type Environment} from './doctor.ts';
 import type {BasicModel,ModelCatalog} from '../model-selection.ts';
-import {editRuntimeFile,isRuntimeKey,parseRuntimeFile} from '../configuration/runtime-settings.ts';
+import {editRetryWindow,editRuntimeFile,isRuntimeKey,parseRuntimeFile} from '../configuration/runtime-settings.ts';
 import {resolveRuntime} from '../configuration/service.ts';
 import {configurationSchema} from '../configuration/catalog.ts';
 import {validSecret,MAX_SECRET,type CredentialStore} from '../configuration/credential-store.ts';
 import {readAuthPreference,parseAuthPreference,resolveAuthPreference,assertAuthProvider,validAuthProvider,type AuthPreference} from '../configuration/authentication.ts';
 
-const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models|--api-catalog] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config model ROLE MODEL_ID|--inherit | config provider PROVIDER|--inherit | config role-provider ROLE PROVIDER|--inherit | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME] | config connector memory on|off|--inherit --workspace | config connector memoryBootstrap|memoryCheckpoints on|off|--inherit');
+const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models|--api-catalog] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config retry-window BASE CAP | config model ROLE MODEL_ID|--inherit | config provider PROVIDER|--inherit | config role-provider ROLE PROVIDER|--inherit | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME] | config connector memory on|off|--inherit --workspace | config connector memoryBootstrap|memoryCheckpoints on|off|--inherit');
 type Ports=Environment&{signal:AbortSignal;onComponentPhase?:(phase:InstallPhase)=>void;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
   askSecret?:(description:string)=>Promise<string>;credentialStore?:CredentialStore;
   catalog?:()=>Promise<ModelCatalog<BasicModel>>;apiCatalog?:()=>Promise<ModelCatalog<BasicModel>>};
@@ -132,6 +132,16 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
     let effective:ReturnType<typeof resolveAuthPreference>|undefined;
     try{effective=resolveAuthPreference(ports.env,readAuthPreference(ports.agentDir));}catch{/* doctor can explain concurrent changes */}
     return {output:{status,effective,note:'API key: entorno o almacén seguro vinculado; esta acción no guarda ni verifica claves. API facturable solo por selección explícita. Configurar proveedor/modelos compatibles.'},exitCode:status==='rejected'?1:0};
+  }
+  if(args[0]==='retry-window'){
+    if(args.length!==3)throw usage();
+    const before=readConfigSnapshot(ports.agentDir,'runtime.json');
+    const file=before.raw===null?{schema:1 as const,values:{}}:parseRuntimeFile(before.raw);
+    const next=editRetryWindow(file,args[1],args[2]);
+    const status=await commitPreference({...ports,name:'runtime.json',before,next});
+    let effective;
+    if(status!=='rejected')try{effective=resolveRuntime(ports.agentDir,ports.env).rows.filter(row=>row.key==='retryBaseMs'||row.key==='retryCapMs');}catch{/* doctor can explain */}
+    return {output:{status,key:'retryWindow',effective,note:'Ventana guardada en una transacción; entorno prevalece. Se aplica al próximo run.'},exitCode:status==='rejected'?1:0};
   }
   if(args[0]==='runtime'){
     if(args.length!==3||!isRuntimeKey(args[1]))throw usage();
