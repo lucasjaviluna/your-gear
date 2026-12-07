@@ -63,7 +63,7 @@ export async function planOpenSpec(options:Options):Promise<OpenSpecPlanResult> 
   recall=await options.recallForContext?.(request,context);
   fresh();
   const payload={request,
-    selectedRoute:'sdd',source,context:context.entries,...(options.verificationTests ? {verificationTests:[...options.verificationTests]} : {}),...(source.traceVersion===1?{scenarioCatalog:scenarioCatalog(source,context)}:{})};
+    selectedRoute:'sdd',source,context:context.entries,...(options.verificationTests ? {verificationTests:[...options.verificationTests]} : {}),...(source.traceVersion===1?{scenarioCatalog:scenarioCatalog(source,context)}:{}),...(recall?{memoryRecall:recall.entries}:{})};
   if('scenarioCatalog' in payload && payload.scenarioCatalog && payload.scenarioCatalog.length>128)throw new Error('Demasiados escenarios SDD para una ejecución acotada.');
   const message=JSON.stringify(payload);
   const inputDigest=openSpecPlanInputDigest(payload.request,source,context,options.verificationTests,recall);
