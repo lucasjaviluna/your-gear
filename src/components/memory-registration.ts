@@ -51,7 +51,7 @@ function databasePath(path:string){
 function existingDb(path:string){
   const s=stat(path);if(!s||!s.isFile()||s.nlink!==1||!s.size||realpathSync(path)!==path)throw failure();return s;
 }
-function publish(agentDir:string,before:Snapshot,raw:string,assertCurrent:()=>void){
+export function publishMemoryRegistry(agentDir:string,before:Snapshot,raw:string,assertCurrent:()=>void){
   const dir=directory(agentDir,true)!;
   const lock=join(agentDir,'.memory-registry-lock');
   try{mkdirSync(lock,{mode:0o700});}catch{throw failure();}
@@ -154,7 +154,7 @@ export async function registerYtk(ports:Ports,release:StorageRelease|undefined=a
       JSON.stringify({workspace:cwd,before:prior??null,after:next},null,2)))
       return {status:'rejected' as const,phase:'registry' as const,storageReady:true};
     assertCurrent();
-    if(raw!==before.raw)publish(agentDir,before,raw,assertCurrent);
+    if(raw!==before.raw)publishMemoryRegistry(agentDir,before,raw,assertCurrent);
     return {status:'registered' as const,registered:true,activated:false,health:'not-checked' as const};
   }finally{lock.release();}
 }
