@@ -65,7 +65,7 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   if(id==='auth.apiKey'){const a=report.settings;return {value:a?.apiKeyConfigured?'Entorno (no verificada)':a?.credentialStore?.backend?'Almacén no consultado':'Sin credencial de entorno',source:a?.apiKeyConfigured?'environment':a?.credentialStore?.backend??'Entorno / almacén no disponible'};}
   if(id==='auth.pi')return {value:report.modelCatalog?.source==='api-static'?'No verificado (modo API)':report.checks.find(c=>c.id==='catalog')?.status??'No verificado',source:field.source};
   if(id==='component.ytk'&&report.ytkComponent){const c=report.ytkComponent;return {value:c.managed,source:'Catálogo '+c.catalog.version,status:c.catalog.installationAllowed?'Aprobación requerida':'Bloqueado: confianza/compatibilidad pendientes'};}
-  if(id==='component.maintenance')return {value:'Seleccionar acción',source:field.source,status:'Update/rollback bloqueados; snapshots y retiro requieren release aprobado'};
+  if(id==='component.maintenance')return {value:'Seleccionar acción',source:field.source,status:'Requiere releases aprobadas; cambio de versión sin migrar el esquema'};
   if(id==='component.registration'&&report.ytkComponent)return {value:report.ytkComponent.registration,source:field.source,status:'Requiere release compatible con init y standalone MCP'};
   if(id==='registry.memory'&&report.ytkComponent){
     const c=report.ytkComponent;
