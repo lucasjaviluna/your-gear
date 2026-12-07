@@ -261,7 +261,7 @@ export class TuiSession{
   }
   private query(args:readonly string[],view:View){this.queries[view]=empty();return this.begin(args,view);}
   private windowArgs(){const days=windows[this.windowIndex];return days===null?[]:['--days',String(days)];}
-  cycleWindow(){if(this.closed||this.active||this.gate||this.view!=='metrics')return;this.windowIndex=(this.windowIndex+1)%windows.length;return this.refresh();}
+  cycleWindow(){if(this.closed||this.active||this.gate||this.view!=='metrics'||this.metricsDetail||this.exportEditing)return;this.windowIndex=(this.windowIndex+1)%windows.length;return this.refresh();}
   moveMetricsTrace(delta:number){
     if(this.closed||this.active||this.gate||this.view!=='metrics'||this.metricsDetail||this.exportEditing)return;
     const rows=this.metrics?.report?.traces??[];
@@ -281,7 +281,7 @@ export class TuiSession{
   }
   editEndpoint(){if(!this.closed&&!this.active&&!this.gate&&this.view==='metrics'&&!this.metricsDetail){this.exportEditing=true;this.notify();}}
   sendMetrics(endpoint:string){
-    if(this.closed||this.active||!this.exportEditing)return;
+    if(this.closed||this.active||this.gate||this.view!=='metrics'||this.metricsDetail||!this.exportEditing)return;
     if(!endpoint.trim()||endpoint.length>512||safeText(endpoint)!==endpoint){this.setNotice('Destino OTLP inválido.');return;}
     this.exportEditing=false;this.metrics=undefined;return this.query(['telemetry','export','otlp',...this.windowArgs(),'--endpoint',endpoint],'metrics');
   }
