@@ -68,14 +68,16 @@ export async function commitPreference(options:{agentDir:string;name:PreferenceF
     try{writeFileSync(fd,raw,'utf8');fsyncSync(fd);}finally{closeSync(fd);}
     checkNotCancelled(signal);
     verify();
-    if(!unchanged(before,readConfigSnapshot(agentDir,name)))throw fail();
+    const finalDir=directory(agentDir,true);
+    if(!finalDir||finalDir.dev!==dir.dev||finalDir.ino!==dir.ino||!unchanged(before,readConfigSnapshot(agentDir,name)))throw fail();
     // Exclusive first publication, atomic replacement for an existing snapshot.
     if(before.raw===null){linkSync(temp,target);unlinkSync(temp);}else renameSync(temp,target);
     ownsTemp=false;
     return 'updated' as const;
   }catch{throw fail();}
   finally{
-    if(ownsTemp)try{unlinkSync(temp);}catch{/* never delete unrelated files */}
-    try{rmdirSync(lock);}catch{/* manual reconciliation; no recursive removal */}
+    const stillOwned=()=>{try{const d=directory(agentDir,true);return !!d&&d.dev===dir.dev&&d.ino===dir.ino;}catch{return false;}};
+    if(ownsTemp&&stillOwned())try{unlinkSync(temp);}catch{/* never delete unrelated files */}
+    if(stillOwned())try{rmdirSync(lock);}catch{/* manual reconciliation; no recursive removal */}
   }
 }
