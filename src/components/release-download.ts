@@ -68,10 +68,11 @@ type Phase='metadata'|'archive'|'verified';
 /** Internal transport cut only. Callers must establish independent trust and
  * explicitly authorize network access; no public install path uses this yet.
  * A verified download does not authorize extraction, execution or activation. */
-export async function downloadVerifiedYtkRelease(options:{
+type DownloadOptions={
   trust:ReleaseTrust|undefined;platform?:string;arch?:string;version?:string;signal?:AbortSignal;
   onPhase?:(phase:Phase)=>void;
-},hop:ReleaseHop=httpsReleaseHop){
+};
+async function loadReleaseMetadata(options:DownloadOptions,hop:ReleaseHop){
   const platform=options.platform??process.platform,arch=options.arch??process.arch;
   const catalog=ytkCatalog(platform,arch,options.version),target=catalog.target;
   if(!target)throw new Error('Plataforma YTK no soportada por el catálogo.');
@@ -89,10 +90,19 @@ export async function downloadVerifiedYtkRelease(options:{
     publicKey:await get('.pub',65),
     checksum:await get('.sha256',512),
   };
-  verifyYtkReleaseMetadata(metadata,trust,platform,arch,catalog.version);
+  const verification=verifyYtkReleaseMetadata(metadata,trust,platform,arch,catalog.version);
+  return {metadata,verification,get,phase,trust,platform,arch,version:catalog.version};
+}
+/** Check availability of the signed metadata of an already approved version.
+ * Does not request the archive, certify its availability or authorize install. */
+export async function checkVerifiedYtkReleaseMetadata(options:DownloadOptions,hop:ReleaseHop=httpsReleaseHop){
+  return (await loadReleaseMetadata(options,hop)).verification;
+}
+export async function downloadVerifiedYtkRelease(options:DownloadOptions,hop:ReleaseHop=httpsReleaseHop){
+  const {metadata,get,phase,trust,platform,arch,version}=await loadReleaseMetadata(options,hop);
   phase('archive');
   const archive=await get('',MAX_RELEASE_BYTES);
-  const verification=verifyYtkRelease({...metadata,archive},trust,platform,arch,catalog.version);
+  const verification=verifyYtkRelease({...metadata,archive},trust,platform,arch,version);
   phase('verified');
   return {archive,verification};
 }
