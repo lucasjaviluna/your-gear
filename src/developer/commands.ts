@@ -8,11 +8,12 @@ import {diagnose,formatDoctor,readDeveloperSettings,type Environment} from './do
 import type {BasicModel,ModelCatalog} from '../model-selection.ts';
 import {editRetryWindow,editRuntimeFile,isRuntimeKey,parseRuntimeFile} from '../configuration/runtime-settings.ts';
 import {resolveRuntime} from '../configuration/service.ts';
+import {editProjectPreference,portablePreferences} from './portable-preferences.ts';
 import {configurationSchema} from '../configuration/catalog.ts';
 import {validSecret,MAX_SECRET,type CredentialStore} from '../configuration/credential-store.ts';
 import {readAuthPreference,parseAuthPreference,resolveAuthPreference,assertAuthProvider,validAuthProvider,type AuthPreference} from '../configuration/authentication.ts';
 
-const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models|--api-catalog] [--json] | config show | config schema | config runtime KEY VALUE|--inherit | config retry-window BASE CAP | config model ROLE MODEL_ID|--inherit | config provider PROVIDER|--inherit | config role-provider ROLE PROVIDER|--inherit | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME] | config connector memory on|off|--inherit --workspace | config connector memoryBootstrap|memoryCheckpoints on|off|--inherit');
+const usage=()=>new Error('Uso: your-gear setup [--preview|--automatic|--model MODEL_ID] | doctor [--models|--api-catalog] [--json] | config show | config schema | config project model|provider|role-provider ... | config portable export|preview|import | config runtime KEY VALUE|--inherit | config retry-window BASE CAP | config model ROLE MODEL_ID|--inherit | config provider PROVIDER|--inherit | config role-provider ROLE PROVIDER|--inherit | config auth pi-subscription|api-key|--inherit [PROVIDER] | config credential check|set|remove [PROVIDER] | config connector memory|mcp|sdd|rag on|off|--inherit [MCP_NAME] | config connector memory on|off|--inherit --workspace | config connector memoryBootstrap|memoryCheckpoints on|off|--inherit');
 type Ports=Environment&{signal:AbortSignal;onComponentPhase?:(phase:InstallPhase)=>void;approve:(description:string)=>Promise<boolean>;ask:(description:string)=>Promise<string>;
   askSecret?:(description:string)=>Promise<string>;credentialStore?:CredentialStore;
   catalog?:()=>Promise<ModelCatalog<BasicModel>>;apiCatalog?:()=>Promise<ModelCatalog<BasicModel>>};
@@ -74,6 +75,15 @@ async function config(args:readonly string[],ports:Ports):Promise<Result>{
     // One snapshot for effective settings and diagnostics; malformed config remains diagnosable.
     const report=await diagnose(ports,ports.signal);
     return {output:{settings:report.settings??null,connectors:report.connectors??null,connectorPolicy:report.connectorPolicy??null,runtime:report.runtime??null,checks:report.checks},exitCode:report.summary.errors?1:0};
+  }
+  if(args[0]==='project'){
+    const output=await editProjectPreference(ports,args.slice(1));
+    return {output,exitCode:output.status==='rejected'?1:0};
+  }
+  if(args[0]==='portable'){
+    if(args.length!==2||!['export','preview','import'].includes(args[1]))throw usage();
+    const output=await portablePreferences(ports,args[1]);
+    return {output,exitCode:output.status==='rejected'?1:0};
   }
   if(args[0]==='credential'){
     const operation=args[1],requested=args[2];
