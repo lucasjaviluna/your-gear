@@ -68,7 +68,7 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   if(id==='component.registration'&&report.ytkComponent)return {value:report.ytkComponent.registration,source:field.source,status:'Requiere release compatible con init y standalone MCP'};
   if(id==='registry.memory'&&report.ytkComponent){
     const c=report.ytkComponent;
-    return {value:c.registration,source:field.source+' (solo configuración)',status:'Binario: '+c.managed+'; selección: '+c.selection+'; candidato '+c.catalog.version+'; versión no verificada; instalación bloqueada'};
+    return {value:c.registration,source:field.source+' (solo configuración)',status:'Binario: '+c.managed+'; selección: '+c.selection+'; candidato '+c.catalog.version+'; recibo '+(report.ytkMaintenance?.receipt??'no inspeccionado')+'; versión no verificada; instalación y mantenimiento bloqueados'};
   }
   const offer=id==='connector.memoryBootstrap'?'bootstrap':id==='connector.memoryCheckpoints'?'checkpoints':undefined;
   const kind=field.server?'mcp':id==='connector.memoryWorkspace'||offer?'memory':id.split('.')[1];
