@@ -81,7 +81,7 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
   checkCancelled();
   let recall:RecallSnapshot|undefined;
   const location={cwd,agentDir};
-  if(selectMemoryOffers(location,'direct',{interactive:ports.interactive,persisted:request.mode!=='memory'}).bootstrap){
+  if(request.prompt.length<=20000&&selectMemoryOffers(location,'direct',{interactive:ports.interactive,persisted:request.mode!=='memory'}).bootstrap){
     const result=await measureConnector('memory','bootstrap',()=>recallForPlanning(request.prompt,{
       ...location,signal,bootstrap:true,audience:'direct',maxBytes:MAX_RECALL_CONTEXT_BYTES,
       ask:async description=>await approve(description)?'s':'n',
@@ -146,6 +146,7 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
       else await generate();
     };
     if (mcpServer) {
+      if(JSON.stringify(readMcpServer(agentDir,mcpServer.name))!==JSON.stringify(mcpServer))throw Error('La configuración MCP cambió antes de iniciar.');
       lifecycleOwnsShutdown = true;
       await measureConnector('mcp','direct-session',()=>withConnectorLifecycle({
         signal,
