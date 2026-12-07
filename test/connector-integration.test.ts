@@ -8,6 +8,7 @@ import { openWorkflowMemory, recoverFromMemory, listRecoveries } from '../src/me
 import { versionPlan } from '../src/plan.ts';
 import type { MemoryProvider } from '../src/memory/provider.ts';
 import { probeCapability } from '../src/connectors/probe.ts';
+import {memoryWorkspaceKey} from '../src/connectors/policy.ts';
 import { runMemoryCommand } from '../src/memory/commands.ts';
 
 function fixture(t: {after: (fn: () => void) => void}) {
@@ -133,4 +134,23 @@ test('memory command cancellation after connection closes without querying',asyn
     });},
   }),/cancelada/);
   assert.equal(closes,1);
+});
+
+test('workspace suspension during approval prevents startup; during checkpoint stops further readback and closes',async t=>{
+  const f=fixture(t);
+  const deny=()=>f.put('connectors.json',{schema:1,memoryWorkspaces:{[memoryWorkspaceKey(f.cwd)]:false}});
+  assert.equal(await openWorkflowMemory({...f.options,ask:async()=>{deny();return 's';},connect:async()=>assert.fail('must not connect')},f.journal,f.plan,['retry.cjs']),undefined);
+  f.put('connectors.json',{schema:1});
+  let saves=0,reads=0,finishes=0,closes=0;
+  const memory=await openWorkflowMemory({...f.options,connect:async()=>provider({
+    save:async()=>{saves++;deny();return 'entry';},
+    get:async()=>{reads++;return assert.fail('revoked');},
+    finish:async()=>{finishes++;},close:async()=>{closes++;}
+  })},f.journal,f.plan,['retry.cjs']);
+  assert.ok(memory);
+  await memory.checkpoint('plan','revoked during write');
+  await memory.checkpoint('plan','must not replay');
+  await memory.close();
+  assert.deepEqual([saves,reads,finishes,closes],[1,0,0,1]);
+  assert.equal(inspectWorkflow(f.cwd,f.agentDir,f.journal.id).events.some(e=>'metadata' in e&&e.metadata.kind==='memory-checkpoint'),false);
 });

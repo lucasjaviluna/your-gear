@@ -33,7 +33,7 @@ export function cliPorts():ApplicationPorts{
 }
 async function main(){
   const args=process.argv.slice(2);
-  if(args[0]==='tui'){
+  if(args[0]==='tui'||args.length===0&&stdin.isTTY&&stdout.isTTY&&stderr.isTTY){
     const {runTui}=await import('./tui/terminal.ts');
     process.exitCode=await runTui(args.slice(1));
     return;

@@ -3,10 +3,13 @@ import type {GateSpec,Presentation} from '../presentation.ts';
 import {uuid} from '../telemetry/events.ts';
 import type {TelemetryEvent} from '../telemetry/events.ts';
 import {GearFailure} from '../reliability/failure.ts';
+import {sections,settingsFields,createSettingsEditor,settingsArgs,canInherit,type SettingsCenter} from './settings-center.ts';
+import {wizardChoices,wizardSetupArgs,type WizardState} from './wizard.ts';
+import {validAuthProvider} from '../configuration/authentication.ts';
 
 export const views=['session','plan','history','metrics','settings'] as const;
 export type View=typeof views[number];
-export type Gate=Readonly<{id:number;kind:'approval'|'review'|'setup';description:string;spec?:GateSpec}>;
+export type Gate=Readonly<{id:number;kind:'approval'|'review'|'setup'|'secret';description:string;spec?:GateSpec}>;
 export type Run=(args:readonly string[],ports:ApplicationPorts,controller:AbortController)=>Promise<ApplicationResult>;
 export const MAX_TEXT=64*1024,MAX_GATE=128*1024,MAX_PROMPT=16000;
 export type Launch=Readonly<{mode:'direct'|'auto'|'task'|'plan';prefix:readonly string[];preview:boolean}>;
@@ -21,8 +24,22 @@ export function parseLaunch(args:readonly string[]):Launch{
   const prefix:string[]=mode==='direct'?[]:[mode==='task'?'--run-task':'--'+mode];
   if(mode==='task')prefix.push('--record');
   const seen=new Set<string>();let files=0,tests=0,writes=0;
+  const memoryFlags:string[]=[],contextFlags:string[]=[],recallFlags:string[]=[];
   while(i<args.length){
-    const flag=args[i++],value=args[i++];
+    const flag=args[i++];
+    if((mode==='task'||mode==='plan')&&['--memory','--bootstrap','--recall','--context-budget','--context-only'].includes(flag)){
+      if(seen.has(flag)||flag==='--memory'&&mode!=='task'||flag==='--bootstrap'&&seen.has('--recall')||flag==='--recall'&&seen.has('--bootstrap'))throw usage();
+      seen.add(flag);
+      if(flag==='--memory'){memoryFlags.push(flag);continue;}
+      if(flag==='--context-only'){contextFlags.push(flag);continue;}
+      if(flag==='--bootstrap'){recallFlags.push(flag);continue;}
+      const value=args[i++];
+      if(!value||value.startsWith('-')||/[\x00-\x1f\x7f-\x9f]/.test(value)||value.trim()!==value)throw usage();
+      if(flag==='--recall'){if(value.length>500)throw usage();recallFlags.push(flag,value);}
+      else{if(!/^[1-9][0-9]{0,4}$/.test(value)||Number(value)<2||Number(value)>30000)throw usage();contextFlags.push(flag,value);}
+      continue;
+    }
+    const value=args[i++];
     if(!value||value.startsWith('-')||value.length>4096||/[\x00-\x1f\x7f-\x9f]/.test(value))throw usage();
     if(mode==='direct'){
       if(flag!=='--mcp'&&flag!=='--skill'||seen.has(flag))throw usage();
@@ -36,9 +53,20 @@ export function parseLaunch(args:readonly string[]):Launch{
     }
     prefix.push(flag,value);
   }
+  if(mode==='task'||mode==='plan')prefix.splice(mode==='task'?2:1,0,...memoryFlags,...contextFlags,...recallFlags);
   if(mode==='task'&&!tests)throw usage();
   if(mode==='auto'&&(seen.has('--openspec-script')||seen.has('--change')||writes)&&!(seen.has('--openspec-script')&&seen.has('--change')&&writes&&files&&tests))throw usage();
   return Object.freeze({mode,prefix:Object.freeze(prefix),preview:false});
+}
+/** User preference is applied only to bare interactive TUI launches. Explicit
+ * CLI arguments are never rewritten and task/SDD scopes are never persisted. */
+export function preferredLaunch(launch:Launch,args:readonly string[],route:unknown):Launch{
+  if(launch.preview||args.length)return launch;
+  return route==='auto'||route==='plan'?parseLaunch(['--'+route]):launch;
+}
+export function preferredWindowIndex(value:unknown):number{
+  const index=windows.findIndex(days=>days===null?value==='all':String(days)===value);
+  return index<0?0:index;
 }
 export function promptArgs(launch:Launch,prompt:string){
   if(!prompt.trim()||prompt.length>MAX_PROMPT)throw new Error('Solicitud vacía o demasiado extensa.');
@@ -112,7 +140,7 @@ export function recoveryArgs(draft:RecoveryDraft){
   return ['--recover',draft.id,...draft.context.flatMap(p=>['--context',p]),...draft.tests.flatMap(p=>['--verify-test',p]),'--',draft.remaining];
 }
 export function choices(gate:Gate){
-  if(gate.kind==='setup'||!gate.spec&&gate.kind==='review')return undefined;
+  if(gate.kind==='secret'||gate.kind==='setup'||!gate.spec&&gate.kind==='review')return undefined;
   if(gate.spec?.choices==='route')return [{label:'Cancelar',value:''},{label:'Aceptar recomendación',value:'s'},{label:'Simple',value:'simple'},{label:'Task',value:'task'},{label:'SDD',value:'sdd'},{label:'Aclarar',value:'clarify'}];
   if(gate.spec?.choices==='clarify')return [{label:'Cancelar',value:''},{label:'Confirmar aclaración',value:'s'}];
   return [{label:'Rechazar',value:''},{label:gate.spec?.kind==='final-review'?'Aceptar resultado':'Autorizar',value:'s'}];
@@ -135,7 +163,12 @@ export class TuiSession{
   assessment?:Payload<'assessment'>;route?:Payload<'route'>;plan?:Payload<'plan'>;planDecision?:Payload<'plan-decision'>;
   execution?:Payload<'execution'>;tests:Payload<'test'>[]=[];verification?:Payload<'verification'>;
   history:Payload<'history'>=[];historyIndex=0;workflow?:Payload<'workflow'>;reconciliation?:Payload<'reconciliation'>;
-  metrics?:Payload<'metrics'>;windowIndex=0;doctor?:Payload<'doctor'>;draft?:RecoveryDraft;preferencesEditing=false;exportEditing=false;showDiagnostics=false;
+  metrics?:Payload<'metrics'>;windowIndex=0;metricsTraceIndex=0;metricsDetail=false;doctor?:Payload<'doctor'>;draft?:RecoveryDraft;preferencesEditing=false;exportEditing=false;showDiagnostics=false;
+  settingsCenter?:SettingsCenter;settingsError='';wizard?:WizardState;
+  componentPhase?:Payload<'component-phase'>;componentInstall?:Payload<'component-install'>;
+  componentRegistration?:Payload<'component-registration'>;
+  componentMaintenance?:Payload<'component-maintenance'>;
+  memoryCapture?:Payload<'memory-capture'>;
   gateChoice=0;gateArmed=false;
   gate?:Gate;
   active=false;cancelling=false;closed=false;
@@ -146,13 +179,13 @@ export class TuiSession{
   readonly launch:Launch;
   private readonly run:Run;
   private readonly changed:()=>void;
-  constructor(launch:Launch,run:Run,changed:()=>void=()=>{}){
+  constructor(launch:Launch,run:Run,changed:()=>void=()=>{},metricsWindow?:string){
     this.launch=Object.freeze({...launch,prefix:Object.freeze([...launch.prefix])});
-    this.run=run;this.changed=changed;
+    this.run=run;this.changed=changed;this.windowIndex=preferredWindowIndex(metricsWindow);
   }
   private notify(){try{this.changed();}catch{/* presentation only */}}
   selectNext(delta=1){
-    if(this.gate||this.closed||this.draft||this.preferencesEditing||this.exportEditing)return;
+    if(this.gate||this.closed||this.draft||this.preferencesEditing||this.exportEditing||this.settingsCenter||this.wizard)return;
     this.view=views[(views.indexOf(this.view)+delta+views.length)%views.length];this.notify();
   }
   setNotice(message:string){this.notice=message;this.notify();}
@@ -220,28 +253,222 @@ export class TuiSession{
   }
   refresh(){
     if(this.active||this.gate||this.closed)return;
-    if(this.draft||this.preferencesEditing||this.exportEditing)return;
+    if(this.draft||this.preferencesEditing||this.exportEditing||this.settingsCenter?.editor)return;
     if(this.view==='history'){this.history=[];this.historyIndex=0;this.workflow=undefined;this.reconciliation=undefined;return this.query(['workflows'],'history');}
-    if(this.view==='metrics'){this.metrics=undefined;return this.query(['telemetry','report',...this.windowArgs()],'metrics');}
-    if(this.view==='settings'){this.doctor=undefined;return this.query(['doctor','--json'],'settings');}
+    if(this.view==='metrics'){this.metrics=undefined;this.metricsDetail=false;this.metricsTraceIndex=0;return this.query(['telemetry','report',...this.windowArgs()],'metrics');}
+    if(this.view==='settings'){this.settingsError='';this.doctor=undefined;return this.query(['doctor','--json'],'settings');}
     this.setNotice('No hay consulta local para esta vista.');
   }
   private query(args:readonly string[],view:View){this.queries[view]=empty();return this.begin(args,view);}
   private windowArgs(){const days=windows[this.windowIndex];return days===null?[]:['--days',String(days)];}
-  cycleWindow(){if(this.closed||this.active||this.gate||this.view!=='metrics')return;this.windowIndex=(this.windowIndex+1)%windows.length;return this.refresh();}
+  cycleWindow(){if(this.closed||this.active||this.gate||this.view!=='metrics'||this.metricsDetail||this.exportEditing)return;this.windowIndex=(this.windowIndex+1)%windows.length;return this.refresh();}
+  moveMetricsTrace(delta:number){
+    if(this.closed||this.active||this.gate||this.view!=='metrics'||this.metricsDetail||this.exportEditing)return;
+    const rows=this.metrics?.report?.traces??[];
+    if(!rows.length)return;
+    this.metricsTraceIndex=Math.max(0,Math.min(rows.length-1,this.metricsTraceIndex+delta));this.notify();
+  }
+  inspectMetricsTrace(){
+    if(this.closed||this.active||this.gate||this.view!=='metrics'||this.metricsDetail||this.exportEditing)return;
+    const row=this.metrics?.report?.traces[this.metricsTraceIndex];
+    if(!row||!uuid(row.runId))return;
+    this.metricsDetail=true;this.metrics=undefined;
+    return this.query(['telemetry','show',row.runId],'metrics');
+  }
   exportMetrics(format:'json'|'otlp'){
-    if(this.closed||this.active||this.gate||this.view!=='metrics')return;
+    if(this.closed||this.active||this.gate||this.view!=='metrics'||this.metricsDetail||this.exportEditing)return;
     this.metrics=undefined;return this.query(['telemetry','export',format,...this.windowArgs()],'metrics');
   }
-  editEndpoint(){if(!this.closed&&!this.active&&!this.gate&&this.view==='metrics'){this.exportEditing=true;this.notify();}}
+  editEndpoint(){if(!this.closed&&!this.active&&!this.gate&&this.view==='metrics'&&!this.metricsDetail){this.exportEditing=true;this.notify();}}
   sendMetrics(endpoint:string){
-    if(this.closed||this.active||!this.exportEditing)return;
+    if(this.closed||this.active||this.gate||this.view!=='metrics'||this.metricsDetail||!this.exportEditing)return;
     if(!endpoint.trim()||endpoint.length>512||safeText(endpoint)!==endpoint){this.setNotice('Destino OTLP inválido.');return;}
     this.exportEditing=false;this.metrics=undefined;return this.query(['telemetry','export','otlp',...this.windowArgs(),'--endpoint',endpoint],'metrics');
   }
   toggleDiagnostics(){if(this.view==='session'&&!this.gate){this.showDiagnostics=!this.showDiagnostics;this.notify();}}
-  catalog(){if(this.closed||this.active||this.gate||this.view!=='settings'||this.preferencesEditing)return;this.doctor=undefined;return this.query(['doctor','--json','--models'],'settings');}
-  editPreferences(){if(!this.closed&&!this.active&&!this.gate&&this.view==='settings'){this.preferencesEditing=true;this.notify();}}
+  catalog(){if(this.closed||this.active||this.gate||this.view!=='settings'||this.preferencesEditing||this.settingsCenter?.editor)return;const flag=this.doctor?.settings?.authMode==='api-key'?'--api-catalog':'--models';this.doctor=undefined;return this.query(['doctor','--json',flag],'settings');}
+  openWizard(){
+    if(this.closed||this.active||this.gate||this.wizard||this.settingsCenter||this.draft||this.preferencesEditing||this.exportEditing)return;
+    this.view='settings';this.wizard={step:'welcome',index:0,manual:false};this.doctor=undefined;this.notify();
+    return this.query(['doctor','--json'],'settings');
+  }
+  wizardDiagnostic(models=false){
+    const w=this.wizard;if(!w||this.active||this.gate||this.closed||(w.step==='review'||w.providerEditing))return;
+    const flag=this.doctor?.settings?.authMode==='api-key'?'--api-catalog':'--models';
+    w.index=0;w.error=undefined;this.doctor=undefined;
+    return this.query(models?['doctor','--json',flag]:['doctor','--json'],'settings');
+  }
+  moveWizardChoice(delta:number){
+    const w=this.wizard;if(!w||w.step!=='model'||w.manual||this.active||this.gate||this.closed)return;
+    const count=wizardChoices(this.doctor).length;w.index=(w.index+delta+count)%count;w.error=undefined;this.notify();
+  }
+  toggleWizardProvider(){
+    const w=this.wizard;if(!w||w.step!=='auth'||this.active||this.gate||this.closed)return;
+    w.providerEditing=!w.providerEditing;w.error=undefined;this.notify();
+  }
+  moveWizardAuth(){
+    const w=this.wizard;if(!w||w.step!=='auth'||w.providerEditing||this.active||this.gate||this.closed)return;
+    w.authChoice=(w.authChoice??(this.doctor?.settings?.authMode==='api-key'?'api-key':'pi-subscription'))==='api-key'?'pi-subscription':'api-key';w.error=undefined;this.notify();
+  }
+  async applyWizardAuth(){
+    const w=this.wizard;if(!w||w.step!=='auth'||w.providerEditing||!w.authChoice||this.active||this.gate||this.closed)return;
+    const result=await this.query(['config','auth',w.authChoice],'settings');
+    if(this.closed||this.wizard!==w)return result;
+    if(result?.exitCode!==0){w.error='Cambio de autenticación no aplicado o fallido.';this.notify();return result;}
+    await this.wizardDiagnostic();w.authChoice=undefined;this.notify();return result;
+  }
+  manualWizardModel(){
+    const w=this.wizard;if(!w||w.step!=='model'||this.active||this.gate||this.closed||this.doctor?.onboarding!=='new')return;
+    w.manual=!w.manual;w.error=undefined;this.notify();
+  }
+  async advanceWizard(value=''){
+    const w=this.wizard;if(!w||this.active||this.gate||this.closed)return;
+    w.error=undefined;
+    if(w.step==='welcome'){w.step='auth';this.notify();return;}
+    if(w.step==='auth'){
+      if(w.providerEditing){
+        if(!validAuthProvider(value)){w.error='Identificador de proveedor API inválido.';this.notify();return;}
+        const result=await this.query(['config','auth','api-key',value],'settings');
+        if(this.closed||this.wizard!==w)return result;
+        if(result?.exitCode!==0){w.error='No se aprobó el vínculo API o falló el cambio.';this.notify();return result;}
+        w.providerEditing=false;w.authChoice=undefined;await this.wizardDiagnostic();this.notify();return result;
+      }
+      if(w.authChoice){w.error='F8 revisa el cambio de modo; Esc omite el asistente. No se guarda con Enter.';this.notify();return;}
+      if(this.doctor?.onboarding==='configured'){w.step='finish';this.notify();return;}
+      if(this.doctor?.onboarding!=='new'){w.error='Configuración no verificable. F5 para diagnóstico; Esc para salir sin modificar.';this.notify();return;}
+      if(!this.doctor.settings||this.doctor.settings.authMode==='invalid'){w.error='Revisá autenticación/configuración con Doctor; no se modificará automáticamente.';this.notify();return;}
+      w.step='model';this.notify();return;
+    }
+    if(w.step==='model'){
+      if(this.observedOnboarding()!=='new'){w.step='auth';w.error='Cambió el estado de configuración; revisá antes de continuar.';this.notify();return;}
+      const model=w.manual?value.trim():wizardChoices(this.doctor)[w.index]?.value;
+      try{if(w.manual&&!model)throw new Error('Ingresá un identificador o F9 para volver al selector.');wizardSetupArgs(model);}
+      catch(error){w.error=error instanceof Error?error.message:'Modelo inválido.';this.notify();return;}
+      w.model=model;w.step='review';this.notify();return;
+    }
+    if(w.step==='review'){
+      // The domain re-reads the user file and never overwrites existing setup.
+      const result=await this.query(wizardSetupArgs(w.model),'settings');
+      if(this.closed||this.wizard!==w||this.active)return result;
+      if(result?.exitCode!==0){w.error='Setup rechazado o fallido. No se confirma configuración. Enter reintenta; Esc sale.';this.notify();return result;}
+      this.doctor=undefined;
+      await this.query(['doctor','--json'],'settings');
+      if(this.closed||this.wizard!==w)return result;
+      if(this.observedOnboarding()==='configured'){w.step='finish';w.error=undefined;}
+      else{w.error='No se pudo comprobar configuración guardada. Esc para salir y revisar Doctor.';}
+      this.notify();return result;
+    }
+    this.wizard=undefined;this.view='session';this.setNotice('Onboarding cerrado. Enviá una tarea cuando estés listo.');
+  }
+  private observedOnboarding(){return this.doctor?.onboarding;}
+  async wizardCredential(){
+    const w=this.wizard;if(!w||w.step!=='auth'||w.providerEditing||this.active||this.gate||this.closed||w.authChoice)return;
+    if(!this.doctor?.settings?.authentication?.boundProvider){w.error='Elegí y aprobá primero un proveedor API.';this.notify();return;}
+    const result=await this.query(['config','credential','set'],'settings');
+    if(this.closed||this.wizard!==w)return result;
+    if(result?.exitCode===0){await this.wizardDiagnostic();this.setNotice('Guardado informado por almacén seguro; no verificado con proveedor.');}
+    else{w.error='No se confirmó el guardado. Revisá gestor de credenciales o entorno.';this.notify();}
+    return result;
+  }
+  async wizardInstallYtk(){
+    const w=this.wizard;if(!w||w.step!=='finish'||this.active||this.gate||this.closed)return;
+    w.error=undefined;this.componentInstall=undefined;this.componentPhase=undefined;
+    const result=await this.query(['component','install','ytk-memory'],'settings');
+    if(this.closed||this.wizard!==w)return result;
+    const observed=this.componentInstall as Payload<'component-install'>|undefined;
+    if(observed?.status==='blocked')w.error=observed.reason;
+    else if(result?.exitCode!==0)w.error='Instalación no aplicada. F8 reintenta; Enter continúa sin memoria.';
+    else{await this.wizardDiagnostic();this.setNotice('Binario instalado; registro y activación separados.');}
+    this.notify();return result;
+  }
+  async wizardRegisterYtk(){
+    const w=this.wizard;if(!w||w.step!=='finish'||this.active||this.gate||this.closed)return;
+    w.error=undefined;this.componentRegistration=undefined;
+    const result=await this.query(['component','register','ytk-memory'],'settings');
+    if(this.closed||this.wizard!==w)return result;
+    const observed=this.componentRegistration as Payload<'component-registration'>|undefined;
+    if(observed?.status==='blocked')w.error=observed.reason;
+    else if(result?.exitCode!==0)w.error='Registro no confirmado. Revisá la base; Enter continúa sin configurar.';
+    else{await this.wizardDiagnostic();this.setNotice('Registro guardado; probe MCP separado en Settings.');}
+    this.notify();return result;
+  }
+  async wizardSettings(){
+    if(!this.wizard||this.wizard.step!=='finish'||this.active||this.gate||this.closed)return;
+    this.wizard=undefined;return this.openSettingsCenter();
+  }
+  openSettingsCenter(){
+    if(this.closed||this.active||this.gate||this.view!=='settings'||this.preferencesEditing||this.wizard)return;
+    this.settingsCenter={section:0,field:0};this.settingsError='';this.notify();
+    return this.refresh();
+  }
+  moveSettingsSection(delta:number){
+    const s=this.settingsCenter;if(!s||s.editor||this.active||this.gate||this.closed)return;
+    s.section=(s.section+delta+sections.length)%sections.length;s.field=0;this.settingsError='';this.notify();
+  }
+  moveSettingsField(delta:number){
+    const s=this.settingsCenter;if(!s||s.editor||this.active||this.gate||this.closed)return;
+    const count=settingsFields(s.section,this.doctor).length;
+    s.field=Math.max(0,Math.min(Math.max(0,count-1),s.field+delta));this.settingsError='';this.notify();
+  }
+  startSettingsEdit(){
+    const s=this.settingsCenter;if(!s||s.editor||this.active||this.gate||this.closed)return;
+    const field=settingsFields(s.section,this.doctor)[s.field];if(!field)return;
+    const editor=createSettingsEditor(field,this.doctor);
+    if(!editor){this.setNotice('Opción informativa: configuración externa o incremento pendiente.');return;}
+    s.editor=editor;this.settingsError='';this.notify();
+  }
+  moveSettingsChoice(delta:number){
+    const e=this.settingsCenter?.editor;if(!e||!e.choices.length||this.active||this.gate||this.closed)return;
+    e.index=(e.index+delta+e.choices.length)%e.choices.length;this.settingsError='';this.notify();
+  }
+  customSettingsModel(){
+    const e=this.settingsCenter?.editor;if(!e||e.field.editor!=='model'||!e.choices.length||this.active||this.gate||this.closed)return;
+    e.choices=[];e.index=0;this.notify();
+  }
+  async saveSettingsValue(value:string,inherit=false){
+    const s=this.settingsCenter,e=s?.editor;if(!s||!e||this.active||this.gate||this.closed)return;
+    if((e.field.editor==='component'||e.field.editor==='portable')&&!inherit&&e.choices[e.index]==='omit'){s.editor=undefined;this.setNotice(e.field.editor==='portable'?'Portabilidad omitida; configuración conservada.':'Instalación omitida; configuración conservada.');return;}
+    let args:string[];
+    try{if(inherit&&!canInherit(e.field))throw new Error('Esta opción no admite herencia.');args=settingsArgs(e.field,inherit?'--inherit':e.choices.length?e.choices[e.index]:value);}
+    catch(error){this.settingsError=error instanceof Error?error.message:'Valor inválido.';this.notify();return;}
+    s.editor=undefined;this.settingsError='';this.doctor=undefined;this.componentInstall=undefined;this.componentPhase=undefined;this.componentRegistration=undefined;this.componentMaintenance=undefined;this.memoryCapture=undefined;this.notify();
+    const result=await this.query(args,'settings');
+    if(this.closed||this.settingsCenter!==s||this.active)return result;
+    if(e.field.editor==='portable'){
+      if(result?.exitCode===0)this.setNotice('Portabilidad procesada. Revisá resultado local; F5 actualiza diagnóstico.');
+      else{this.settingsError='Portabilidad no aplicada o cancelada. Revisá resultado.';this.notify();}
+    }
+    else if(e.field.id==='component.capture'){
+      const observed=this.memoryCapture as Payload<'memory-capture'>|undefined;
+      if(observed?.status==='stored'&&result?.exitCode===0)this.setNotice('Nota técnica guardada y confirmada por lectura.');
+      else{this.settingsError='Nota no confirmada. Revisá estado antes de repetir; no se hará replay.';this.notify();}
+    }
+    else if(e.field.id==='component.maintenance'){
+      const observed=this.componentMaintenance as Payload<'component-maintenance'>|undefined;
+      if(result?.exitCode===0&&observed){
+        const detail=observed.reason??[observed.status,observed.version,observed.destination,observed.files?JSON.stringify(observed.files):undefined,observed.backup?'backup '+observed.backup:undefined,observed.receipt?'intención '+observed.receipt:undefined].filter(Boolean).join(' · ');
+        this.setNotice(detail);
+      }else{this.settingsError=observed?.reason??'Mantenimiento no confirmado; revisá estado antes de repetir.';this.notify();}
+    }
+    else if(e.field.id==='component.registration'){
+      const observed=this.componentRegistration as Payload<'component-registration'>|undefined;
+      await this.refresh();
+      if(this.closed||this.settingsCenter!==s)return result;
+      if(observed?.status==='registered'&&result?.exitCode===0)this.setNotice('Registro guardado; probe MCP separado.');
+      else if(observed?.status==='available'&&result?.exitCode===0)this.setNotice('Probe MCP disponible en esta comprobación; no concede permisos.');
+      else{this.settingsError=observed?.status==='blocked'?observed.reason:'Operación no confirmada; revisá base, registro y cleanup antes de reintentar.';this.notify();}
+    }
+    else if(e.field.editor==='component'){
+      const observed=this.componentInstall as Payload<'component-install'>|undefined;
+      if(result?.exitCode===0){await this.refresh();this.setNotice('Binario instalado; registro y activación separados.');}
+      else{await this.refresh();this.settingsError=observed?.status==='blocked'?observed.reason:'Instalación no aplicada; Enter reintenta o Esc omite.';this.notify();}
+    }
+    else if(result?.exitCode===0&&e.field.editor==='credential'){await this.refresh();if(!this.closed&&this.settingsCenter===s)this.setNotice(args[2]==='check'?'Credencial presente; no se verificó con el proveedor.':args[2]==='set'?'Guardado informado por almacén seguro; no verificado con proveedor.':'Retiro solicitado; verificá el gestor del sistema.');}
+    else if(result?.exitCode===0){const refreshed=await this.refresh();if(!this.closed&&this.settingsCenter===s)this.setNotice(refreshed?.exitCode===0?'Preferencia procesada; revisá el origen efectivo.':'Preferencia procesada; diagnóstico con avisos/errores o no disponible.');}
+    else{this.settingsError='Cambio no aplicado o invocación fallida. F5 vuelve a consultar.';this.notify();}
+    return result;
+  }
+  editPreferences(){if(!this.closed&&!this.active&&!this.gate&&this.view==='settings'&&!this.settingsCenter){this.preferencesEditing=true;this.notify();}}
   savePreferences(text:string){
     if(this.closed||this.active||!this.preferencesEditing)return;
     let args:string[];try{args=preferenceArgs(text);}catch{this.setNotice('Preferencia inválida. Usá un array JSON de model/provider/connector.');return;}
@@ -262,7 +489,7 @@ export class TuiSession{
     }
     this.reconciliation=undefined;this.draft={id:row.id,step:'context',context:[],tests:[],remaining:''};this.notify();
   }
-  cancelDraft(){if(this.active||this.gate)return;this.draft=undefined;this.preferencesEditing=false;this.exportEditing=false;this.notify();}
+  cancelDraft(){if(this.active||this.gate)return;if(this.wizard){this.wizard=undefined;this.view='session';this.setNotice('Onboarding omitido. Config F9 permite reabrir.');return;}if(this.settingsCenter){if(this.settingsCenter.editor)this.settingsCenter.editor=undefined;else this.settingsCenter=undefined;this.settingsError='';this.notify();return;}this.draft=undefined;this.preferencesEditing=false;this.exportEditing=false;this.notify();}
   advanceRecovery(value:string){
     const d=this.draft;if(this.closed||!d||this.active||this.gate||d.step==='ready')return;
     if(d.step==='context'||d.step==='tests'){
@@ -299,7 +526,12 @@ export class TuiSession{
       case 'workflow':if(view==='history')this.workflow=data.value;break;
       case 'reconciliation':if(view==='history'&&this.draft?.id===data.value.workflowId)this.reconciliation=data.value;break;
       case 'metrics':if(view==='metrics')this.metrics=data.value;break;
-      case 'doctor':if(view==='settings')this.doctor=data.value;break;
+      case 'component-phase':if(view==='settings')this.componentPhase=data.value;break;
+      case 'memory-capture':if(view==='settings')this.memoryCapture=data.value;break;
+      case 'component-maintenance':if(view==='settings')this.componentMaintenance=data.value;break;
+      case 'component-registration':if(view==='settings')this.componentRegistration=data.value;break;
+      case 'component-install':if(view==='settings')this.componentInstall=data.value;break;
+      case 'doctor':if(view==='settings'){this.doctor=data.value;const s=this.settingsCenter;if(s)s.field=Math.min(s.field,Math.max(0,settingsFields(s.section,this.doctor).length-1));}break;
     }
   }
   private begin(args:readonly string[],view:View){
@@ -320,7 +552,8 @@ export class TuiSession{
     const ports:ApplicationPorts={inputTTY:true,outputTTY:true,diagnosticTTY:true,output:()=>{},diagnostic:()=>{},observe,
       approve:async(description,signal,cancel,spec)=>(await this.ask('approval','¿Autorizar '+description+'? [s/N]',signal,cancel,spec)).trim().toLowerCase()==='s'&&!signal.aborted,
       ask:(description,signal,cancel,spec)=>this.ask('review',description,signal,cancel,spec),
-      askSetup:(description,signal,cancel)=>this.ask('setup',description,signal,cancel)};
+      askSetup:(description,signal,cancel)=>this.ask('setup',description,signal,cancel),
+      askSecret:(description,signal,cancel)=>this.ask('secret',description,signal,cancel)};
     const promise=Promise.resolve().then(()=>this.run(args,ports,controller)).then(result=>{
       if(view==='session')this.result=result;
       if(view==='history'&&this.draft?.step==='ready'&&result.exitCode!==0)this.reconciliation=undefined;

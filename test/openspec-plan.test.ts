@@ -114,3 +114,76 @@ test('respuesta inválida o cancelación no produce aprobación',async t=>{
     controller.abort();return JSON.stringify(draft);
   }}),/cancelada/);
 });
+
+test('SDD run reviews exact scenario bindings and blocks absent or foreign evidence before execution',async t=>{
+  const f=fixture(t);
+  writeFileSync(join(f.cwd,files[3]),'## ADDED Requirements\n### Requirement: Greeting\nThe app SHALL greet.\n#### Scenario: Greeting works\n- **WHEN** invoked\n- **THEN** greet\n');
+  writeFileSync(join(f.cwd,'app.js'),'old');
+  writeFileSync(join(f.cwd,'app.test.js'),'test');
+  const selected={...f.options,contextFiles:['app.js'],writePaths:['app.js'],verificationTests:['app.test.js'],request:'implement'};
+  let reviewed=false,sent='';
+  const complete=async(message:string)=>{
+    sent=message;const payload=JSON.parse(message);
+    assert.equal(payload.scenarioCatalog.length,1);
+    return JSON.stringify({...draft,evidenceRequirements:[{files:['app.js'],tests:['app.test.js']}],
+      scenarioBindings:[{scenarioId:payload.scenarioCatalog[0].scenarioId,files:['app.js'],tests:['app.test.js']}]});
+  };
+  const result=await planOpenSpec({...selected,complete,ask:async description=>{
+    if(description.includes('Plan propuesto')){reviewed=true;assert.match(description,/scenarioCatalog/);assert.match(description,/bindings/);}
+    return 's';
+  }});
+  assert.equal(result.status,'planned');assert.equal(reviewed,true);
+  if(!('plan' in result))assert.fail('plan missing');
+  assert.equal(result.plan.inputDigest,createHash('sha256').update(sent).digest('hex'));
+  assert.equal(result.traceDecision?.digest,result.trace?.digest);
+  assert.equal(result.trace?.bindings.length,1);
+  const denied=await planOpenSpec({...selected,complete,ask:async description=>description.includes('Plan propuesto')?'n':'s'});
+  assert.equal(denied.status,'cancelled');assert.ok(!('traceDecision' in denied));
+  for(const kind of ['absent','foreign','spec','duplicate']){
+    await assert.rejects(planOpenSpec({...selected,complete:async message=>{
+      const candidate=JSON.parse(await complete(message));
+      if(kind==='absent')candidate.scenarioBindings=[];
+      if(kind==='foreign')candidate.scenarioBindings[0].tests=['outside.test.js'];
+      if(kind==='spec')candidate.scenarioBindings[0].files=[files[3]];
+      if(kind==='duplicate')candidate.scenarioBindings.push(candidate.scenarioBindings[0]);
+      return JSON.stringify(candidate);
+    }}),/mapeo SDD|asociaciones SDD/);
+  }
+});
+
+test('SDD planning includes explicit removal and rename operations in approved trace',async t=>{
+  const f=fixture(t);
+  writeFileSync(join(f.cwd,files[3]),'## REMOVED Requirements\n- `### Requirement: Legacy greeting`\n## RENAMED Requirements\n- FROM: `### Requirement: Old greeting`\n- TO: `### Requirement: New greeting`\n');
+  writeFileSync(join(f.cwd,'app.js'),'old');writeFileSync(join(f.cwd,'app.test.js'),'test');
+  const result=await planOpenSpec({...f.options,contextFiles:['app.js'],writePaths:['app.js'],verificationTests:['app.test.js'],request:'remove legacy behavior and preserve new greeting',
+    complete:async message=>{
+      const {scenarioCatalog}=JSON.parse(message);
+      assert.deepEqual(scenarioCatalog.map((row:{kind:string;delta:string;renamedTo?:string})=>[row.kind,row.delta,row.renamedTo]),[
+        ['operation','removed',undefined],['operation','renamed','New greeting'],
+      ]);
+      return JSON.stringify({...draft,evidenceRequirements:[{files:['app.js'],tests:['app.test.js']}],
+        scenarioBindings:scenarioCatalog.map((row:{scenarioId:string})=>({scenarioId:row.scenarioId,files:['app.js'],tests:['app.test.js']}))});
+    }});
+  assert.equal(result.status,'planned');
+  if(!('plan' in result))assert.fail('missing plan');
+  assert.equal(result.trace?.bindings.length,2);assert.equal(result.traceDecision?.digest,result.trace?.digest);
+});
+
+test('SDD historical context is bound to exact disclosed input, and revocation blocks model invocation',async t=>{
+  const f=fixture(t);
+  const entries=[{id:'history-a',type:'decision' as const,title:'Historical clue',content:'PRIVATE_HISTORY_MARKER'}];
+  const encoded=JSON.stringify(entries),recall={entries,bytes:Buffer.byteLength(encoded),digest:createHash('sha256').update(encoded).digest('hex'),scopeDigest:'a'.repeat(64),registrationDigest:'b'.repeat(64)};
+  let sent='',disclosed=false;
+  const result=await planOpenSpec({...f.options,recallForContext:async()=>recall,assertRecallCurrent:()=>{},
+    ask:async description=>{if(description.includes('Enviar al planificador SDD')){assert.match(description,/PRIVATE_HISTORY_MARKER/);disclosed=true;}return 's';},
+    complete:async(message,snapshot)=>{assert.equal(disclosed,true);assert.equal(snapshot,recall);sent=message;assert.deepEqual(JSON.parse(message).memoryRecall,entries);return JSON.stringify(draft);}
+  });
+  assert.equal(result.status,'planned');if(!('plan' in result))assert.fail('expected plan');
+  assert.equal(result.plan.inputDigest,createHash('sha256').update(sent).digest('hex'));
+  assert.equal(result.recall,recall);
+  let revoked=false;
+  await assert.rejects(planOpenSpec({...f.options,recallForContext:async()=>recall,assertRecallCurrent:()=>{if(revoked)throw Error('revoked');},
+    ask:async description=>{if(description.includes('Enviar al planificador SDD'))revoked=true;return 's';},
+    complete:async()=>assert.fail('revoked memory must not reach model')
+  }),/revoked/);
+});

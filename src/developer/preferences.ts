@@ -1,39 +1,13 @@
-import {closeSync,constants,fstatSync,fsyncSync,lstatSync,mkdirSync,openSync,readSync,renameSync,rmdirSync,unlinkSync,writeFileSync,linkSync,type Stats} from 'node:fs';
+import {closeSync,constants,fsyncSync,mkdirSync,openSync,renameSync,rmdirSync,unlinkSync,writeFileSync,linkSync,realpathSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {parseFileSettings,type FileSettings} from '../config.ts';
 import {parseConnectorPolicy,type ConnectorPolicy} from '../connectors/policy.ts';
+import {parseRuntimeFile,type RuntimeFile} from '../configuration/runtime-settings.ts';
+import {parseAuthPreference,type AuthPreference} from '../configuration/authentication.ts';
+import {readConfigSnapshot,directory,fail,MAX_BYTES,type PreferenceFile,type Snapshot} from '../configuration/file.ts';
+export {readConfigSnapshot} from '../configuration/file.ts';
 
-const MAX_BYTES=32*1024;
-type Name='config.json'|'connectors.json';
-type Snapshot={raw:string|null;dev?:number;ino?:number};
-const fail=()=>new Error('Configuración local insegura, ilegible o modificada. Revisá el archivo antes de continuar.');
-function stat(path:string):Stats|undefined{
-  try{return lstatSync(path);}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return undefined;throw fail();}
-}
-const owned=(s:Stats)=>typeof process.getuid!=='function'||s.uid===process.getuid();
-function directory(path:string,user:boolean,create=false):Stats|undefined{
-  let s=stat(path);
-  if(!s&&create){try{mkdirSync(path,{mode:0o700});}catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw fail();}s=stat(path);}
-  if(s&&(!s.isDirectory()||(user&&(!owned(s)||(process.platform!=='win32'&&(s.mode&0o022)!==0)))))throw fail();
-  return s;
-}
-export function readConfigSnapshot(dir:string,name:Name,user=true):Snapshot{
-  if(!directory(dir,user))return {raw:null};
-  const path=join(dir,name),before=stat(path);
-  if(!before)return {raw:null};
-  if(!before.isFile()||before.nlink!==1||before.size>MAX_BYTES||(user&&(!owned(before)||(process.platform!=='win32'&&(before.mode&0o022)!==0))))throw fail();
-  const fd=openSync(path,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
-  try{
-    const opened=fstatSync(fd);
-    if(!opened.isFile()||opened.nlink!==1||opened.dev!==before.dev||opened.ino!==before.ino||opened.size>MAX_BYTES||(user&&(!owned(opened)||(process.platform!=='win32'&&(opened.mode&0o022)!==0))))throw fail();
-    const buffer=Buffer.alloc(MAX_BYTES+1);let used=0;
-    while(used<buffer.length){const n=readSync(fd,buffer,used,buffer.length-used,null);if(!n)break;used+=n;}
-    const after=fstatSync(fd);
-    if(used>MAX_BYTES||used!==opened.size||after.size!==opened.size||after.mtimeMs!==opened.mtimeMs||after.nlink!==1)throw fail();
-    return {raw:new TextDecoder('utf-8',{fatal:true}).decode(buffer.subarray(0,used)),dev:opened.dev,ino:opened.ino};
-  }catch{throw fail();}finally{closeSync(fd);}
-}
 export function settingsFrom(snapshot:Snapshot):FileSettings{
   if(snapshot.raw===null)return {};
   try{return parseFileSettings(snapshot.raw,'config.json');}catch{throw new Error('config.json inválido. Solo se admiten provider, model y preferencias de agentes.');}
@@ -56,44 +30,54 @@ export function assertSettingsLabels(settings:FileSettings){
 export function assertPolicyLabels(policy:ConnectorPolicy){
   if(Object.keys(policy.mcpServers??{}).some(name=>name.length>64))throw new Error('Nombre MCP demasiado largo para edición guiada.');
 }
-/** Only the user directory and the two existing preference files can be edited.
- * No credentials, registries, project files or workspace locks are written. */
-export async function commitPreference(options:{agentDir:string;name:Name;before:Snapshot;next:FileSettings|ConnectorPolicy;signal:AbortSignal;
-  interactive:boolean;approve:(description:string)=>Promise<boolean>}){
+/** User preferences or explicit config.json of the canonical current project. No credential or registry writes. */
+export async function commitPreference(options:{agentDir:string;name:PreferenceFile;before:Snapshot;next:FileSettings|ConnectorPolicy|RuntimeFile|AuthPreference;signal:AbortSignal;
+  projectCwd?:string;assertCurrent?:()=>void;interactive:boolean;approve:(description:string)=>Promise<boolean>}){
   const {agentDir,name,before,next,signal}=options;
+  const project=options.projectCwd;
+  if(project&&(name!=='config.json'||realpathSync(project)!==project||agentDir!==join(project,'.your-gear')))throw fail();
+  const verify=()=>{if(project&&realpathSync(project)!==project)throw fail();options.assertCurrent?.();};
+  verify();
   checkNotCancelled(signal);
   if(name==='config.json'){assertSettingsLabels(settingsFrom(before));assertSettingsLabels(next as FileSettings);}
-  else{assertPolicyLabels(policyFrom(before));assertPolicyLabels(next as ConnectorPolicy);}
+  else if(name==='connectors.json'){assertPolicyLabels(policyFrom(before));assertPolicyLabels(next as ConnectorPolicy);}
+  else if(name==='authentication.json'){if(before.raw!==null)parseAuthPreference(before.raw);}
+  else if(before.raw!==null)parseRuntimeFile(before.raw);
   const raw=JSON.stringify(next,null,2)+'\n';
   if(Buffer.byteLength(raw)>MAX_BYTES)throw fail();
-  if(name==='config.json')parseFileSettings(raw,name);else parseConnectorPolicy(raw);
+  if(name==='config.json')parseFileSettings(raw,name);else if(name==='connectors.json')parseConnectorPolicy(raw);else if(name==='authentication.json')parseAuthPreference(raw);else parseRuntimeFile(raw);
   if(before.raw===raw)return 'unchanged' as const;
   if(!options.interactive)throw new Error('La edición de preferencias requiere terminal interactiva.');
   const beforeValue=before.raw===null?null:JSON.parse(before.raw);
-  if(!await options.approve('Actualizar preferencias del usuario ('+name+'). No inicia modelos/conectores ni concede permisos.\n'+
-    (name==='connectors.json'?'RAG solo laboratorio sintético. Habilitar no valida disponibilidad ni autoriza llamadas.\n':'No guarda credenciales. Las variables de entorno y el proyecto pueden prevalecer.\n')+
+  if(!await options.approve('Actualizar preferencias '+(project?'del proyecto actual '+JSON.stringify(project):'del usuario')+' ('+name+'). No inicia modelos/conectores ni concede permisos.\n'+
+    (name==='connectors.json'?'RAG solo laboratorio sintético. Habilitar no valida disponibilidad ni autoriza llamadas.\n':name==='authentication.json'?'Autenticación de usuario: api-key habilita uso facturable por API para el proveedor indicado; pi-subscription no usa API key. El entorno explícito prevalece. No guarda credenciales ni inicia inferencia.\n':name==='runtime.json'?'Preferencias no secretas de usuario. Overrides de entorno prevalecen; no cambia un run activo.\n':'No guarda credenciales. Las variables de entorno y el proyecto pueden prevalecer.\n')+
     'Antes:\n'+JSON.stringify(beforeValue,null,2)+'\nDespués (contenido exacto):\n'+raw))return 'rejected' as const;
   checkNotCancelled(signal);
+  verify();
   const dir=directory(agentDir,true,true)!;
   const lock=join(agentDir,'.preferences-lock');
   try{mkdirSync(lock,{mode:0o700});}catch{throw new Error('Preferencias ocupadas; no se modificó el archivo. Revisá .preferences-lock si quedó de una interrupción.');}
   const temp=join(agentDir,'.preferences-'+randomUUID()+'.tmp'),target=join(agentDir,name);
   let ownsTemp=false;
   try{
+    verify();
     const current=directory(agentDir,true);
     if(!current||current.dev!==dir.dev||current.ino!==dir.ino||!unchanged(before,readConfigSnapshot(agentDir,name)))throw fail();
     checkNotCancelled(signal);
     const fd=openSync(temp,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|(constants.O_NOFOLLOW??0),0o600);ownsTemp=true;
     try{writeFileSync(fd,raw,'utf8');fsyncSync(fd);}finally{closeSync(fd);}
     checkNotCancelled(signal);
-    if(!unchanged(before,readConfigSnapshot(agentDir,name)))throw fail();
+    verify();
+    const finalDir=directory(agentDir,true);
+    if(!finalDir||finalDir.dev!==dir.dev||finalDir.ino!==dir.ino||!unchanged(before,readConfigSnapshot(agentDir,name)))throw fail();
     // Exclusive first publication, atomic replacement for an existing snapshot.
     if(before.raw===null){linkSync(temp,target);unlinkSync(temp);}else renameSync(temp,target);
     ownsTemp=false;
     return 'updated' as const;
   }catch{throw fail();}
   finally{
-    if(ownsTemp)try{unlinkSync(temp);}catch{/* never delete unrelated files */}
-    try{rmdirSync(lock);}catch{/* manual reconciliation; no recursive removal */}
+    const stillOwned=()=>{try{const d=directory(agentDir,true);return !!d&&d.dev===dir.dev&&d.ino===dir.ino;}catch{return false;}};
+    if(ownsTemp&&stillOwned())try{unlinkSync(temp);}catch{/* never delete unrelated files */}
+    if(stillOwned())try{rmdirSync(lock);}catch{/* manual reconciliation; no recursive removal */}
   }
 }

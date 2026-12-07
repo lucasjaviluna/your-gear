@@ -32,7 +32,7 @@ try {
   assert.equal(packed[0].name, manifest.name);
   assert.equal(packed[0].version, manifest.version);
   const files = new Set(packed[0].files.map(file => file.path));
-  for (const required of ['package.json', 'README.md', 'CHANGELOG.md', 'NOTICE.md', 'dist/cli.js', 'dist/application.js', 'dist/application-ports.js', 'dist/tui/session.js', 'dist/tui/layout.js', 'dist/tui/terminal.js', 'dist/tui/views.js', 'dist/presentation.js', 'dist/direct-request.js', 'dist/request.js', 'dist/request-lifecycle.js', 'dist/telemetry/events.js', 'dist/telemetry/model-identity.js', 'dist/telemetry/model-metrics.js', 'dist/telemetry/workflow-observation.js', 'dist/telemetry/workflow-metrics.js', 'dist/telemetry/trace.js', 'dist/telemetry/inspect-file.js', 'dist/telemetry/storage.js', 'dist/telemetry/export.js', 'dist/telemetry/commands.js', 'dist/reliability/failure.js', 'dist/reliability/deadline.js', 'dist/reliability/operation-budget.js', 'dist/reliability/retry.js', 'dist/reliability/usage.js', 'dist/reliability/workspace-lock.js', 'dist/reliability/reconciliation.js', 'dist/connectors/policy.js', 'dist/connectors/mcp-config.js', 'dist/connectors/registry.js', 'dist/connectors/capabilities.js', 'dist/connectors/lifecycle.js', 'dist/connectors/probe.js', 'dist/auto-request.js', 'dist/config.js', 'dist/developer/preferences.js', 'dist/developer/doctor.js', 'dist/developer/commands.js', 'docs/milestones/milestone-9.md', 'dist/openspec-inspect.js', 'dist/openspec-review.js', 'dist/openspec-plan.js', 'dist/assessment.js', 'dist/assessment-agent.js', 'dist/planner-agent.js', 'dist/plan.js', 'dist/tool-free-agent.js', 'dist/context-engine.js', 'dist/context-budget.js', 'dist/rag/config.js', 'dist/rag/provider.js', 'dist/rag/dev-http.js', 'dist/rag/context.js', 'dist/task-orchestrator.js', 'dist/executor-agent.js', 'dist/verification-evidence.js', 'dist/verification.js', 'dist/verifier-agent.js', 'dist/workflow-journal.js', 'dist/workflow-recovery.js', 'dist/memory/provider.js', 'dist/memory/config.js', 'dist/memory/ytk.js', 'dist/memory/commands.js', 'dist/memory/checkpoint.js', 'dist/memory/recall.js', 'dist/memory/capture.js', 'dist/memory/recall-quality.js', 'dist/context-evaluation.js', 'dist/memory/workflow-memory.js', 'docs/references.md']) {
+  for (const required of ['package.json', 'README.md', 'CHANGELOG.md', 'NOTICE.md', 'dist/cli.js', 'dist/application.js', 'dist/application-ports.js', 'dist/tui/session.js', 'dist/tui/layout.js', 'dist/tui/terminal.js', 'dist/tui/views.js', 'dist/tui/settings-center.js', 'dist/presentation.js', 'dist/direct-request.js', 'dist/request.js', 'dist/request-lifecycle.js', 'dist/telemetry/events.js', 'dist/telemetry/model-identity.js', 'dist/telemetry/model-metrics.js', 'dist/telemetry/workflow-observation.js', 'dist/telemetry/workflow-metrics.js', 'dist/telemetry/trace.js', 'dist/telemetry/inspect-file.js', 'dist/telemetry/storage.js', 'dist/telemetry/export.js', 'dist/telemetry/commands.js', 'dist/reliability/failure.js', 'dist/reliability/deadline.js', 'dist/reliability/operation-budget.js', 'dist/reliability/retry.js', 'dist/reliability/usage.js', 'dist/reliability/workspace-lock.js', 'dist/reliability/reconciliation.js', 'dist/connectors/policy.js', 'dist/connectors/mcp-config.js', 'dist/connectors/registry.js', 'dist/connectors/capabilities.js', 'dist/connectors/lifecycle.js', 'dist/connectors/probe.js', 'dist/auto-request.js', 'dist/config.js', 'dist/configuration/runtime-settings.js', 'dist/configuration/service.js', 'dist/configuration/file.js', 'dist/configuration/catalog.js', 'dist/components/catalog.js', 'dist/components/lifecycle.js', 'dist/components/install.js', 'dist/components/storage-native.js', 'dist/components/storage-contract.js', 'dist/components/storage-path.js', 'dist/components/memory-registration.js', 'dist/components/maintenance.js', 'dist/components/release-download.js', 'dist/components/release-verifier.js', 'dist/components/release-archive.js', 'dist/configuration/authentication.js', 'dist/configuration/credential-store.js', 'dist/configuration/windows-credential-script.js', 'dist/developer/preferences.js', 'dist/developer/portable-preferences.js', 'docs/pre-production.md', 'docs/configuration-acceptance.md', 'dist/developer/doctor.js', 'dist/developer/onboarding.js', 'dist/tui/wizard.js', 'dist/developer/commands.js', 'docs/milestones/milestone-9.md', 'dist/openspec-inspect.js', 'dist/openspec-review.js', 'dist/openspec-plan.js', 'dist/assessment.js', 'dist/assessment-agent.js', 'dist/planner-agent.js', 'dist/plan.js', 'dist/tool-free-agent.js', 'dist/context-engine.js', 'dist/context-budget.js', 'dist/rag/config.js', 'dist/rag/provider.js', 'dist/rag/dev-http.js', 'dist/rag/context.js', 'dist/task-orchestrator.js', 'dist/executor-agent.js', 'dist/verification-evidence.js', 'dist/verification.js', 'dist/verifier-agent.js', 'dist/workflow-journal.js', 'dist/workflow-recovery.js', 'dist/memory/provider.js', 'dist/memory/config.js', 'dist/memory/ytk.js', 'dist/memory/commands.js', 'dist/memory/checkpoint.js', 'dist/memory/recall.js', 'dist/memory/capture.js', 'dist/memory/recall-quality.js', 'dist/context-evaluation.js', 'dist/memory/workflow-memory.js', 'docs/references.md']) {
     assert.ok(files.has(required), `Falta en el tarball: ${required}`);
   }
   for (const file of files) {
@@ -143,13 +143,28 @@ try {
   // DX commands must remain available even with bad project settings and budgets.
   const dx=(args,status=0,extra={})=>npm(['run','--silent','smoke','--',...args],workspace,status,{...isolated,YOUR_GEAR_AUTH_MODE:'pi-subscription',YOUR_GEAR_PROVIDER:'openai',YOUR_GEAR_TELEMETRY:'0',...extra});
   assert.equal(JSON.parse(dx(['setup','--preview']).stdout).status,'preview');
+  const schema=JSON.parse(dx(['config','schema'],0,{YOUR_GEAR_API_KEY:'PRIVATE_SCHEMA_KEY'}).stdout);
+  assert.equal(schema.scope,'configuration-schema');
+  assert.ok(schema.entries.some(e=>e.id==='registry.memory'));
+  assert.doesNotMatch(JSON.stringify(schema),/PRIVATE_SCHEMA_KEY/);
   assert.equal(existsSync(join(agent,'config.json')),false);
   const brokenDoctor=JSON.parse(dx(['doctor','--json'],1,{YOUR_GEAR_TIMEOUT_MS:'invalid',YOUR_GEAR_TELEMETRY:'1',YOUR_GEAR_TELEMETRY_STORAGE:'1'}).stdout);
   assert.equal(brokenDoctor.checks.find(c=>c.id==='settings').status,'error');
   assert.equal(brokenDoctor.checks.find(c=>c.id==='limits').status,'error');
   assert.equal(existsSync(join(agent,'telemetry')),false);
+  assert.equal(brokenDoctor.onboarding,'new');
   assert.match(dx(['setup'],1).stderr,/terminal interactiva/);
+  assert.match(dx(['setup','--automatic'],1).stderr,/terminal interactiva/);
+  assert.match(dx(['setup','--model','fixture'],1).stderr,/terminal interactiva/);
   assert.match(dx(['config','model','default','fixture'],1).stderr,/terminal interactiva/);
+  assert.match(dx(['config','role-provider','planner','openai'],1).stderr,/terminal interactiva/);
+  assert.match(dx(['config','provider','--inherit'],1).stderr,/terminal interactiva/);
+  const inactiveApiCatalog=JSON.parse(dx(['doctor','--json','--api-catalog'],1,{YOUR_GEAR_TIMEOUT_MS:'invalid'}).stdout);
+  assert.equal(inactiveApiCatalog.checks.find(c=>c.id==='catalog').status,'not-checked');
+  assert.match(dx(['config','auth','api-key'],1).stderr,/terminal interactiva/);
+  assert.match(dx(['config','credential','set'],1).stderr,/terminal interactiva/);
+  assert.match(dx(['config','credential','check'],1).stderr,/terminal interactiva/);
+  assert.equal(existsSync(join(agent,'authentication.json')),false);
   assert.match(dx(['config','connector','rag','on'],1).stderr,/terminal interactiva/);
   assert.equal(existsSync(join(agent,'config.json')),false);
   assert.equal(existsSync(join(agent,'connectors.json')),false);
@@ -164,6 +179,37 @@ try {
     assert.equal(config.settings.roles[0].modelSource,'project');
     assert.match(dx(['doctor']).stdout,/Resumen:/);
   } finally {writeFileSync(projectConfig,originalProjectConfig);}
+  // Saved API mode is consumed by the real executable before model selection.
+  const authPreference=join(agent,'authentication.json');
+  try {
+    writeFileSync(authPreference,JSON.stringify({schema:1,mode:'api-key',provider:'anthropic'}));
+    writeFileSync(projectConfig,JSON.stringify({provider:'openai'}));
+    const savedAuth=JSON.parse(dx(['doctor','--json'],1,{YOUR_GEAR_AUTH_MODE:undefined,YOUR_GEAR_API_KEY:'PRIVATE_AUTH_SMOKE'}).stdout);
+    assert.equal(savedAuth.settings.authentication.mode,'api-key');
+    assert.equal(savedAuth.settings.authentication.boundProvider,'anthropic');
+    assert.doesNotMatch(JSON.stringify(savedAuth),/PRIVATE_AUTH_SMOKE/);
+    assert.match(dx(['hola'],1,{YOUR_GEAR_AUTH_MODE:undefined,YOUR_GEAR_API_KEY:'PRIVATE_AUTH_SMOKE'}).stderr,/proveedor API autorizado/);
+  } finally {rmSync(authPreference,{force:true});writeFileSync(projectConfig,originalProjectConfig);}
+  // Exercise persisted settings through the installed executable. The project
+  // config is intentionally invalid, so no credentials or inference are needed.
+  const runtimeFile=join(agent,'runtime.json');
+  try {
+    writeFileSync(runtimeFile,JSON.stringify({schema:1,values:{maxModelAttempts:3,telemetry:true}}));
+    const persisted=npm(['run','--silent','smoke','--','--analyze-only','hola'],workspace,1,{...isolated,YOUR_GEAR_MAX_MODEL_ATTEMPTS:undefined,YOUR_GEAR_TELEMETRY:undefined});
+    assert.match(persisted.stderr,/JSON inválida/);
+    assert.match(persisted.stderr,/"maxAttempts":3/);
+    assert.match(persisted.stderr,/Your Gear telemetry:/);
+    const override=npm(['run','--silent','smoke','--','--analyze-only','hola'],workspace,1,{...isolated,YOUR_GEAR_MAX_MODEL_ATTEMPTS:'2',YOUR_GEAR_TELEMETRY:'0'});
+    assert.match(override.stderr,/"maxAttempts":2/);
+    assert.doesNotMatch(override.stderr,/Your Gear telemetry:/);
+    assert.match(dx(['config','runtime','maxModelAttempts','4'],1).stderr,/terminal interactiva/);
+    assert.equal(JSON.parse(readFileSync(runtimeFile,'utf8')).values.maxModelAttempts,3);
+    writeFileSync(runtimeFile,'{"schema":1,"values":{"apiKey":"PRIVATE_RUNTIME_SECRET"}}');
+    assert.equal(dx(['--version']).stdout.trim(),manifest.version);
+    const invalidRuntime=dx(['doctor','--json'],1);
+    assert.equal(JSON.parse(invalidRuntime.stdout).checks.find(c=>c.id==='runtime-settings').status,'error');
+    assert.doesNotMatch(invalidRuntime.stdout+invalidRuntime.stderr,/PRIVATE_RUNTIME_SECRET/);
+  } finally {rmSync(runtimeFile,{force:true});}
   const telemetryHome=join(agent,'telemetry');
   const localTelemetry=(args,status=0,extra={})=>npm(['run','--silent','smoke','--',...args],workspace,status,{...isolated,...extra});
   assert.equal(JSON.parse(localTelemetry(['telemetry','list']).stdout).files.length,0);

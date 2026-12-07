@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import { readRagDevConfig, type RagDevConfig } from '../rag/config.ts';
 import { readMemoryConfig, type MemoryConfig } from '../memory/config.ts';
 import { parseMcpServer, readMcpRegistry } from './mcp-config.ts';
-import { connectorEnabled, connectorIdentifier, readConnectorPolicy, type ConnectorPolicy } from './policy.ts';
+import { connectorEnabled, memoryEnabled, connectorIdentifier, readConnectorPolicy, type ConnectorPolicy } from './policy.ts';
 
 export type Requirement = 'required' | 'optional';
 export type CapabilitySelection =
@@ -49,8 +49,8 @@ export function resolveMemoryCapability(location: Location, requirement: Require
   const selection = { kind: 'memory', requirement } as const;
   const policy = policyFor(location);
   if (!policy) return { resolution: result(selection, 'invalid-policy') };
-  if (!connectorEnabled(policy, 'memory')) return { resolution: result(selection, 'disabled') };
   try {
+    if (!memoryEnabled(policy,location.cwd)) return { resolution: result(selection, 'disabled') };
     const config = readMemoryConfig(location.cwd, location.agentDir);
     return config ? { resolution: result(selection, 'configured'), config }
       : { resolution: result(selection, 'not-configured') };

@@ -1,59 +1,72 @@
-import {join} from 'node:path';
-import {modelRoles,roleModelEnv,mergeSettings,readConfiguration,type ModelRole,type FileSettings,type Configuration} from '../config.ts';
+import {modelRoles,resolveModelPreference,resolveProviderPreference,resolveRoleProviderRestriction,readSettingsSources,readConfiguration,readModelConfiguration,type ModelRole,type PreferenceSource} from '../config.ts';
 import {describeFailure} from '../reliability/failure.ts';
 import {readOperationLimits} from '../reliability/operation-budget.ts';
 import {readDeadlineMs} from '../reliability/deadline.ts';
 import {workspaceLockStatus} from '../reliability/workspace-lock.ts';
 import {listConnectors} from '../connectors/registry.ts';
+import {inspectYtkComponent} from '../components/manager.ts';
+import {inspectYtkMaintenance} from '../components/maintenance.ts';
+import {connectorEnabled,connectorIdentifier,readConnectorPolicy,memoryWorkspacePolicy,memoryEnabled,type ConnectorKind} from '../connectors/policy.ts';
 import {readStorageLimits} from '../telemetry/storage.ts';
 import {availableSubscriptionModels,type BasicModel,type ModelCatalog} from '../model-selection.ts';
-import {readConfigSnapshot,settingsFrom,policyFrom,safeLabel} from './preferences.ts';
+import {safeLabel} from './preferences.ts';
+import {onboardingState} from './onboarding.ts';
+import {readAuthPreference,resolveAuthPreference,validAuthProvider} from '../configuration/authentication.ts';
+import {nativeCredentialStore} from '../configuration/credential-store.ts';
+import {resolveRuntime} from '../configuration/service.ts';
+import {resolveRuntimePreferences,type RuntimeRow} from '../configuration/runtime-settings.ts';
 
 export type Environment={cwd:string;agentDir:string;env:NodeJS.ProcessEnv;interactive:boolean;nodeVersion?:string;platform?:string};
-type Source='environment-role'|'environment'|'project-role'|'user-role'|'project'|'user'|'default';
+type Source=PreferenceSource;
 type Status='ok'|'warning'|'error'|'not-checked';
 type Check={id:string;status:Status;message:string;action?:string};
 type RoleView={role:ModelRole;status:'configured'|'automatic'|'error';provider?:string;model?:string|null;
-  providerSource?:Source;modelSource?:Source;failureCode?:ReturnType<typeof describeFailure>['code']};
-function sourceFor(role:ModelRole,user:FileSettings,project:FileSettings,env:NodeJS.ProcessEnv):Source{
-  const roleEnv=roleModelEnv(role);
-  if(roleEnv&&env[roleEnv]?.trim())return 'environment-role';
-  if(env.YOUR_GEAR_MODEL?.trim())return 'environment';
-  if(role!=='default'){
-    if(project.agents?.[role]?.model?.trim())return 'project-role';
-    if(user.agents?.[role]?.model?.trim())return 'user-role';
-  }
-  return project.model?.trim()?'project':user.model?.trim()?'user':'default';
-}
-function providerSource(user:FileSettings,project:FileSettings,env:NodeJS.ProcessEnv):Source{
-  return env.YOUR_GEAR_PROVIDER?.trim()?'environment':project.provider?.trim()?'project':user.provider?.trim()?'user':'default';
-}
+  providerSource?:Source;modelSource?:Source;restriction?:string|null;restrictionSource?:Source;failureCode?:ReturnType<typeof describeFailure>['code']};
 function supportedNode(version:string){
   const m=/^(\d+)\.(\d+)\./.exec(version);
   return !!m&&(Number(m[1])>22||Number(m[1])===22&&Number(m[2])>=19);
 }
 export function readDeveloperSettings(location:Environment){
-  const userSnapshot=readConfigSnapshot(location.agentDir,'config.json');
-  const projectSnapshot=readConfigSnapshot(join(location.cwd,'.your-gear'),'config.json',false);
-  const user=settingsFrom(userSnapshot),project=settingsFrom(projectSnapshot);
-  const merged=mergeSettings(user,project);
+  const {user,project,merged,userPresent,projectPresent}=readSettingsSources(location.cwd,location.agentDir);
+  const storedLabel=(value:string|undefined,max=128)=>value===undefined?null:safeLabel(value,max)?value:undefined;
+  const storedView=(settings:typeof user)=>({provider:storedLabel(settings.provider,64),models:modelRoles.map(role=>({role,value:storedLabel(role==='default'?settings.model:settings.agents?.[role]?.model)})),roleProviders:modelRoles.filter(role=>role!=='default').map(role=>({role,value:storedLabel(settings.agents?.[role]?.provider,64)}))});
+  const stored=storedView(user),projectStored=storedView(project);
+  const provider=resolveProviderPreference(location.env,user,project);
+  const providerCandidate={value:safeLabel(provider.value,64)?provider.value:null,source:provider.source};
+  const auth=readAuthPreference(location.agentDir),authentication=resolveAuthPreference(location.env,auth);
+  const credentialStore=nativeCredentialStore(location.platform as NodeJS.Platform|undefined,location.env);
+  const pendingCredential=authentication.mode==='api-key'&&auth.mode==='api-key'&&!authentication.apiKeyConfigured&&!!credentialStore;
   const roles:RoleView[]=modelRoles.map(role=>{
+    const restriction=resolveRoleProviderRestriction(role,user,project),model=resolveModelPreference(role,location.env,user,project);
+    const details={provider:providerCandidate.value??undefined,providerSource:provider.source,model:storedLabel(model.value),modelSource:model.source,restriction:storedLabel(restriction.value,64),restrictionSource:restriction.source};
     try{
-      const config=readConfiguration(['diagnostic'],location.env,merged,role);
+      const config=pendingCredential?readModelConfiguration(['diagnostic'],location.env,merged,role,auth):readConfiguration(['diagnostic'],location.env,merged,role,auth);
       if(!safeLabel(config.provider,64)||config.modelId!==undefined&&!safeLabel(config.modelId))
-        return {role,status:'error',failureCode:'invalid-configuration'};
-      return {role,status:config.modelId?'configured':'automatic',provider:config.provider,model:config.modelId??null,
-        providerSource:providerSource(user,project,location.env),modelSource:sourceFor(role,user,project,location.env)};
-    }catch(error){return {role,status:'error',failureCode:describeFailure(error).code};}
+        return {role,...details,status:'error',failureCode:'invalid-configuration'};
+      return {role,...details,status:config.modelId?'configured':'automatic',provider:config.provider,model:config.modelId??null};
+    }catch(error){return {role,...details,status:'error',failureCode:describeFailure(error).code};}
   });
-  const mode=location.env.YOUR_GEAR_AUTH_MODE?.trim()||'pi-subscription';
-  return {userPresent:userSnapshot.raw!==null,projectPresent:projectSnapshot.raw!==null,roles,
-    authMode:mode==='pi-subscription'||mode==='api-key'?mode:'invalid',
-    apiKeyConfigured:mode==='api-key'&&!!location.env.YOUR_GEAR_API_KEY?.trim()};
+  return {userPresent,projectPresent,roles,stored,projectStored,providerCandidate,authentication,credentialStore:{backend:credentialStore?.backend??null,maxSecretBytes:credentialStore?.maxSecretBytes??null,status:credentialStore?'not-checked' as const:'unavailable' as const,pendingCredential},
+    authMode:authentication.mode,apiKeyConfigured:authentication.apiKeyConfigured};
 }
 /** Local diagnostic is independent of model credentials and budgets. Optional catalog
  * check uses Pi's own subscription path, without prompts or paid API fallback. */
-export async function diagnose(location:Environment,signal:AbortSignal,catalog?:()=>Promise<ModelCatalog<BasicModel>>){
+type ConnectorPreferenceView={kind:ConnectorKind;server?:string;workspace?:true;offer?:'bootstrap'|'checkpoints';stored:boolean|null;enabled:boolean;source:'user'|'default'|'global-deny'|'user-workspace'};
+export function connectorPreferences(agentDir:string,observed:readonly string[]=[],cwd?:string):ConnectorPreferenceView[]{
+  const policy=readConnectorPolicy(agentDir);
+  const rows:ConnectorPreferenceView[]=(['memory','mcp','sdd','rag'] as const).map<ConnectorPreferenceView>(kind=>({kind,stored:policy[kind]??null,enabled:connectorEnabled(policy,kind),source:policy[kind]===undefined?'default':'user'}));
+  if(cwd){
+    rows.push({kind:'memory',workspace:true,...memoryWorkspacePolicy(policy,cwd)});
+    const allowed=memoryEnabled(policy,cwd);
+    for(const offer of ['bootstrap','checkpoints'] as const){const stored=(offer==='bootstrap'?policy.memoryBootstrap:policy.memoryCheckpoints)??null;
+      rows.push({kind:'memory',offer,stored,enabled:allowed&&stored===true,source:!allowed?'global-deny':stored===null?'default':'user'});}
+  }
+  const names=[...new Set([...Object.keys(policy.mcpServers??{}),...observed])].filter(name=>connectorIdentifier(name)&&name.length<=64).sort().slice(0,128);
+  for(const server of names){const stored=policy.mcpServers&&Object.hasOwn(policy.mcpServers,server)?policy.mcpServers[server]:null;
+    rows.push({kind:'mcp',server,stored,enabled:connectorEnabled(policy,'mcp',server),source:policy.mcp===false?'global-deny':stored===null?'default':'user'});}
+  return rows;
+}
+export async function diagnose(location:Environment,signal:AbortSignal,catalog?:()=>Promise<ModelCatalog<BasicModel>>,catalogMode:'subscription'|'api-static'='subscription'){
   const checks:Check[]=[];
   const add=(id:string,status:Status,message:string,action?:string)=>checks.push({id,status,message,...(action?{action}:{})});
   const abort=()=>{if(signal.aborted)throw new Error('Diagnóstico cancelado.');};
@@ -66,14 +79,19 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
     add('settings',settings.userPresent?'ok':'warning',settings.userPresent?'Preferencias de usuario legibles.':'Sin config.json del usuario; se usan defaults.',settings.userPresent?undefined:'your-gear setup');
     for(const role of settings.roles)add('model.'+role.role,role.status==='error'?'error':'ok',role.status==='error'?'Configuración efectiva no válida ('+role.failureCode+').':role.status==='automatic'?'Selección automática pendiente de catálogo.':'Preferencia configurada; disponibilidad no comprobada.',role.status==='error'?'your-gear config show':undefined);
     if(settings.authMode==='invalid')add('auth','error','Modo de autenticación no admitido.','Revisar YOUR_GEAR_AUTH_MODE.');
-    else if(settings.authMode==='api-key')add('auth',settings.apiKeyConfigured?'ok':'error',settings.apiKeyConfigured?'API key presente (no verificada).':'Falta la API key explícita.','Configurar YOUR_GEAR_API_KEY solo en entorno seguro; no compartir.');
+    else if(settings.authMode==='api-key')add('auth',settings.apiKeyConfigured?'ok':settings.credentialStore.pendingCredential?'not-checked':'error',settings.apiKeyConfigured?'API key presente (no verificada).':settings.credentialStore.pendingCredential?'Almacén OS no consultado; falta comprobar presencia.':'Falta credencial de entorno o almacén vinculado compatible.','Usá Settings → Autenticación → Credencial API para comprobar el almacén, o YOUR_GEAR_API_KEY en entorno seguro.');
     else add('auth','not-checked','Suscripción Pi: no se ha consultado el login.','your-gear doctor --models o your-gear auth status');
-  }catch{add('settings','error','Preferencias de usuario o proyecto ilegibles/inválidas.','Revisar .your-gear/config.json de ambos ámbitos; no se reparó automáticamente.');}
-  try{readDeadlineMs(location.env.YOUR_GEAR_TIMEOUT_MS);readOperationLimits(location.env);add('limits','ok','Límites de operación válidos.');}
-  catch{add('limits','error','Límites de operación inválidos.','Revisar YOUR_GEAR_TIMEOUT_MS, YOUR_GEAR_OPERATION_TIMEOUT_MS, YOUR_GEAR_MAX_MODEL_ATTEMPTS, YOUR_GEAR_MAX_RETRIES, YOUR_GEAR_RETRY_BASE_MS/CAP_MS y YOUR_GEAR_MAX_REPORTED_TOKENS.');}
+  }catch{add('settings','error','Preferencias de usuario o proyecto ilegibles/inválidas.','Revisar .your-gear/config.json de ambos ámbitos y authentication.json de usuario; no se reparó automáticamente.');}
+  let runtime:readonly RuntimeRow[]|undefined;
+  let runtimeEnv=resolveRuntimePreferences({},location.env).env;
+  try{const resolved=resolveRuntime(location.agentDir,location.env);runtime=resolved.rows;runtimeEnv=resolved.env;add('runtime-settings','ok','Preferencias runtime de usuario legibles.');}
+  catch{add('runtime-settings','error','Preferencias runtime de usuario inválidas o inseguras.','Revisar ~/.your-gear/runtime.json; no se reparó automáticamente.');}
+  if(runtime?.some(row=>row.status==='invalid'&&(row.key==='tuiDefaultRoute'||row.key==='tuiMetricsWindow')))add('tui-defaults','warning','Preferencia TUI efectiva inválida; se usa el valor seguro predeterminado.','Revisá Settings y el override de entorno; no se modificaron preferencias.');
+  try{readDeadlineMs(runtimeEnv.YOUR_GEAR_TIMEOUT_MS);readOperationLimits(runtimeEnv);add('limits','ok','Límites de operación válidos.');}
+  catch{add('limits','error','Límites de operación inválidos.','Revisá Settings → Resiliencia y Tokens: valores efectivos, origen y ventana base/tope. Si prevalece un override YOUR_GEAR_*, corregilo o retiralo del entorno antes de ejecutar.');}
   try{
-    const enabled=location.env.YOUR_GEAR_TELEMETRY==='1',storage=location.env.YOUR_GEAR_TELEMETRY_STORAGE==='1';
-    if(enabled&&storage)readStorageLimits(location.env);
+    const enabled=runtimeEnv.YOUR_GEAR_TELEMETRY==='1',storage=runtimeEnv.YOUR_GEAR_TELEMETRY_STORAGE==='1';
+    if(enabled&&storage)readStorageLimits(runtimeEnv);
     add('telemetry',storage&&!enabled?'warning':'ok',enabled?(storage?'Stream y almacenamiento opt-in.':'Solo stream opt-in.'):'Telemetría desactivada.',storage&&!enabled?'Activar también YOUR_GEAR_TELEMETRY=1 para persistir.':undefined);
   }catch{add('telemetry','error','Límites de almacenamiento inválidos.','Revisar YOUR_GEAR_TELEMETRY_MAX_RUNS y YOUR_GEAR_TELEMETRY_RETENTION_DAYS.');}
   try{
@@ -82,8 +100,7 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
   }catch{add('workspace','error','No se pudo inspeccionar el lock.','your-gear workspace status');}
   let connectors:ReturnType<typeof listConnectors>|undefined;
   try{
-    // Verify policy is readable before inventory; do not emit registry paths or command lines.
-    policyFrom(readConfigSnapshot(location.agentDir,'connectors.json'));
+    // Inventory uses the same bounded policy and registry readers as preflight.
     connectors=listConnectors(location.cwd,location.agentDir);
     // A registered name is local metadata; constrain the report shape.
     connectors={...connectors,mcp:{...connectors.mcp,servers:connectors.mcp.servers.filter(s=>s.name.length<=64).slice(0,128)}};
@@ -93,8 +110,38 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
         status+' (solo configuración, no salud ni permiso).',status==='invalid'?'Revisar registro y política de usuario.':undefined);
     }
   }catch{add('connectors','error','Política/registro de conectores no inspeccionable.','Revisar connectors.json y registros de usuario.');}
+  const ytkComponent=inspectYtkComponent(location);
+  add('component.ytk',ytkComponent.managed==='invalid'?'warning':'not-checked',
+    'YTK: '+ytkComponent.managed+'; selección '+ytkComponent.selection+'; versión observada no verificada. Instalación gestionada bloqueada por confianza/compatibilidad.',
+    'Settings → Agent Memory; no se inicia ni descarga YTK.');
+  const ytkMaintenance=inspectYtkMaintenance(location,ytkComponent.managed);
+  add('component.ytk.maintenance',ytkMaintenance.receipt==='invalid'||ytkMaintenance.receipt==='drift'||ytkMaintenance.receipt==='missing-receipt'?'warning':'not-checked',
+    'Recibo local YTK: '+ytkMaintenance.receipt+'; coincidencia no acredita confianza. Actualizaciones no consultadas; mantenimiento bloqueado.');
+  let connectorPolicy:ConnectorPreferenceView[]|undefined;
+  try{connectorPolicy=connectorPreferences(location.agentDir,connectors?.mcp.servers.map(s=>s.name),location.cwd);}
+  catch{/* invalid policy already reported by inventory */}
   let availableModels:string[]|undefined;
-  if(catalog){
+  let modelCatalog:{source:'pi-subscription'|'api-static';provider:string;verifiedAccess:boolean;total:number;truncated:boolean}|undefined;
+  if(catalog&&catalogMode==='api-static'){
+    abort();
+    const provider=settings?.authentication.boundProvider??settings?.providerCandidate.value;
+    if(settings?.authMode!=='api-key'||!validAuthProvider(provider))add('catalog','not-checked','Catálogo local API requiere modo API explícito y proveedor válido.');
+    else try{
+      const runtime=await catalog();abort();
+      // No credential lookup, setRuntimeApiKey, getAvailable, model call or validation request.
+      const ids=[...new Set(runtime.getModels(provider).filter(m=>m.provider===provider&&safeLabel(m.id)).map(m=>m.id))].sort();
+      abort();availableModels=ids.slice(0,256);
+      modelCatalog={source:'api-static',provider,verifiedAccess:false,total:ids.length,truncated:ids.length>availableModels.length};
+      add('catalog',ids.length?'not-checked':'warning',ids.length?'Catálogo local del SDK para '+provider+'; acceso y facturación no verificados.':'El SDK no registra modelos para ese proveedor; revisá ID o configuración.');
+      if(settings.providerCandidate.value!==provider)add('catalog.provider','warning','Proveedor efectivo distinto del vínculo API; configurá el proveedor general antes de ejecutar.','Settings → Modelos → Proveedor');
+      const known=new Set(ids);
+      for(const role of settings.roles){
+        if(role.model===undefined||role.restriction&&role.restriction!==provider)continue;
+        const present=role.model===null?ids.length>0:known.has(role.model);
+        add('catalog.'+role.role,present?'not-checked':'warning',present?'Modelo registrado localmente; acceso API no verificado.':'Modelo no registrado en catálogo local; revisá selección.','your-gear config model '+role.role+' MODEL_ID');
+      }
+    }catch{abort();add('catalog','warning','No se pudo leer catálogo local del SDK; ingresá un ID técnico.');}
+  }else if(catalog){
     abort();
     if(settings?.authMode!=='pi-subscription')add('catalog','not-checked','El chequeo de catálogo de doctor admite solo suscripción Pi; no se inicia una API de pago.');
     else try{
@@ -102,10 +149,11 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
       const models=await availableSubscriptionModels(runtime);abort();
       availableModels=[...new Set(models.filter(m=>m.provider==='openai'&&safeLabel(m.id)).map(m=>m.id))].sort().slice(0,256);
       // Check against full catalog, not truncated display.
-      const ids=new Set(models.map(m=>m.id));
-      add('catalog',models.length?'ok':'error',models.length?'Catálogo compatible observado en Pi; no se ejecutó inferencia.':'Pi no reportó modelos compatibles.','your-gear models');
+      const ids=new Set(models.filter(m=>m.provider==='openai'&&safeLabel(m.id)).map(m=>m.id));
+      modelCatalog={source:'pi-subscription',provider:'openai',verifiedAccess:false,total:ids.size,truncated:ids.size>availableModels.length};
+      add('catalog',ids.size?'ok':'error',ids.size?'Catálogo compatible observado en Pi; no se ejecutó inferencia.':'Pi no reportó modelos compatibles.','your-gear models');
       for(const role of settings.roles)if(role.status!=='error'){
-        const available=role.model===null?models.length>0:ids.has(role.model!);
+        const available=role.model===null?ids.size>0:ids.has(role.model!);
         add('catalog.'+role.role,available?'ok':'error',available?'Preferencia presente en catálogo.':'Preferencia no disponible en catálogo.','your-gear config model '+role.role+' MODEL_ID');
       }
     }catch(error){abort();const code=describeFailure(error).code;
@@ -113,7 +161,7 @@ export async function diagnose(location:Environment,signal:AbortSignal,catalog?:
     }
   }
   abort();
-  return {schema:1 as const,scope:'configuration-diagnostic' as const,checks,settings,connectors,availableModels,
+  return {schema:1 as const,scope:'configuration-diagnostic' as const,checks,settings,connectors,ytkComponent,ytkMaintenance,connectorPolicy,availableModels,modelCatalog,runtime,onboarding:onboardingState(location.agentDir),
     summary:{errors:checks.filter(c=>c.status==='error').length,warnings:checks.filter(c=>c.status==='warning').length,notChecked:checks.filter(c=>c.status==='not-checked').length}};
 }
 export type DoctorReport=Awaited<ReturnType<typeof diagnose>>;
@@ -122,7 +170,7 @@ export function formatDoctor(report:DoctorReport){
   const rows=report.checks.map(c=>'['+labels[c.status]+'] '+c.id+': '+c.message+(c.action?'\n  → '+c.action:''));
   if(report.settings)for(const role of report.settings.roles)if(role.status!=='error')
     rows.push('  '+role.role+': '+role.provider+'/'+(role.model??'(automático)')+' ['+role.modelSource+']');
-  if(report.availableModels)rows.push('Modelos de catálogo: '+report.availableModels.join(', '));
+  if(report.availableModels)rows.push('Modelos de catálogo '+(report.modelCatalog?.source??'Pi')+' ('+(report.modelCatalog?.provider??'openai')+', sin verificar inferencia): '+report.availableModels.join(', '));
   rows.push('Resumen: '+report.summary.errors+' errores, '+report.summary.warnings+' avisos, '+report.summary.notChecked+' no verificados.');
   return rows.join('\n');
 }

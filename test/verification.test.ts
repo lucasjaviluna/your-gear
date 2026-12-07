@@ -76,3 +76,19 @@ test('contrato exige citar todas las fuentes vinculadas y todas las pruebas sele
   assert.equal((await verifyTask({...base,plan:missing},opts)).status,'inconclusive');
   assert.equal((await verifyTask({...base,plan,tests:[{...passed,exitCode:1}]},opts)).status,'inconclusive');
 });
+
+test('SDD trace must be complete before final acceptance even if all plan criteria are supported',async()=>{
+  const row={scenarioId:'scenario',requirementId:'requirement',requirement:'Greeting',scenario:'Works',kind:'scenario' as const,delta:'added' as const,path:'openspec/changes/demo/specs/greeting/spec.md',files:['a.ts'],tests:['a.test.cjs'],reason:'fixture'};
+  for(const status of ['ready-for-human-review','unmapped','selection-incomplete','test-not-run','test-failed'] as const){
+    let gates=0;
+    const requirementEvidence={digest:'fixture',rows:[{...row,status}]};
+    const result=await verifyTask({...fixture(),requirementEvidence},{
+      ask:async description=>{gates++;assert.match(description,/requirementEvidence/);return 's';},
+      complete:async message=>{assert.deepEqual(JSON.parse(message).requirementEvidence,requirementEvidence);return response;},
+      refreshDigest:()=> 'new',
+    });
+    assert.equal(result.status,status==='ready-for-human-review'?'accepted':'inconclusive');
+    assert.equal(gates,status==='ready-for-human-review'?2:1);
+    assert.deepEqual(result.requirementEvidence,requirementEvidence);
+  }
+});

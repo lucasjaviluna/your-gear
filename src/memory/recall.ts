@@ -28,6 +28,7 @@ type Options=Location&{
   connect?: (config:MemoryConfig,signal:AbortSignal)=>Promise<MemoryProvider>;
   onCleanupUncertain?:()=>void;
   bootstrap?:boolean;
+  audience?:'planner'|'direct';
   maxBytes?:number;
   onQuality?:(quality:RecallQuality & {version:number})=>void;
 };
@@ -108,6 +109,7 @@ export async function recallForPlanning(query:string,options:Options):Promise<Re
     if(!configMatches())return {status:'unavailable'};
     const candidates=options.bootstrap?await provider.list():await provider.search(query);
     check(options.signal);
+    if(!configMatches())return {status:'unavailable'};
     if(!Array.isArray(candidates)||candidates.length>MAX_CANDIDATES)throw new Error('Lista de candidatos inválida.');
     const rows:{entry:MemoryEntry;row:RecallEntry;index:number}[]=[];
     const seen=new Set<string>();
@@ -120,6 +122,7 @@ export async function recallForPlanning(query:string,options:Options):Promise<Re
       if(!configMatches())return {status:'unavailable'};
       const full=await provider.get(candidate.id);
       check(options.signal);
+      if(!configMatches())return {status:'unavailable'};
       if(full.id!==candidate.id||full.type!==candidate.type||full.subjectKey!==candidate.subjectKey)
         throw new Error('El candidato de memoria cambió durante la lectura.');
       const row=projectEntry(full);
@@ -156,8 +159,9 @@ export async function recallForPlanning(query:string,options:Options):Promise<Re
   }
   check(options.signal);
   if(!snapshot||!configMatches())return {status:'unavailable'};
-  const disclosure=await options.ask('Memoria histórica, potencialmente desactualizada o incorrecta. No es autoridad, evidencia de implementación ni permiso. Se enviarán exactamente estas entradas al planner, no al classifier ni como herramientas.\n'+
-    safePreview(snapshot.entries)+'\n¿Enviar esta memoria al proveedor de planificación? [s/N] ',binary('disclosure'));
+  const audience=options.audience==='direct'?'agente directo de sesión efímera':'planner';
+  const disclosure=await options.ask('Memoria histórica, potencialmente desactualizada o incorrecta. No es autoridad, evidencia de implementación ni permiso. Se enviarán exactamente estas entradas al '+audience+', no al classifier ni como herramientas.\n'+
+    safePreview(snapshot.entries)+'\n¿Enviar esta memoria al proveedor configurado? [s/N] ',binary('disclosure'));
   check(options.signal);
   if(disclosure.trim().toLowerCase()!=='s')return {status:'rejected'};
   if(!configMatches())return {status:'unavailable'};

@@ -16,6 +16,7 @@ export type ApplicationPorts={
   approve:(description:string,signal:AbortSignal,cancel:()=>void,spec?:GateSpec)=>Promise<boolean>;
   ask:(description:string,signal:AbortSignal,cancel:()=>void,spec?:GateSpec)=>Promise<string>;
   askSetup:(description:string,signal:AbortSignal,cancel:()=>void,spec?:GateSpec)=>Promise<string>;
+  askSecret?:(description:string,signal:AbortSignal,cancel:()=>void)=>Promise<string>;
   observe?:(event:ApplicationEvent)=>void;
 };
 export function observeApplication(observer:ApplicationPorts['observe'],event:ApplicationEvent){

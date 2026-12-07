@@ -30,11 +30,14 @@ export function checkpointContent(id:string,phase:CheckpointPhase,brief:Brief,ob
 
 /** Only harness-generated bounded fields; no tool output, raw prompt or credentials. */
 export async function storeCheckpoint(provider:MemoryProvider,sessionId:string,journal:WorkflowJournal,scopeDigest:string,
-  phase:CheckpointPhase,brief:Brief,observation:string):Promise<void>{
+  phase:CheckpointPhase,brief:Brief,observation:string,assertCurrent:()=>void=()=>{}):Promise<void>{
   const content=checkpointContent(journal.id,phase,brief,observation);
+  assertCurrent();
   const entryId=await provider.save(sessionId,{type:'summary',title:brief.objective.slice(0,380)+' ['+journal.id+' '+phase+']',content,subjectKey:subject(journal.id,phase)});
   // Do not retry an ambiguous write. Verify exact readback before publishing reference.
+  assertCurrent();
   const saved=await provider.get(entryId);
+  assertCurrent();
   if(saved.id!==entryId||saved.subjectKey!==subject(journal.id,phase)||saved.type!=='summary'||saved.content!==content)throw new Error('Checkpoint no confirmado.');
   journal.record({kind:'memory-checkpoint',phase,entryId,digest:hash(content),scopeDigest});
 }

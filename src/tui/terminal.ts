@@ -1,8 +1,13 @@
 import {Input,ProcessTerminal,TuiAltScreen,matchesKey,isKeyRelease,isKeyRepeat,decodeKittyPrintable,type Component} from '@earendil-works/pi-tui';
 import {stdin,stdout,stderr} from 'node:process';
-import {basename} from 'node:path';
+import {basename,join} from 'node:path';
+import {homedir} from 'node:os';
+import {resolveRuntime} from '../configuration/service.ts';
+import {onboardingState} from '../developer/onboarding.ts';
+import {MAX_SECRET,validSecret} from '../configuration/credential-store.ts';
+import {resolveRuntimePreferences} from '../configuration/runtime-settings.ts';
 import {runApplication} from '../application.ts';
-import {TuiSession,parseLaunch,MAX_PROMPT,safeText,choices} from './session.ts';
+import {TuiSession,parseLaunch,preferredLaunch,MAX_PROMPT,safeText,choices} from './session.ts';
 import {renderShell,terminalTitle,usableViewport,MIN_COLS,MIN_ROWS} from './layout.ts';
 
 function safeInput(text:string){return text.length<=MAX_PROMPT&&!text.includes('\n')&&safeText(text)===text;}
@@ -20,7 +25,12 @@ function edit(input:Input,data:string){
 export async function runTui(args:readonly string[]):Promise<number>{
   let launch;
   try{launch=parseLaunch(args);}catch(error){stderr.write((error as Error).message+'\n');return 1;}
-  const title=terminalTitle(process.env.YOUR_GEAR_TUI_TITLE),workspace=basename(process.cwd())||'workspace';
+  // A broken preference file must not prevent access to Config / Doctor.
+  let runtimeEnv=resolveRuntimePreferences({},process.env).env;
+  if(!launch.preview)try{runtimeEnv=resolveRuntime(join(homedir(),'.your-gear'),process.env).env;}
+  catch{stderr.write('Preferencias runtime inválidas; revisá Config / Doctor.\n');}
+  launch=preferredLaunch(launch,args,runtimeEnv.YOUR_GEAR_TUI_DEFAULT_ROUTE);
+  const title=terminalTitle(runtimeEnv.YOUR_GEAR_TUI_TITLE),workspace=basename(process.cwd())||'workspace';
   if(launch.preview){
     const session=new TuiSession(launch,async()=>{throw Error('preview only');});
     stdout.write(renderShell(session,100,24,{title,workspace:'preview',inputLine:'> Escribí una tarea...',color:false}).lines.join('\n')+'\n');
@@ -40,23 +50,24 @@ export async function runTui(args:readonly string[]):Promise<number>{
   composer.focused=true;answer.focused=true;
   let offset:number|undefined,gateOffset=0,gateId:number|undefined,lastView='session',closing=false,discardPaste=false;
   let previousLayout={offset:0,maxOffset:0},renderedGateId:number|undefined,renderedArmed=false,renderedChoice=-1,renderedWidth=0,renderedRows=0;
-  let lastForm='';
+  let lastForm='',secretInput='';
   let finish:()=>void=()=>{};
   const ended=new Promise<void>(resolve=>{finish=resolve;});
   const session=new TuiSession(launch,runApplication,()=>{
     const id=session.gate?.id;
-    if(gateId!==id){gateId=id;gateOffset=0;answer.setValue('');}
+    if(gateId!==id){gateId=id;gateOffset=0;answer.setValue('');secretInput='';}
     if(lastView!==session.view){lastView=session.view;offset=undefined;}
-    const form=session.draft?.step??(session.preferencesEditing?'preferences':session.exportEditing?'endpoint':'');
-    if(form!==lastForm){lastForm=form;composer.setValue('');offset=undefined;}
+    const settingsEditor=session.settingsCenter?.editor;
+    const form=session.wizard?'wizard:'+session.wizard.step+':'+session.wizard.manual+':'+!!session.wizard.providerEditing:session.draft?.step??(settingsEditor?'setting:'+settingsEditor.field.id+':'+(settingsEditor.choices.length?'choice':'input'):session.preferencesEditing?'preferences':session.exportEditing?'endpoint':'');
+    if(form!==lastForm){lastForm=form;composer.setValue(settingsEditor&&!settingsEditor.choices.length&&safeInput(settingsEditor.initial)?settingsEditor.initial:'');offset=session.settingsCenter||session.wizard?0:undefined;}
     tui.requestRender();
-  });
-  const color=process.env.NO_COLOR===undefined&&process.env.YOUR_GEAR_TUI_COLOR!=='0';
+  },runtimeEnv.YOUR_GEAR_TUI_METRICS_WINDOW);
+  const color=runtimeEnv.NO_COLOR===undefined&&runtimeEnv.YOUR_GEAR_TUI_COLOR!=='0';
   const root:Component={
     render(width:number){
       const field=session.gate?answer:composer;
       const fieldWidth=Math.max(1,Math.min(240,width));
-      const inputLine=field.render(fieldWidth)[0]??'';
+      const inputLine=session.gate?.kind==='secret'?'Clave oculta > '+(secretInput?'[entrada presente]':'(vacío)'):field.render(fieldWidth)[0]??'';
       const rendered=renderShell(session,width,terminal.rows,{title,workspace,inputLine,offset,gateOffset,color});
       previousLayout={offset:rendered.offset,maxOffset:rendered.maxOffset};
       renderedGateId=usableViewport(width,terminal.rows)?session.gate?.id:undefined;
@@ -83,7 +94,8 @@ export async function runTui(args:readonly string[]):Promise<number>{
     if(data.includes('\x1b[200~')||data.includes('\x1b[201~')){
       const match=/^\x1b\[200~([\s\S]*)\x1b\[201~$/.exec(data);
       if(!match&&data.includes('\x1b[200~')&&!data.includes('\x1b[201~'))discardPaste=true;
-      if(match&&!session.active&&!session.gate&&session.view==='session'&&usableViewport(terminal.columns,terminal.rows)){
+      if(match&&session.gate?.kind==='secret'&&usableViewport(terminal.columns,terminal.rows)&&validSecret(match[1])&&secretInput.length+match[1].length<=MAX_SECRET){secretInput+=match[1];}
+      else if(match&&!session.active&&!session.gate&&session.view==='session'&&usableViewport(terminal.columns,terminal.rows)){
         const text=match[1].replace(/\r\n|\r|\n/g,' ');
         if(safeInput(text)&&composer.getValue().length+text.length<=MAX_PROMPT){
           composer.handleInput('\x1b[200~'+text+'\x1b[201~');
@@ -98,6 +110,15 @@ export async function runTui(args:readonly string[]):Promise<number>{
       const delta=matchesKey(data,'pageUp')?-Math.max(1,terminal.rows-9):Math.max(1,terminal.rows-9);
       const next=Math.max(0,Math.min(previousLayout.maxOffset,previousLayout.offset+delta));
       if(gate)gateOffset=next;else offset=next===previousLayout.maxOffset?undefined:next;
+    }else if(gate?.kind==='secret'){
+      if(matchesKey(data,'escape')&&!isKeyRepeat(data)){secretInput='';session.cancel();}
+      else if(matchesKey(data,'backspace'))secretInput=secretInput.slice(0,-1);
+      else if(matchesKey(data,'enter')&&!isKeyRepeat(data)&&renderedGateId===gate.id&&renderedWidth===terminal.columns&&renderedRows===terminal.rows){
+        if(validSecret(secretInput)&&previousLayout.offset===previousLayout.maxOffset){const value=secretInput;secretInput='';session.answer(gate.id,value);}
+      }else{
+        const printable=decodeKittyPrintable(data)??data;
+        if(validSecret(printable)&&secretInput.length+printable.length<=MAX_SECRET)secretInput+=printable;
+      }
     }else if(gate){
       const opts=choices(gate);
       if(matchesKey(data,'escape')&&!isKeyRepeat(data)){if(gate.kind==='setup')session.cancel();else session.answer(gate.id,'');}
@@ -116,6 +137,19 @@ export async function runTui(args:readonly string[]):Promise<number>{
     else if(!session.active){
       if(matchesKey(data,'f10')&&!isKeyRepeat(data))close();
       else if(matchesKey(data,'escape')&&!isKeyRepeat(data)){composer.setValue('');session.cancelDraft();}
+      else if(session.wizard){
+        const w=session.wizard;
+        if(matchesKey(data,'f5')&&!isKeyRepeat(data)){offset=0;void session.wizardDiagnostic();}
+        else if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.wizardDiagnostic(true);}
+        else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=0;void (w.step==='auth'?session.wizardCredential():session.wizardSettings());}
+        else if(w.step==='auth'&&(matchesKey(data,'left')||matchesKey(data,'right'))&&!isKeyRepeat(data)){offset=0;session.moveWizardAuth();}
+        else if(w.step==='finish'&&matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.wizardInstallYtk();}
+        else if(w.step==='auth'&&matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.applyWizardAuth();}
+        else if(matchesKey(data,'f9')&&!isKeyRepeat(data)){offset=0;if(w.step==='finish')void session.wizardRegisterYtk();else if(w.step==='auth')session.toggleWizardProvider();else session.manualWizardModel();}
+        else if(matchesKey(data,'enter')&&!isKeyRepeat(data)){const value=composer.getValue();if(safeInput(value)){offset=0;void session.advanceWizard(value);}}
+        else if(w.step==='model'&&!w.manual&&(matchesKey(data,'left')||matchesKey(data,'right')||matchesKey(data,'up')||matchesKey(data,'down'))){offset=0;session.moveWizardChoice(matchesKey(data,'left')||matchesKey(data,'up')?-1:1);}
+        else if((w.step==='model'&&w.manual||w.step==='auth'&&w.providerEditing)&&!matchesKey(data,'enter'))edit(composer,data);
+      }
       else if(session.draft||session.preferencesEditing||session.exportEditing){
         if(session.draft?.step==='ready'){
           if(matchesKey(data,'f8')&&!isKeyRepeat(data))void session.recoverSelected();
@@ -128,19 +162,35 @@ export async function runTui(args:readonly string[]):Promise<number>{
             else void session.sendMetrics(value);
           }
         }else if(!matchesKey(data,'enter'))edit(composer,data);
+      }else if(session.view==='settings'&&session.settingsCenter){
+        const e=session.settingsCenter.editor;
+        if(e){
+          if(matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.saveSettingsValue('',true);}
+          else if(matchesKey(data,'f9')&&!isKeyRepeat(data)){offset=0;session.customSettingsModel();}
+          else if(e.choices.length&&(matchesKey(data,'left')||matchesKey(data,'right')||matchesKey(data,'up')||matchesKey(data,'down'))){offset=0;session.moveSettingsChoice(matchesKey(data,'left')||matchesKey(data,'up')?-1:1);}
+          else if(matchesKey(data,'enter')&&!isKeyRepeat(data)){const value=composer.getValue();if(safeInput(value)){offset=0;void session.saveSettingsValue(value);}}
+          else if(!e.choices.length&&!matchesKey(data,'enter'))edit(composer,data);
+        }else if(matchesKey(data,'left')||matchesKey(data,'right')){offset=0;session.moveSettingsSection(matchesKey(data,'left')?-1:1);}
+        else if(matchesKey(data,'up')||matchesKey(data,'down')){offset=0;session.moveSettingsField(matchesKey(data,'up')?-1:1);}
+        else if(matchesKey(data,'enter')&&!isKeyRepeat(data)){offset=0;session.startSettingsEdit();}
+        else if(matchesKey(data,'f5')&&!isKeyRepeat(data)){offset=0;void session.refresh();}
+        else if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.catalog();}
       }else if(matchesKey(data,'f5')&&!isKeyRepeat(data)){offset=0;void session.refresh();}
       else if(session.view==='history'){
         if(matchesKey(data,'up')||matchesKey(data,'down')){offset=0;session.moveHistory(matchesKey(data,'up')?-1:1);}
         else if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.inspectSelected();}
         else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=undefined;session.startRecovery();}
       }else if(session.view==='metrics'){
-        if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.cycleWindow();}
+        if(matchesKey(data,'up')||matchesKey(data,'down')){offset=0;session.moveMetricsTrace(matchesKey(data,'up')?-1:1);}
+        else if(matchesKey(data,'enter')&&!isKeyRepeat(data)){offset=0;void session.inspectMetricsTrace();}
+        else if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.cycleWindow();}
         else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=0;void session.exportMetrics('json');}
         else if(matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.exportMetrics('otlp');}
         else if(matchesKey(data,'f9')&&!isKeyRepeat(data))session.editEndpoint();
       }else if(session.view==='settings'){
         if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.catalog();}
-        else if(matchesKey(data,'f7')&&!isKeyRepeat(data))session.editPreferences();
+        else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=0;void session.openSettingsCenter();}
+        else if(matchesKey(data,'f9')&&!isKeyRepeat(data)){offset=0;void session.openWizard();}
       }else if(session.view==='session'){
         if(matchesKey(data,'enter')&&!isKeyRepeat(data)){
           const value=composer.getValue();
@@ -155,13 +205,17 @@ export async function runTui(args:readonly string[]):Promise<number>{
   // Don't suspend a session with outstanding effects/gates through the TUI.
   tui.setSuspendSignalHandler(interrupt);
   try{
-    tui.start();await ended;
+    tui.start();
+    const firstRun=onboardingState(join(homedir(),'.your-gear'));
+    if(firstRun==='new')void session.openWizard();
+    else if(firstRun==='invalid')session.setNotice('Configuración de usuario inválida. Config F5/F9 para revisar; no se sobrescribe.');
+    await ended;
     return session.result?.exitCode??0;
   }catch{
     await session.close();
     return 1;
   }finally{
-    offInput();stdin.off('end',close);stdin.off('close',close);stdin.off('error',close);stdout.off('error',close);
+    secretInput='';offInput();stdin.off('end',close);stdin.off('close',close);stdin.off('error',close);stdout.off('error',close);
     process.off('SIGINT',interrupt);process.off('SIGTERM',close);
     try{tui.stop({preserveScreen:true});}catch{/* SDK exit restoration is best effort */}
   }

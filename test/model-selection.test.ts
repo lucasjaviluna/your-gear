@@ -59,3 +59,12 @@ test('API explícita utiliza clave únicamente en ese modo', async () => {
   assert.equal((await selectModel(cfg, runtime)).id, 'another-model');
   assert.deepEqual(runtime.calls, ['set-key:openai', 'get:openai/another-model']);
 });
+
+test('SDK results must match the authenticated provider and requested model',async()=>{
+  const runtime=fakeRuntime();
+  const cfg=readConfiguration(['hola'],{YOUR_GEAR_AUTH_MODE:'api-key',YOUR_GEAR_API_KEY:'fixture-key',YOUR_GEAR_MODEL:'another-model'});
+  await assert.rejects(selectModel(cfg,{...runtime,getModel:()=>({provider:'anthropic',id:'another-model'})}),/Modelo no encontrado/);
+  await assert.rejects(selectModel(cfg,{...runtime,getModel:()=>({provider:'openai',id:'wrong-id'})}),/Modelo no encontrado/);
+  await assert.rejects(selectModel({...cfg,modelId:undefined},{...runtime,getAvailable:async()=>[{provider:'anthropic',id:'another-model'}]}),/No hay modelos disponibles/);
+  await assert.rejects(selectModel(readConfiguration(['hola'],{}),{...runtime,getAvailable:async()=>[{provider:'anthropic',id:'another-model'}]}),/No hay modelos disponibles/);
+});

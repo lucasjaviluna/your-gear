@@ -2,7 +2,10 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { type ApplicationPorts, type ApplicationResult, observeApplication } from './application-ports.ts';
-import { readConfiguration, readSettings, USAGE } from './config.ts';
+import { readConfiguration, readSettings, resolveProviderPreference, USAGE } from './config.ts';
+import {readAuthPreference,type AuthPreference} from './configuration/authentication.ts';
+import {managedApiKey,nativeCredentialStore} from './configuration/credential-store.ts';
+import {resolveRuntime} from './configuration/service.ts';
 import { analysisPrompt } from './assessment.ts';
 import type { AutoHandoff } from './auto-request.ts';
 import { approveContext, collectContext, collectContextSelection, parsePlanningArgs } from './context-engine.ts';
@@ -12,6 +15,7 @@ import { type VerificationResult } from './verification.ts';
 import { createWorkflowJournal, inspectWorkflow, listWorkflows, type WorkflowJournal } from './workflow-journal.ts';
 import { prepareRecovery, assertRecoverySource, recoveryRequest } from './workflow-recovery.ts';
 import type { WorkflowMemory } from './memory/workflow-memory.ts';
+import {selectMemoryOffers,composeSystemPrompt} from './capability-composition.ts';
 import { parseRecallArgs, recallForPlanning, assertRecallScope, type RecallSnapshot } from './memory/recall.ts';
 import { parseRagArgs,documentsForPlanning,assertDocumentScope,type DocumentSnapshot } from './rag/context.ts';
 import { selectModel,availableSubscriptionModels } from './model-selection.ts';
@@ -33,8 +37,13 @@ import {binary,testSummary,type GateSpec,type Presentation} from './presentation
 import { createTelemetry,invocationKind,TELEMETRY_PREFIX,type Telemetry } from './telemetry/events.ts';
 import type { FailureCode } from './reliability/failure.ts';
 
-type CliState = { ports:ApplicationPorts; exitCode:number; telemetry?:Telemetry; telemetryStorage?:ReturnType<typeof createTelemetryStorage>; lock?: WorkspaceLock; journalUncertain?: boolean; budget?: OperationBudget; journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
+type CliState = { ports:ApplicationPorts; exitCode:number; runtimeEnv:NodeJS.ProcessEnv; managedSecrets:Set<string>; telemetry?:Telemetry; telemetryStorage?:ReturnType<typeof createTelemetryStorage>; lock?: WorkspaceLock; journalUncertain?: boolean; budget?: OperationBudget; journal?: WorkflowJournal; memory?: WorkflowMemory; request?: RequestIdentity; status?: RequestStatus; lifecycle?: RequestLifecycle };
 
+async function resolveManagedKey(state:CliState,auth:AuthPreference,settings:import('./config.ts').FileSettings,signal:AbortSignal){
+  const key=await managedApiKey(auth,process.env,resolveProviderPreference(process.env,settings).value,signal,nativeCredentialStore());
+  if(key)state.managedSecrets.add(key);
+  return key;
+}
 function ensureWorkspace(state:CliState,signal:AbortSignal){
   if(signal.aborted)throw new GearFailure('cancelled','La ejecución fue cancelada.');
   state.lock??=acquireWorkspaceLock(process.cwd(),join(homedir(),'.your-gear'),signal);
@@ -55,10 +64,21 @@ function reason<T>(state:CliState,operation:ReasoningOperation,action:()=>Promis
 
 async function main(controller: AbortController, state: CliState, args: readonly string[], handoff?: AutoHandoff): Promise<void> {
   const ports=state.ports;
-  const executorText=(text:string)=>observeApplication(ports.observe,{kind:'agent-text',role:'executor',text});
+  const executorText=(text:string)=>{for(const secret of state.managedSecrets)text=text.replaceAll(secret,'[REDACTED]');observeApplication(ports.observe,{kind:'agent-text',role:'executor',text});};
   const present=(data:Presentation)=>{if(ports.observe)try{observeApplication(ports.observe,{kind:'presentation',data:structuredClone(data)});}catch{/* presentation only */}};
   const observer:WorkflowObserver|undefined=state.telemetry?event=>state.telemetry?.workflow(event):undefined;
   const approve=(description:string,spec:GateSpec=binary('generic'))=>measureGate('approval',()=>ports.approve(description,controller.signal,()=>controller.abort(),spec),controller.signal,observer);
+  const sddRecall=async(cwd:string,agentDir:string,request:string,context:import('./context-engine.ts').ContextSnapshot):Promise<RecallSnapshot|undefined>=>{
+    if(!selectMemoryOffers({cwd,agentDir},'sdd',{interactive:Boolean(ports.inputTTY&&ports.outputTTY&&ports.diagnosticTTY)}).bootstrap)return undefined;
+    const recalled=await measureConnector('memory','bootstrap',()=>recallForPlanning(request,{cwd,agentDir,signal:controller.signal,bootstrap:true,maxBytes:recallBudget(DEFAULT_CONTEXT_POLICY,context.bytes),
+      ask:async(description,spec)=>await approve(description,spec)?'s':'n',
+      onCleanupUncertain:()=>{state.journalUncertain=true;state.lifecycle?.markCleanupFailure();},
+    }),controller.signal,observer,r=>r.status);
+    const metadata=recalled.status==='approved'?{kind:'memory-recall' as const,status:'approved' as const,count:recalled.snapshot.entries.length,bytes:recalled.snapshot.bytes,digest:recalled.snapshot.digest,scopeDigest:recalled.snapshot.scopeDigest}:{kind:'memory-recall' as const,status:recalled.status};
+    state.journal?.record(metadata);
+    ports.diagnostic('Your Gear SDD memory recall: '+JSON.stringify(metadata)+'\n');
+    return recalled.status==='approved'?recalled.snapshot:undefined;
+  };
   if (Number(process.versions.node.split('.')[0]) < 22 ||
       (Number(process.versions.node.split('.')[0]) === 22 && Number(process.versions.node.split('.')[1]) < 19)) {
     throw new Error('Se requiere Node.js >=22.19.0 (requisito de Pi SDK 1.6.0).');
@@ -82,8 +102,15 @@ async function main(controller: AbortController, state: CliState, args: readonly
       signal:controller.signal,interactive:Boolean(ports.inputTTY&&ports.outputTTY&&ports.diagnosticTTY),
       approve:description=>ports.approve(description,controller.signal,()=>controller.abort(),binary('preference')),
       ask:description=>ports.askSetup(description,controller.signal,()=>controller.abort()),
+      askSecret:ports.askSecret?description=>ports.askSecret!(description,controller.signal,()=>controller.abort()):undefined,
+      credentialStore:nativeCredentialStore(),
+      onComponentPhase:value=>present({kind:'component-phase',value}),
       catalog:async()=>{const {ModelRuntime}=await import('@earendil-works/pi-coding-agent');return ModelRuntime.create();},
+      apiCatalog:async()=>{const {ModelRuntime}=await import('@earendil-works/pi-coding-agent');const agentDir=join(homedir(),'.your-gear');return ModelRuntime.create({authPath:join(agentDir,'auth.json'),modelsPath:join(agentDir,'models.json')});},
     });
+    if(args[0]==='component'&&['check-updates','backup','list-backups','restore','update','rollback','migrate-copy','migrate-activate','activate-copy','rollback-data','detach','reattach','uninstall'].includes(args[1]))present({kind:'component-maintenance',value:result.output as import('./components/lifecycle.ts').MaintenanceResult});
+    if(args[0]==='component'&&args[1]==='install')present({kind:'component-install',value:result.output as Awaited<ReturnType<typeof import('./components/install.ts').installYtk>>});
+    if(args[0]==='component'&&(args[1]==='register'||args[1]==='probe'))present({kind:'component-registration',value:result.output as Extract<import('./presentation.ts').Presentation,{kind:'component-registration'}>['value']});
     if(args[0]==='doctor'&&args.includes('--json'))present({kind:'doctor',value:result.output as import('./developer/doctor.ts').DoctorReport});
     ports.output((result.text?String(result.output):JSON.stringify(result.output,null,2))+'\n');
     state.exitCode=result.exitCode;
@@ -149,6 +176,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const { snapshotOpenSpec } = await import('./openspec-inspect.ts');
       const { safePreview, runSelectedTest } = await import('./verification-evidence.ts');
       const { verifyTask } = await import('./verification.ts');
+      const { traceEvidence } = await import('./openspec-trace.ts');
       const { createWorkflowJournal } = await import('./workflow-journal.ts');
       const run = parseOpenSpecRunArgs(args.slice(2));
       await preflightSdd();
@@ -179,8 +207,9 @@ async function main(controller: AbortController, state: CliState, args: readonly
         }
         return answer;
       };
-      const settings=readSettings(cwd,agentDir);
-      const plannerConfig=readConfiguration(['SDD plan'],process.env,settings,'planner');
+      const settings=readSettings(cwd,agentDir),auth=readAuthPreference(agentDir);
+      const managedKey=await resolveManagedKey(state,auth,settings,controller.signal);
+      const plannerConfig=readConfiguration(['SDD plan'],process.env,settings,'planner',auth,managedKey);
       const runtimeConfig=plannerConfig;
       let modelRuntime:Awaited<ReturnType<typeof import('@earendil-works/pi-coding-agent').ModelRuntime.create>>|undefined;
       const getRuntime=async()=>{
@@ -198,13 +227,15 @@ async function main(controller: AbortController, state: CliState, args: readonly
       state.lifecycle?.markPossibleEffects();
       const result=await planOpenSpec({cwd,script:run.script,change:run.change,files,contextFiles:run.contextFiles,
         verificationTests:run.verificationTests,writePaths:run.writePaths,request:run.request,interactive:true,signal:controller.signal,
-        approve:approveSddProcess,observeWorkflow:observer,ask,onPlan:plan=>present({kind:'plan',value:plan}),complete:async message=>{
+        approve:approveSddProcess,observeWorkflow:observer,ask,onPlan:plan=>present({kind:'plan',value:plan}),
+        recallForContext:(request,context)=>sddRecall(cwd,agentDir,request,context),assertRecallCurrent:recall=>assertRecallScope({cwd,agentDir},recall),complete:async(message,recall)=>{
           const {createToolFreeSession,runToolFreeSession}=await import('./tool-free-agent.ts');
           journal.transition('planning'); state.lifecycle?.enter('planning');
           const runtime=await getRuntime(), model=await selectModel(plannerConfig,runtime);
           ports.diagnostic(`Your Gear SDD planner: ${model.provider}/${model.id} (${plannerConfig.authMode})\n`);
           return reason(state,'planner',async()=>{
-            const session=await createToolFreeSession({cwd,agentDir,modelRuntime:runtime,model},SDD_PLANNER_SYSTEM_PROMPT);
+            const session=await createToolFreeSession({cwd,agentDir,modelRuntime:runtime,model},composeSystemPrompt(SDD_PLANNER_SYSTEM_PROMPT,'sdd-planner',{recall}));
+            try{if(recall)assertRecallScope({cwd,agentDir},recall);}catch(error){session.dispose();throw error;}
             return runToolFreeSession(session,complete=>complete(message),controller.signal,state.budget,'planner',selectedModelIdentity(model,plannerConfig.authMode));
           });
         }});
@@ -213,15 +244,22 @@ async function main(controller: AbortController, state: CliState, args: readonly
       if(result.status!=='planned'){
         journal.finish(result.status==='cancelled'?'cancelled':'blocked');
         state.status = result.status;
-        ports.output(safePreview(result)+'\n'); state.exitCode=1; return;
+        ports.output(safePreview('recall' in result?(({recall:_,...rest})=>rest)(result):result)+'\n'); state.exitCode=1; return;
       }
+      if(!result.trace||!result.traceDecision)throw new Error('Falta trazabilidad SDD aprobada.');
+      const trace=result.trace,traceDecision=result.traceDecision;
       const context=refreshSddContext(cwd,result.source,controller.signal);
       journal.transition('plan-review'); state.lifecycle?.enter('plan-review');
       journal.record({kind:'plan',digest:result.plan.digest,version:result.plan.version,criteria:result.plan.acceptanceCriteria.length,decision:'approved'});
-      const executorConfig=readConfiguration(['SDD execution'],process.env,settings,'executor');
+      if(selectMemoryOffers({cwd,agentDir},'sdd',{interactive:true}).checkpoints){
+        const {openWorkflowMemory}=await import('./memory/workflow-memory.ts');
+        state.memory=await measureConnector('memory','workflow-open',()=>openWorkflowMemory({cwd,agentDir,ask,signal:controller.signal,warn:ports.diagnostic,observeWorkflow:observer},journal,result.plan,context.entries.map(e=>e.path)),controller.signal,observer,r=>r?'returned':'degraded');
+        await state.memory?.checkpoint('plan','Plan SDD histórico aprobado; no certifica implementación.');
+      }
+      const executorConfig=readConfiguration(['SDD execution'],process.env,settings,'executor',auth,managedKey);
       state.lifecycle?.enter('execution-review');
       const execution=await executeApprovedOpenSpec({cwd,request:run.request,source:result.source,context,plan:result.plan,
-        planDecision:result.planDecision,verificationTests:run.verificationTests},{ask,signal:controller.signal,
+        planDecision:result.planDecision,verificationTests:run.verificationTests,trace,traceDecision,recall:result.recall},{ask,signal:controller.signal,assertRecallCurrent:recall=>assertRecallScope({cwd,agentDir},recall),
         refreshContext:()=>refreshSddContext(cwd,result.source,controller.signal),execute:async(message,writeScope)=>{
           journal.transition('execution-review');
           journal.record({kind:'effect-baseline',files:effectBaseline(context)});
@@ -234,6 +272,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
             journal.record({kind:'tool-approval',approved:accepted}); return accepted;
           },controller.signal,writeScope,SDD_EXECUTOR_SYSTEM_PROMPT,observer);
           try {
+            if(result.recall)assertRecallScope({cwd,agentDir},result.recall);
             if(refreshSddContext(cwd,result.source,controller.signal).digest!==context.digest)
               throw new Error('El contexto cambió antes de iniciar el ejecutor SDD.');
           } catch(error) { session.session.dispose(); throw error; }
@@ -244,21 +283,33 @@ async function main(controller: AbortController, state: CliState, args: readonly
         journal.finish(execution.status); state.status = execution.status; ports.output(safePreview({workflowId:journal.id,...execution})+'\n'); state.exitCode=1; return;
       }
       journal.record({kind:'execution',blockedCalls:execution.report.blockedCalls,toolErrors:execution.report.toolErrors});
+      await state.memory?.checkpoint('execution','Ejecutor SDD retornó; requiere verificación independiente.');
       journal.transition('verifying'); state.lifecycle?.enter('verifying');
       const tests:TestEvidence[]=[];
+      const postExecution=refreshSddContext(cwd,result.source,controller.signal);
       if(!execution.report.blockedCalls&&!execution.report.toolErrors) for(const path of run.verificationTests){
+        if(context.entries.find(e=>e.path===path)?.content!==postExecution.entries.find(e=>e.path===path)?.content || refreshSddContext(cwd,result.source,controller.signal).digest!==postExecution.digest){
+          tests.push({path,status:'stale',exitCode:null,stdout:'',stderr:'',outputTruncated:false});
+          break;
+        }
         const evidence=await runSelectedTest(cwd,path,async (description,spec)=>{
           const answer=await ask(description,spec);
+          if(refreshSddContext(cwd,result.source,controller.signal).digest!==postExecution.digest)throw new Error('El contexto SDD cambió durante la aprobación de pruebas.');
           journal.record({kind:'verification-gate',gate:'test',approved:answer.trim().toLowerCase()==='s'});
           return answer;
-        },controller.signal); tests.push(evidence);present({kind:'test',value:testSummary(evidence)});
+        },controller.signal);
+        if(refreshSddContext(cwd,result.source,controller.signal).digest!==postExecution.digest)evidence.status='stale';
+        tests.push(evidence);present({kind:'test',value:testSummary(evidence)});
         observe(observer,{kind:'test-result',status:evidence.status});
         journal.record({kind:'test',status:evidence.status,exitCode:evidence.exitCode,outputTruncated:evidence.outputTruncated});
         if(evidence.status!=='exit-zero')break;
       }
       const after=refreshSddContext(cwd,result.source,controller.signal);
-      const verifierConfig=readConfiguration(['SDD verification'],process.env,settings,'verifier');
-      const verification=await verifyTask({request:run.request,plan:result.plan,report:execution.report,before:context,after,tests},{ask,
+      if(after.digest!==postExecution.digest)for(const test of tests)if(test.status==='exit-zero')test.status='stale';
+      const requirementEvidence=traceEvidence(trace,traceDecision,result.source,context,after,result.plan,run.verificationTests,tests);
+      ports.diagnostic('Your Gear SDD trace: '+JSON.stringify({digest:requirementEvidence.digest,total:requirementEvidence.rows.length,ready:requirementEvidence.rows.filter(r=>r.status==='ready-for-human-review').length})+'\n');
+      const verifierConfig=readConfiguration(['SDD verification'],process.env,settings,'verifier',auth,managedKey);
+      const verification=await verifyTask({request:run.request,plan:result.plan,report:execution.report,before:context,after,tests,requirementEvidence},{ask,
         signal:controller.signal,refreshDigest:()=>refreshSddContext(cwd,result.source,controller.signal).digest,
         onDecision:(gate,approved)=>journal.record({kind:'verification-gate',gate,approved}),complete:async message=>{
           const runtime=await getRuntime(),model=await selectModel(verifierConfig,runtime);
@@ -269,6 +320,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       present({kind:'verification',value:verification});
       observe(observer,{kind:'verification-result',status:verification.status,supported:verification.criteria.filter(row=>row.status==='supported').length,total:result.plan.acceptanceCriteria.length});
       journal.record({kind:'verification',status:verification.status,supported:verification.criteria.filter(row=>row.status==='supported').length,total:result.plan.acceptanceCriteria.length});
+      await state.memory?.checkpoint('verification','Resultado histórico SDD: '+verification.status+'; no certifica el estado actual.');
       journal.finish(verification.status);
       state.status = workflowOutcomeStatus(execution, verification);
       ports.output(safePreview({workflowId:journal.id,source:result.source,plan:result.plan,planDecision:result.planDecision,execution,tests:tests.map(({path,status,exitCode,outputTruncated})=>({path,status,exitCode,outputTruncated})),verification})+'\n');
@@ -286,8 +338,11 @@ async function main(controller: AbortController, state: CliState, args: readonly
         signal:controller.signal, approve:approveSddProcess,observeWorkflow:observer,
         ask:async (description,spec) => (await approve(description,spec)) ? 's' : 'n',
         onPlan:plan=>present({kind:'plan',value:plan}),
-        complete:async message => {
-          const config = readConfiguration(['plan'], process.env, readSettings(cwd,agentDir), 'planner');
+        recallForContext:(request,context)=>sddRecall(cwd,agentDir,request,context),assertRecallCurrent:recall=>assertRecallScope({cwd,agentDir},recall),
+        complete:async (message,recall) => {
+          const settings=readSettings(cwd,agentDir),auth=readAuthPreference(agentDir);
+          const key=await resolveManagedKey(state,auth,settings,controller.signal);
+          const config = readConfiguration(['plan'], process.env, settings, 'planner',auth,key);
           const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
           const { createToolFreeSession, runToolFreeSession } = await import('./tool-free-agent.ts');
           if (controller.signal.aborted) throw new Error('La ejecución fue cancelada.');
@@ -299,11 +354,13 @@ async function main(controller: AbortController, state: CliState, args: readonly
           if (controller.signal.aborted) throw new Error('La ejecución fue cancelada.');
           ports.diagnostic(`Your Gear SDD planner: ${model.provider}/${model.id} (${config.authMode})\n`);
           return reason(state,'planner',async()=>{
-            const session = await createToolFreeSession({cwd,agentDir,modelRuntime,model},SDD_PLANNER_SYSTEM_PROMPT);
+            const session = await createToolFreeSession({cwd,agentDir,modelRuntime,model},composeSystemPrompt(SDD_PLANNER_SYSTEM_PROMPT,'sdd-planner',{recall}));
+            try{if(recall)assertRecallScope({cwd,agentDir},recall);}catch(error){session.dispose();throw error;}
             return runToolFreeSession(session, complete=>complete(message), controller.signal,state.budget,'planner',selectedModelIdentity(model,config.authMode));
           });
         }});
-      ports.output(safePreview(result) + '\n');
+      const publicResult='recall' in result?(({recall:_,...rest})=>rest)(result):result;
+      ports.output(safePreview(publicResult) + '\n');
       if('planDecision' in result&&result.planDecision)present({kind:'plan-decision',value:result.planDecision});
       if (result.status !== 'planned') state.exitCode = 1;
       return;
@@ -333,13 +390,23 @@ async function main(controller: AbortController, state: CliState, args: readonly
   }
   if(args[0]==='memory'&&args[1]==='capture'){
     const {parseCapture,captureMemory}=await import('./memory/capture.ts');
-    const input=parseCapture(args.slice(2));
     if(!ports.inputTTY||!ports.outputTTY||!ports.diagnosticTTY)throw new Error('La captura requiere terminal interactiva.');
+    let captureArgs=args.slice(2);
+    if(captureArgs.length===1&&captureArgs[0]==='--guided'){
+      const {requireCapability}=await import('./connectors/capabilities.ts');
+      requireCapability({cwd:process.cwd(),agentDir:join(homedir(),'.your-gear')},{kind:'memory',requirement:'required'});
+      const fields=['Tipo de nota: decision, discovery, pattern o preference. Esc cancela.','Título técnico breve (máx. 160 caracteres).','Contenido técnico breve sin secretos (máx. 1800 bytes).'];
+      const selected:string[]=[];
+      for(const field of fields){const answer=await ports.askSetup(field,controller.signal,()=>controller.abort());if(controller.signal.aborted||!answer.trim()){state.exitCode=1;return;}selected.push(answer);}
+      captureArgs=selected;
+    }
+    const input=parseCapture(captureArgs);
     ensureWorkspace(state,controller.signal);
     const result=await measureConnector('memory','capture',()=>captureMemory(input,{cwd:process.cwd(),agentDir:join(homedir(),'.your-gear'),signal:controller.signal,interactive:true,
       approve,
       onUncertain:()=>{state.journalUncertain=true;observe(observer,{kind:'connector-phase',connector:'memory',phase:'cleanup-uncertain'});},
     }),controller.signal,observer,r=>r.status);
+    present({kind:'memory-capture',value:result});
     ports.output(JSON.stringify(result)+'\n');
     if(result.status!=='stored')state.exitCode=1;
     return;
@@ -400,7 +467,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
   if (explicitRecord) taskStart++;
   const useMemory = executing && args[taskStart] === '--memory';
   if (useMemory) taskStart++;
-  const recording = recovering || explicitRecord || useMemory;
+  const checkpointOffer=executing&&!recovering&&selectMemoryOffers({cwd:process.cwd(),agentDir:join(homedir(),'.your-gear')},'task',{interactive:Boolean(ports.inputTTY&&ports.outputTTY&&ports.diagnosticTTY)}).checkpoints;
+  const recording = recovering || explicitRecord || useMemory || checkpointOffer;
   const planning = args[0] === '--plan' || executing;
   const review = auto || args[0] === '--review-route' || planning;
   const classify = args[0] === '--analyze-only' || review;
@@ -494,10 +562,12 @@ async function main(controller: AbortController, state: CliState, args: readonly
     requireCapability({cwd:process.cwd(),agentDir}, {kind:'mcp',requirement:'required',name:sessionArgs.mcpName});
   }
   const settings = showStatus || listModels ? undefined : readSettings(process.cwd(), agentDir);
-  const config = showStatus || listModels ? undefined : readConfiguration(sessionArgs.promptArgs, process.env, settings, classify ? 'classifier' : 'default');
-  const plannerConfig = planning ? readConfiguration(['plan'], process.env, settings, 'planner') : undefined;
-  const executorConfig = executing ? readConfiguration(['execute'], process.env, settings, 'executor') : undefined;
-  const verifierConfig = executing ? readConfiguration(['verify'], process.env, settings, 'verifier') : undefined;
+  const auth=showStatus||listModels?undefined:readAuthPreference(agentDir);
+  const managedKey=auth&&settings?await resolveManagedKey(state,auth,settings,controller.signal):undefined;
+  const config = showStatus || listModels ? undefined : readConfiguration(sessionArgs.promptArgs, process.env, settings, classify ? 'classifier' : 'default',auth,managedKey);
+  const plannerConfig = planning ? readConfiguration(['plan'], process.env, settings, 'planner',auth,managedKey) : undefined;
+  const executorConfig = executing ? readConfiguration(['execute'], process.env, settings, 'executor',auth,managedKey) : undefined;
+  const verifierConfig = executing ? readConfiguration(['verify'], process.env, settings, 'verifier',auth,managedKey) : undefined;
   const directRequest = !classify && config ? (await import('./direct-request.ts')).createDirectRequest({
     prompt: config.prompt, mode: sessionArgs.mode, skillPath: sessionArgs.skillPath, mcpName: sessionArgs.mcpName,
   }) : undefined;
@@ -555,13 +625,14 @@ async function main(controller: AbortController, state: CliState, args: readonly
       },
       executeDirect: async directRequest => {
         const { runDirectRequest } = await import('./direct-request.ts');
-        const directConfig = readConfiguration([directRequest.prompt], process.env, settings, 'default');
+        const directConfig = readConfiguration([directRequest.prompt], process.env, settings, 'default',auth,managedKey);
         const directModel = await selectModel(directConfig, modelRuntime);
         ports.diagnostic(`Your Gear auto: simple -> direct (${directModel.provider}/${directModel.id})\n`);
         state.lifecycle?.enter('executing');
         const directResult = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model: directModel }, {
           interactive: Boolean(ports.inputTTY && ports.outputTTY && ports.diagnosticTTY), signal: controller.signal, budget:state.budget,selectedModel:selectedModelIdentity(directModel,directConfig.authMode),observeWorkflow:observer,
           approve: description => approve(description,binary('tool')),
+          onCleanupUncertain:()=>{state.journalUncertain=true;state.lifecycle?.markCleanupFailure();},
           output: text => { state.lifecycle?.markResponse(text); ports.output(text); },
           diagnostic: text => { ports.diagnostic(text); },
         });
@@ -629,10 +700,12 @@ async function main(controller: AbortController, state: CliState, args: readonly
       let recall:RecallSnapshot|undefined;
       let documents:DocumentSnapshot|undefined;
       let recallStatus:import('./context-evaluation.ts').PlanningEvaluation['recallStatus']='baseline';
-      const usesRecall=!!(recallOptions.query||recallOptions.bootstrap);
+      const offer=selectMemoryOffers({cwd,agentDir},'task',{interactive:Boolean(ports.inputTTY&&ports.outputTTY&&ports.diagnosticTTY),documentSelected:!!ragOptions.query,explicitRecall:!!(recallOptions.query||recallOptions.bootstrap),planningOnly:!executing});
+      const bootstrap=!!recallOptions.bootstrap||offer.bootstrap;
+      const usesRecall=!!(recallOptions.query||bootstrap);
       if(usesRecall){
-        const recalled=await measureConnector('memory',recallOptions.bootstrap?'bootstrap':'recall',()=>recallForPlanning(recallOptions.query??classificationRequest,{
-          bootstrap:recallOptions.bootstrap,maxBytes:remainingRecallBytes,
+        const recalled=await measureConnector('memory',bootstrap?'bootstrap':'recall',()=>recallForPlanning(recallOptions.query??classificationRequest,{
+          bootstrap,maxBytes:remainingRecallBytes,
           ...memoryOptions,
           onQuality:quality=>{ports.diagnostic('Your Gear memory quality: '+JSON.stringify(quality)+'\n');},
           onCleanupUncertain:()=>{state.journalUncertain=true;state.lifecycle?.markCleanupFailure();observe(observer,{kind:'connector-phase',connector:'memory',phase:'cleanup-uncertain'});},
@@ -674,7 +747,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const plan = await reason(state,'planner',async()=>{
         if(recall)assertRecallScope({cwd,agentDir},recall);
         if(documents)assertDocumentScope({cwd,agentDir},documents);
-        const session=await createPlannerSession({ cwd, agentDir, modelRuntime, model: plannerModel });
+        const session=await createPlannerSession({ cwd, agentDir, modelRuntime, model: plannerModel },recall,documents);
         try{
           if(recall)assertRecallScope({cwd,agentDir},recall);
           if(documents)assertDocumentScope({cwd,agentDir},documents);
@@ -689,8 +762,8 @@ async function main(controller: AbortController, state: CliState, args: readonly
         const afterPlanning=state.budget.summary();
         const evaluation=planningEvaluation({
           request:classificationRequest,contextDigest:context.digest,assessment,
-          environment:{classifier:[model.provider,model.id,config.authMode],planner:[plannerModel.provider,plannerModel.id,plannerConfig.authMode],system:PLANNER_SYSTEM_PROMPT,contextPolicy,
-            limits:[process.env.YOUR_GEAR_TIMEOUT_MS??null,afterPlanning.timeoutMs,afterPlanning.maxAttempts,afterPlanning.maxRetries,afterPlanning.retryBaseMs,afterPlanning.retryCapMs,afterPlanning.maxReportedTokens]},
+          environment:{classifier:[model.provider,model.id,config.authMode],planner:[plannerModel.provider,plannerModel.id,plannerConfig.authMode],system:PLANNER_SYSTEM_PROMPT,compositionVersion:1,contextPolicy,
+            limits:[state.runtimeEnv.YOUR_GEAR_TIMEOUT_MS??null,afterPlanning.timeoutMs,afterPlanning.maxAttempts,afterPlanning.maxRetries,afterPlanning.retryBaseMs,afterPlanning.retryCapMs,afterPlanning.maxReportedTokens]},
           verificationTests,inputDigest:plan.inputDigest,planDigest:plan.digest,recallStatus,localBytes:context.bytes,
           recallBytes:recall?.bytes??0,criteria:plan.acceptanceCriteria.length,unknowns:plan.unknowns.length,
           before:beforePlanning,after:afterPlanning,elapsedMs:performance.now()-planningStarted,
@@ -702,7 +775,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
       const planDecision = await reviewPlan(plan, ask, controller.signal);
       present({kind:'plan-decision',value:planDecision});
       journal?.record({ kind: 'plan', digest: plan.digest, version: plan.version, criteria: plan.acceptanceCriteria.length, decision: planDecision.status });
-      if (useMemory && journal && planDecision.status === 'approved') {
+      if ((useMemory || (checkpointOffer&&selectMemoryOffers({cwd,agentDir},'task',{interactive:true}).checkpoints)) && journal && planDecision.status === 'approved') {
         const { openWorkflowMemory } = await import('./memory/workflow-memory.ts');
         state.memory = await measureConnector('memory','workflow-open',()=>openWorkflowMemory(memoryOptions,journal,plan,context.entries.map(e=>e.path)),controller.signal,observer,r=>r?'returned':'degraded');
         await state.memory?.checkpoint('plan','Plan histórico aprobado; ninguna implementación confirmada en este checkpoint.');
@@ -821,6 +894,7 @@ async function main(controller: AbortController, state: CliState, args: readonly
   const result = await runDirectRequest(directRequest, { cwd, agentDir, modelRuntime, model }, {
     interactive: Boolean(ports.inputTTY && ports.outputTTY), signal: controller.signal, budget:state.budget,selectedModel:selectedModelIdentity(model,config.authMode),observeWorkflow:observer,
     approve: description => approve(description,binary('tool')),
+    onCleanupUncertain:()=>{state.journalUncertain=true;state.lifecycle?.markCleanupFailure();},
     output: text => { state.lifecycle?.markResponse(text); ports.output(text); },
     diagnostic: text => { ports.diagnostic(text); },
   });
@@ -832,14 +906,17 @@ async function main(controller: AbortController, state: CliState, args: readonly
 /** One invocation, one state/budget/controller. The host owns the terminal and signal listeners.
  * CLI and TUI use the identical routing, gates, model runtime, journal and cleanup. */
 export async function runApplication(args:readonly string[],host:ApplicationPorts,controller=new AbortController()):Promise<ApplicationResult>{
+  const managedSecrets=new Set<string>();
+  const scrub=(text:string)=>{for(const secret of managedSecrets)text=text.replaceAll(secret,'[REDACTED]');return text;};
   const ports:ApplicationPorts={...host,
     approve:async(description,signal,cancel,spec)=>!!host.inputTTY&&!!host.outputTTY&&!signal.aborted&&await host.approve(description,signal,cancel,spec)&&!signal.aborted,
     ask:async(description,signal,cancel,spec)=>host.inputTTY&&host.diagnosticTTY&&!signal.aborted?await host.ask(description,signal,cancel,spec):'',
     askSetup:async(description,signal,cancel)=>{if(!host.inputTTY||!host.outputTTY||!host.diagnosticTTY||signal.aborted)throw new Error('Setup requiere terminal interactiva.');return host.askSetup(description,signal,cancel);},
-    output:text=>{host.output(text);observeApplication(host.observe,{kind:'text',channel:'output',text});},
-    diagnostic:text=>{host.diagnostic(text);observeApplication(host.observe,{kind:'text',channel:'diagnostic',text});},
+    askSecret:host.askSecret?async(description,signal,cancel)=>{if(!host.inputTTY||!host.outputTTY||!host.diagnosticTTY||signal.aborted)throw new Error('Se requiere entrada secreta interactiva.');return host.askSecret!(description,signal,cancel);}:undefined,
+    output:text=>{text=scrub(text);host.output(text);observeApplication(host.observe,{kind:'text',channel:'output',text});},
+    diagnostic:text=>{text=scrub(text);host.diagnostic(text);observeApplication(host.observe,{kind:'text',channel:'diagnostic',text});},
   };
-  const workflowState:CliState={ports,exitCode:0};
+  const workflowState:CliState={ports,exitCode:0,runtimeEnv:{},managedSecrets};
   let stopDeadline=()=>{};
   let failureReported=false;
   let telemetryFailure:FailureCode|undefined;
@@ -847,12 +924,13 @@ export async function runApplication(args:readonly string[],host:ApplicationPort
   try{
     if(controller.signal.aborted)throw new GearFailure('cancelled','La ejecución fue cancelada.');
     if(args[0]!=='telemetry'&&!developerCommand(args)&&!(args.length===1&&['--help','-h','--version'].includes(args[0]))){
-      const enabled=process.env.YOUR_GEAR_TELEMETRY==='1';
-      if(enabled&&process.env.YOUR_GEAR_TELEMETRY_STORAGE==='1'){
+      workflowState.runtimeEnv=resolveRuntime(join(homedir(),'.your-gear'),process.env).env;
+      const enabled=workflowState.runtimeEnv.YOUR_GEAR_TELEMETRY==='1';
+      if(enabled&&workflowState.runtimeEnv.YOUR_GEAR_TELEMETRY_STORAGE==='1'){
         const warn=()=>{try{ports.diagnostic('Your Gear: almacenamiento de telemetría no disponible; continúa sin guardar más eventos.\n');}catch{/* observation only */}};
         try{
           const {createTelemetryStorage,readStorageLimits}=await import('./telemetry/storage.ts');
-          workflowState.telemetryStorage=createTelemetryStorage(join(homedir(),'.your-gear'),readStorageLimits(process.env),warn);
+          workflowState.telemetryStorage=createTelemetryStorage(join(homedir(),'.your-gear'),readStorageLimits(workflowState.runtimeEnv),warn);
         }catch{warn();}
       }
       if(enabled||host.observe)workflowState.telemetry=createTelemetry(invocationKind(args),event=>{
@@ -865,8 +943,8 @@ export async function runApplication(args:readonly string[],host:ApplicationPort
     }
   // Preserve standalone informational flags, independent of execution configuration.
   if (args[0]!=='telemetry' && !developerCommand(args) && !(args.length === 1 && ['--help','-h','--version'].includes(args[0]))) {
-    const timeout=readDeadlineMs(process.env.YOUR_GEAR_TIMEOUT_MS);
-    workflowState.budget=createOperationBudget(controller,readOperationLimits(process.env),text=>{ports.diagnostic(text);},event=>workflowState.telemetry?.operation(event));
+    const timeout=readDeadlineMs(workflowState.runtimeEnv.YOUR_GEAR_TIMEOUT_MS);
+    workflowState.budget=createOperationBudget(controller,readOperationLimits(workflowState.runtimeEnv),text=>{ports.diagnostic(text);},event=>workflowState.telemetry?.operation(event));
     stopDeadline=startDeadline(controller,timeout);
   }
   try { await main(controller,workflowState,args); }
@@ -879,7 +957,7 @@ export async function runApplication(args:readonly string[],host:ApplicationPort
   if (workflowState.request) workflowState.status = cancelled ? 'cancelled' : 'failed';
   try { workflowState.journal?.finish(cancelled ? 'cancelled' : 'failed'); }
   catch { workflowState.journalUncertain=true; workflowState.lifecycle?.markJournalUncertain(); ports.diagnostic('Your Gear: no se pudo cerrar el registro; revisar estado antes de retomar.\n'); }
-  ports.diagnostic(`Your Gear: ${error instanceof Error ? redactError(error.message) : 'Error inesperado.'}\n`);
+  ports.diagnostic(`Your Gear: ${error instanceof Error ? redactError(scrub(error.message)) : 'Error inesperado.'}\n`);
   ports.diagnostic(formatFailure(error,controller.signal));
   failureReported=true;
   workflowState.exitCode = controller.signal.aborted ? failureExitCode(controller.signal) : cancelled ? 130 : 1;

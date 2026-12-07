@@ -1,3 +1,4 @@
+import {assertTrustedStorageBinary,type StorageRelease} from '../components/storage-native.ts';
 import { currentMemoryDates } from './recall-quality.ts';
 import { GearFailure } from '../reliability/failure.ts';
 import { McpClient, StdioTransport } from '@earendil-works/pi-mcp';
@@ -91,13 +92,17 @@ export function createYtkProvider(config: Pick<MemoryConfig,'project'|'area'>, c
 }
 
 export function ytkArgs(config: MemoryConfig): string[] {
-  return ['mcp','--project',config.project,'--database',config.database,...(config.area ? ['--area',config.area] : [])];
+  return ['mcp',...(config.standalone?['--standalone']:[]),'--project',config.project,'--database',config.database,...(config.area ? ['--area',config.area] : [])];
 }
 
-/** This process belongs to the harness, not to an LLM tool registry. */
-export async function connectYtk(config: MemoryConfig, signal?: AbortSignal, allowWrites = false): Promise<MemoryProvider> {
+/** This process belongs to the harness, not to an LLM tool registry. The
+ * optional explicit pin is an internal test/composition port, never exposed
+ * via CLI, settings, environment or project configuration. Production uses
+ * the distributor-reviewed pins in storage-native. */
+export async function connectYtk(config: MemoryConfig, signal?: AbortSignal, allowWrites = false, release?:StorageRelease): Promise<MemoryProvider> {
   const deadline = () => AbortSignal.any([AbortSignal.timeout(10000),...(signal ? [signal] : [])]);
   if (signal?.aborted) throw new Error('Conexión de memoria cancelada.');
+  if(config.standalone)assertTrustedStorageBinary(config.command,release);
   const client = new McpClient({name:'your-gear',version:'0.0.0'});
   const transport = new StdioTransport({command:config.command,args:ytkArgs(config),cwd:config.cwd});
   const dispose = closeOnce(() => client.close());
