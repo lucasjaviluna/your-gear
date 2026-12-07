@@ -168,3 +168,22 @@ test('SDD planning includes explicit removal and rename operations in approved t
   if(!('plan' in result))assert.fail('missing plan');
   assert.equal(result.trace?.bindings.length,2);assert.equal(result.traceDecision?.digest,result.trace?.digest);
 });
+
+test('SDD historical context is bound to exact disclosed input, and revocation blocks model invocation',async t=>{
+  const f=fixture(t);
+  const entries=[{id:'history-a',type:'decision' as const,title:'Historical clue',content:'PRIVATE_HISTORY_MARKER'}];
+  const encoded=JSON.stringify(entries),recall={entries,bytes:Buffer.byteLength(encoded),digest:createHash('sha256').update(encoded).digest('hex'),scopeDigest:'a'.repeat(64),registrationDigest:'b'.repeat(64)};
+  let sent='',disclosed=false;
+  const result=await planOpenSpec({...f.options,recallForContext:async()=>recall,assertRecallCurrent:()=>{},
+    ask:async description=>{if(description.includes('Enviar al planificador SDD')){assert.match(description,/PRIVATE_HISTORY_MARKER/);disclosed=true;}return 's';},
+    complete:async(message,snapshot)=>{assert.equal(disclosed,true);assert.equal(snapshot,recall);sent=message;assert.deepEqual(JSON.parse(message).memoryRecall,entries);return JSON.stringify(draft);}
+  });
+  assert.equal(result.status,'planned');if(!('plan' in result))assert.fail('expected plan');
+  assert.equal(result.plan.inputDigest,createHash('sha256').update(sent).digest('hex'));
+  assert.equal(result.recall,recall);
+  let revoked=false;
+  await assert.rejects(planOpenSpec({...f.options,recallForContext:async()=>recall,assertRecallCurrent:()=>{if(revoked)throw Error('revoked');},
+    ask:async description=>{if(description.includes('Enviar al planificador SDD'))revoked=true;return 's';},
+    complete:async()=>assert.fail('revoked memory must not reach model')
+  }),/revoked/);
+});
