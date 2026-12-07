@@ -142,7 +142,9 @@ test('resilience and token settings expose all limits, inheritance, units and at
   assert.deepEqual(settingsArgs(pair,'inherit, 20000'),['config','retry-window','--inherit','20000']);
   assert.deepEqual(settingsArgs(pair,'--inherit'),['config','retry-window','--inherit','--inherit']);
   for(const value of ['0,2','100,60001','1','1,2,3','1; rm,2'])assert.throws(()=>settingsArgs(pair,value));
-  const report={runtime:[{key:'timeoutMs',value:5000,stored:10000,source:'environment',status:'valid',scope:'user',sensitivity:'non-secret',apply:'next-run'}]} as DoctorReport;
+  // This rendering test only supplies the runtime slice of the diagnostic report.
+  const runtimeFixture={runtime:[{key:'timeoutMs',value:5000,stored:10000,source:'environment',status:'valid',scope:'user',sensitivity:'non-secret',apply:'next-run'}]} satisfies Pick<DoctorReport,'runtime'>;
+  const report=runtimeFixture as unknown as DoctorReport;
   assert.equal(fieldValue(field('Resiliencia','runtime.timeoutMs'),report).value,'5000 ms');
   assert.equal(fieldValue(field('Resiliencia','runtime.timeoutMs'),report).stored,'10000 ms');
 });
