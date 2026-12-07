@@ -1,3 +1,4 @@
+import {resolveMemoryCapability} from './connectors/capabilities.ts';
 import {memoryOffers} from './connectors/policy.ts';
 import {assertRecallScope,assertRecallSnapshot,recallForPlanning,type RecallSnapshot} from './memory/recall.ts';
 import {assertDocumentSnapshot,type DocumentSnapshot} from './rag/context.ts';
@@ -25,9 +26,10 @@ export type MemoryRoute='direct'|'task'|'sdd';
  * Direct persisted/continued sessions never receive historical context from YTK. */
 export function selectMemoryOffers(location:Location,route:MemoryRoute,options:{interactive:boolean;persisted?:boolean;documentSelected?:boolean;explicitRecall?:boolean;explicitCheckpoint?:boolean;planningOnly?:boolean}){
   const offers=memoryOffers(location.agentDir,location.cwd);
+  const eligible=(offers.bootstrap||offers.checkpoints)&&resolveMemoryCapability(location,'optional').resolution.outcome==='eligible';
   return Object.freeze({
-    bootstrap:options.interactive&&!options.persisted&&!options.documentSelected&&!options.explicitRecall&&offers.bootstrap,
-    checkpoints:options.interactive&&route!=='direct'&&!options.planningOnly&&offers.checkpoints,
+    bootstrap:options.interactive&&!options.persisted&&!options.documentSelected&&!options.explicitRecall&&eligible&&offers.bootstrap,
+    checkpoints:options.interactive&&route!=='direct'&&!options.planningOnly&&eligible&&offers.checkpoints,
     explicitCheckpoint:options.explicitCheckpoint===true,
   });
 }
