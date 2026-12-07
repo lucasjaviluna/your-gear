@@ -1,3 +1,6 @@
+import {composeSystemPrompt,directMemoryInput,selectMemoryOffers} from './capability-composition.ts';
+import {recallForPlanning,type RecallSnapshot,assertRecallScope} from './memory/recall.ts';
+import {MAX_RECALL_CONTEXT_BYTES} from './context-budget.ts';
 import { controlledPiRetrySettings } from './reliability/retry.ts';
 import {measureToolAuthorization,observeToolExecution,observe,measureConnector, type WorkflowObserver} from './telemetry/workflow-observation.ts';
 import type { SelectedModel } from './telemetry/model-identity.ts';
@@ -76,12 +79,25 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
       throw new Error('La configuración MCP cambió durante la aprobación.');
   }
   checkCancelled();
+  let recall:RecallSnapshot|undefined;
+  const location={cwd,agentDir};
+  if(selectMemoryOffers(location,'direct',{interactive:ports.interactive,persisted:request.mode!=='memory'}).bootstrap){
+    const result=await measureConnector('memory','bootstrap',()=>recallForPlanning(request.prompt,{
+      ...location,signal,bootstrap:true,audience:'direct',maxBytes:MAX_RECALL_CONTEXT_BYTES,
+      ask:async description=>await approve(description)?'s':'n',
+    }),signal,ports.observeWorkflow,r=>r.status);
+    if(result.status==='approved')recall=result.snapshot;
+    ports.diagnostic('Your Gear direct memory: '+JSON.stringify({status:result.status,...(recall?{count:recall.entries.length,bytes:recall.bytes,digest:recall.digest}:{})})+'\n');
+  }
+  if(recall)assertRecallScope(location,recall);
   const mcpTools = mcpServer ? mcpToolNames(mcpServer) : [];
   const tools = ['read', 'write', 'edit', 'bash', ...mcpTools];
   const settingsManager = SettingsManager.inMemory({ defaultTools: tools, retry: controlledPiRetrySettings(), cacheWarming:'off' });
   const authorize = createToolCallHandler(cwd, approve, mcpTools, signal);
   const loader = new DefaultResourceLoader({
     cwd, agentDir, settingsManager,
+    appendSystemPromptOverride:()=>recall?[composeSystemPrompt('','direct',{recall})]:[],
+    systemPromptOverride:()=>undefined,
     noExtensions: true, noSkills: true, noPromptTemplates: true,
     noThemes: true, noContextFiles: true, additionalSkillPaths: skillPath ? [skillPath] : [],
     extensionFactories: [...(mcpServer ? [controlledMcpExtension(mcpServer, agentDir)] : []), (pi) => { pi.on('tool_call', async (event) => {
@@ -122,7 +138,7 @@ async function executeDirect(request: DirectRequest, options: RuntimeOptions, po
     const prompt = async () => {
       checkCancelled();
       const generate = async () => {
-        await session.prompt(request.prompt);
+        await session.prompt(directMemoryInput(request.prompt,location,recall));
         checkCancelled();
         output.finish(session.getLastAssistantText());
       };
