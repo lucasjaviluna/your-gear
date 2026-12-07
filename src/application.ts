@@ -389,13 +389,23 @@ async function main(controller: AbortController, state: CliState, args: readonly
   }
   if(args[0]==='memory'&&args[1]==='capture'){
     const {parseCapture,captureMemory}=await import('./memory/capture.ts');
-    const input=parseCapture(args.slice(2));
     if(!ports.inputTTY||!ports.outputTTY||!ports.diagnosticTTY)throw new Error('La captura requiere terminal interactiva.');
+    let captureArgs=args.slice(2);
+    if(captureArgs.length===1&&captureArgs[0]==='--guided'){
+      const {requireCapability}=await import('./connectors/capabilities.ts');
+      requireCapability({cwd:process.cwd(),agentDir:join(homedir(),'.your-gear')},{kind:'memory',requirement:'required'});
+      const fields=['Tipo de nota: decision, discovery, pattern o preference. Esc cancela.','Título técnico breve (máx. 160 caracteres).','Contenido técnico breve sin secretos (máx. 1800 bytes).'];
+      const selected:string[]=[];
+      for(const field of fields){const answer=await ports.askSetup(field,controller.signal,()=>controller.abort());if(controller.signal.aborted||!answer.trim()){state.exitCode=1;return;}selected.push(answer);}
+      captureArgs=selected;
+    }
+    const input=parseCapture(captureArgs);
     ensureWorkspace(state,controller.signal);
     const result=await measureConnector('memory','capture',()=>captureMemory(input,{cwd:process.cwd(),agentDir:join(homedir(),'.your-gear'),signal:controller.signal,interactive:true,
       approve,
       onUncertain:()=>{state.journalUncertain=true;observe(observer,{kind:'connector-phase',connector:'memory',phase:'cleanup-uncertain'});},
     }),controller.signal,observer,r=>r.status);
+    present({kind:'memory-capture',value:result});
     ports.output(JSON.stringify(result)+'\n');
     if(result.status!=='stored')state.exitCode=1;
     return;
