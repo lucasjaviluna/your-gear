@@ -71,7 +71,10 @@ export async function probeCapability(location: Location, selection: CapabilityS
       let provider: MemoryProvider | undefined;
       await withConnectorLifecycle({
         signal: ports.signal, observe:observePhase,
-        start: async () => { provider = await connect(config, ports.signal); },
+        start: async () => {
+          if(JSON.stringify(resolveMemoryCapability(location,selection.requirement).config)!==JSON.stringify(config))throw new Error('Política de memoria modificada.');
+          provider = await connect(config, ports.signal);
+        },
         run: async () => {
           const matches=()=>JSON.stringify(resolveMemoryCapability(location,selection.requirement).config)===JSON.stringify(config);
           if(!matches())throw new Error('Política de memoria modificada.');
