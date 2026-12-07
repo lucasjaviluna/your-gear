@@ -395,13 +395,107 @@ async function transition(action:'update'|'rollback'|'migrate-copy'|'migrate-act
     return {status:action==='update'?'updated':'rolled-back',version:target.version,backup:backup.destination};
   }finally{lock.release();}
 }
+
+/** Activate a historical copy only by cloning it into a new active file.
+ * There is no automatic merge: later writes remain in the old DB and safety
+ * snapshot. Explicit rollback is a point-in-time fork, not deletion. */
+async function activateHistory(action:'activate-copy'|'rollback-data',p:Ports,pins:readonly StorageRelease[],
+  run:typeof runNativeStorage,releaseFor:(version:string)=>ApprovedRelease|undefined,install:Installer):Promise<MaintenanceResult>{
+  if(!pins.length)return blocked('Falta release YTK firmado aprobado.');
+  if(!p.interactive)return blocked('Activación requiere terminal interactiva.');
+  requireMemoryEnabled(p.agentDir,p.cwd);
+  const config=readMemoryRegistration(p.cwd,p.agentDir);
+  if(!config?.standalone)return blocked('Se requiere registro standalone; no se crea uno implícitamente.');
+  const prior=trustedStorageRelease(config.command,pins);
+  if(config.command!==trustedManaged(p.agentDir,prior))return blocked('Se requiere instalación administrada.');
+  const before=readConfigSnapshot(p.agentDir,'memory.json'),entries=registryEntries(before.raw),entry=validatedEntry(entries[config.cwd]);
+  const {root,folder}=backupFolder(p),rootId=directory(root,true),folderId=rootId?directory(folder,true):undefined;
+  if(!rootId||!folderId)return blocked('No hay copias de mantenimiento.');
+  if(realpathSync(folder)!==folder)throw fail();
+  const verify=()=>{
+    check(p);requireMemoryEnabled(p.agentDir,p.cwd);
+    const now=readConfigSnapshot(p.agentDir,'memory.json');
+    if(now.raw!==before.raw||now.dev!==before.dev||now.ino!==before.ino||
+      JSON.stringify(readMemoryRegistration(p.cwd,p.agentDir))!==JSON.stringify(config)||
+      !identity(directory(root,true),rootId)||!identity(directory(folder,true),folderId)||realpathSync(folder)!==folder)throw fail();
+    trustedManaged(p.agentDir,prior);
+    assertExclusiveDb(entries,config.cwd,config.database);
+  };
+  verify();
+  if(!await p.approve('Consultar nombres de copias locales del workspace para una recuperación explícita.'))return {status:'rejected'};
+  verify();
+  const choices=backupFiles(folder).filter(name=>action==='rollback-data'?name.startsWith('backup-'):name.startsWith('restore-')||name.startsWith('migrated-'));
+  if(!choices.length)return blocked('No hay copias del tipo solicitado.');
+  const name=await p.ask('Elegí el nombre exacto del snapshot histórico: '+JSON.stringify(choices));
+  verify();if(!choices.includes(name))return {status:'rejected'};
+  const source=join(folder,name);
+  if(pathKey(source)===pathKey(config.database))throw fail();
+  assertExclusiveDb(entries,config.cwd,source);
+  const sourceStamp=stableBytes(source);
+  const targets=pins.filter(pin=>action!=='rollback-data'||versionOrder(pin.version,prior.version)<=0);
+  const version=await p.ask('Elegí binario aprobado que pueda abrir esta copia SIN migraciones: '+JSON.stringify(targets.map(pin=>pin.version)));
+  verify();if(stableBytes(source)!==sourceStamp)throw fail();
+  const target=targets.find(pin=>pin.version===version);if(!target)return {status:'rejected'};
+  const command=managedCommand(p.agentDir,target);
+  if(!stat(command)){
+    const approval=releaseFor(version);
+    if(!approval||approval.version!==version)return blocked('No hay distribución firmada aprobada para el destino.');
+    const result=await install(p,approval);
+    verify();
+    if(result.status!=='installed')return {status:result.status==='rejected'?'rejected':'blocked',reason:'No se instaló el destino.'};
+  }
+  trustedManaged(p.agentDir,target);
+  if(!await p.approve('Detené todos los agentes y escritores externos antes de recuperar. La copia elegida puede ser histórica o contener datos de otros proyectos; verificá manualmente su procedencia y alcance. Las escrituras posteriores no se fusionan; se conserva la base actual y un backup de seguridad si existe. La copia seleccionada tampoco se modifica.'))return {status:'rejected'};
+  verify();
+  const stamp=currentStamp(config.database);
+  const assertStable=()=>{
+    verify();trustedManaged(p.agentDir,target);assertExclusiveDb(entries,config.cwd,source);
+    if(stableBytes(source)!==sourceStamp||currentStamp(config.database)!==stamp)throw new Error('Cambió una base durante la recuperación; no activar. Revisá y repetí con escritores detenidos.');
+  };
+  assertStable();
+  let safety:string|undefined,safetyStamp:string|undefined;
+  if(stamp!==null){
+    const result=await snapshot('backup',p,prior,run);
+    if(result.status!=='backed-up'||!result.destination)return result;
+    safety=result.destination;safetyStamp=stableBytes(safety);
+  }
+  assertStable();
+  const lock=acquireWorkspaceLock(config.cwd,p.agentDir,p.signal);
+  try{
+    const assertReady=()=>{assertStable();if(safety&&stableBytes(safety)!==safetyStamp)throw fail();};
+    assertReady();
+    const destination=join(folder,'active-'+randomUUID()+'.sqlite');
+    if(!await p.approve('Crear una base nueva desde la copia histórica seleccionada. No se sobrescribe ningún archivo.\n'+JSON.stringify({source,destination,version,project:config.project,area:config.area??null})))return {status:'rejected'};
+    assertReady();missing(destination);
+    const selection={project:config.project,database:source,...(config.area?{area:config.area}:{})};
+    const raw=await run(command,config.cwd,['storage-backup','--project',config.project,'--database',source,'--to',destination,
+      ...(config.area?['--area',config.area]:[]),'--json','--confirm'],p.signal);
+    assertReady();parseSnapshotResult(raw,selection,destination,'storage-backup','backed-up');
+    const candidate=stableBytes(destination);
+    const verifyCandidate=()=>{assertReady();if(stableBytes(destination)!==candidate)throw fail();assertExclusiveDb(entries,config.cwd,source,destination,config.database);};
+    verifyCandidate();
+    const migrated={...selection,database:destination};
+    const report=await run(command,config.cwd,storageArgs(migrated,'doctor','reuse'),p.signal);
+    verifyCandidate();parseStorageReport(report,migrated,'doctor','reuse');
+    const next={...entry,command,database:destination};
+    if(!await p.approve('ACTIVAR COPIA HISTÓRICA: aceptás que los cambios posteriores no estarán en la nueva base activa. No se pierden archivos: la base anterior, su backup si existe y la copia histórica se conservan. Si falta la base anterior, no hay backup actual posible. No inicia MCP.\n'+
+      JSON.stringify({before:entry,after:next,source,backup:safety??null},null,2)))return {status:'rejected'};
+    verifyCandidate();
+    const receipt=journal(p,entry,next,action,verifyCandidate,{source,backup:safety??null});
+    publishMemoryRegistry(p.agentDir,before,registryRaw({...entries,[config.cwd]:next}),verifyCandidate);
+    return {status:action==='rollback-data'?'data-rolled-back':'activated',destination,version,backup:safety,receipt};
+  }finally{lock.release();}
+}
+
 export async function maintainYtk(action:MaintenanceAction,p:Ports,pin:StorageRelease|undefined=approvedStorageRelease(),run=runNativeStorage,
   releases:readonly StorageRelease[]=approvedStorageReleases(),releaseFor=approvedYtkRelease,install:Installer=installYtk):Promise<MaintenanceResult>{
   check(p);
   const pins=compatiblePins(releases);
   if(action==='check-updates')return {status:'checked',versions:pins.map(x=>x.version),
     reason:pins.length?'Versiones aprobadas en catálogo local; disponibilidad remota no comprobada.':'Catálogo local '+ytkCatalog().version+'; actualizaciones remotas no consultadas; no hay destino aprobado.'};
-  if(action==='update'||action==='rollback'||action==='migrate-copy')return transition(action,p,pins,run,releaseFor,install);
+  if(action==='detach')return detach(p);
+  if(action==='update'||action==='rollback'||action==='migrate-copy'||action==='migrate-activate')return transition(action,p,pins,run,releaseFor,install);
+  if(action==='activate-copy'||action==='rollback-data')return activateHistory(action,p,pins,run,releaseFor,install);
   if(!pin||pin.platform!==process.platform||pin.arch!==process.arch)return blocked('Falta release firmado aprobado con contrato de mantenimiento.');
   if(action==='uninstall'){
     if(pins.length>1){
