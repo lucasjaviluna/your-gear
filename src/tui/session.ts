@@ -58,6 +58,16 @@ export function parseLaunch(args:readonly string[]):Launch{
   if(mode==='auto'&&(seen.has('--openspec-script')||seen.has('--change')||writes)&&!(seen.has('--openspec-script')&&seen.has('--change')&&writes&&files&&tests))throw usage();
   return Object.freeze({mode,prefix:Object.freeze(prefix),preview:false});
 }
+/** User preference is applied only to bare interactive TUI launches. Explicit
+ * CLI arguments are never rewritten and task/SDD scopes are never persisted. */
+export function preferredLaunch(launch:Launch,args:readonly string[],route:unknown):Launch{
+  if(launch.preview||args.length)return launch;
+  return route==='auto'||route==='plan'?parseLaunch(['--'+route]):launch;
+}
+export function preferredWindowIndex(value:unknown):number{
+  const index=windows.findIndex(days=>days===null?value==='all':String(days)===value);
+  return index<0?0:index;
+}
 export function promptArgs(launch:Launch,prompt:string){
   if(!prompt.trim()||prompt.length>MAX_PROMPT)throw new Error('Solicitud vacía o demasiado extensa.');
   return [...launch.prefix,'--',prompt];
@@ -153,7 +163,7 @@ export class TuiSession{
   assessment?:Payload<'assessment'>;route?:Payload<'route'>;plan?:Payload<'plan'>;planDecision?:Payload<'plan-decision'>;
   execution?:Payload<'execution'>;tests:Payload<'test'>[]=[];verification?:Payload<'verification'>;
   history:Payload<'history'>=[];historyIndex=0;workflow?:Payload<'workflow'>;reconciliation?:Payload<'reconciliation'>;
-  metrics?:Payload<'metrics'>;windowIndex=0;doctor?:Payload<'doctor'>;draft?:RecoveryDraft;preferencesEditing=false;exportEditing=false;showDiagnostics=false;
+  metrics?:Payload<'metrics'>;windowIndex=0;metricsTraceIndex=0;metricsDetail=false;doctor?:Payload<'doctor'>;draft?:RecoveryDraft;preferencesEditing=false;exportEditing=false;showDiagnostics=false;
   settingsCenter?:SettingsCenter;settingsError='';wizard?:WizardState;
   componentPhase?:Payload<'component-phase'>;componentInstall?:Payload<'component-install'>;
   componentRegistration?:Payload<'component-registration'>;
@@ -169,9 +179,9 @@ export class TuiSession{
   readonly launch:Launch;
   private readonly run:Run;
   private readonly changed:()=>void;
-  constructor(launch:Launch,run:Run,changed:()=>void=()=>{}){
+  constructor(launch:Launch,run:Run,changed:()=>void=()=>{},metricsWindow?:string){
     this.launch=Object.freeze({...launch,prefix:Object.freeze([...launch.prefix])});
-    this.run=run;this.changed=changed;
+    this.run=run;this.changed=changed;this.windowIndex=preferredWindowIndex(metricsWindow);
   }
   private notify(){try{this.changed();}catch{/* presentation only */}}
   selectNext(delta=1){
@@ -245,18 +255,31 @@ export class TuiSession{
     if(this.active||this.gate||this.closed)return;
     if(this.draft||this.preferencesEditing||this.exportEditing||this.settingsCenter?.editor)return;
     if(this.view==='history'){this.history=[];this.historyIndex=0;this.workflow=undefined;this.reconciliation=undefined;return this.query(['workflows'],'history');}
-    if(this.view==='metrics'){this.metrics=undefined;return this.query(['telemetry','report',...this.windowArgs()],'metrics');}
+    if(this.view==='metrics'){this.metrics=undefined;this.metricsDetail=false;this.metricsTraceIndex=0;return this.query(['telemetry','report',...this.windowArgs()],'metrics');}
     if(this.view==='settings'){this.settingsError='';this.doctor=undefined;return this.query(['doctor','--json'],'settings');}
     this.setNotice('No hay consulta local para esta vista.');
   }
   private query(args:readonly string[],view:View){this.queries[view]=empty();return this.begin(args,view);}
   private windowArgs(){const days=windows[this.windowIndex];return days===null?[]:['--days',String(days)];}
   cycleWindow(){if(this.closed||this.active||this.gate||this.view!=='metrics')return;this.windowIndex=(this.windowIndex+1)%windows.length;return this.refresh();}
+  moveMetricsTrace(delta:number){
+    if(this.closed||this.active||this.gate||this.view!=='metrics'||this.metricsDetail||this.exportEditing)return;
+    const rows=this.metrics?.report?.traces??[];
+    if(!rows.length)return;
+    this.metricsTraceIndex=Math.max(0,Math.min(rows.length-1,this.metricsTraceIndex+delta));this.notify();
+  }
+  inspectMetricsTrace(){
+    if(this.closed||this.active||this.gate||this.view!=='metrics'||this.metricsDetail||this.exportEditing)return;
+    const row=this.metrics?.report?.traces[this.metricsTraceIndex];
+    if(!row||!uuid(row.runId))return;
+    this.metricsDetail=true;this.metrics=undefined;
+    return this.query(['telemetry','show',row.runId],'metrics');
+  }
   exportMetrics(format:'json'|'otlp'){
-    if(this.closed||this.active||this.gate||this.view!=='metrics')return;
+    if(this.closed||this.active||this.gate||this.view!=='metrics'||this.metricsDetail||this.exportEditing)return;
     this.metrics=undefined;return this.query(['telemetry','export',format,...this.windowArgs()],'metrics');
   }
-  editEndpoint(){if(!this.closed&&!this.active&&!this.gate&&this.view==='metrics'){this.exportEditing=true;this.notify();}}
+  editEndpoint(){if(!this.closed&&!this.active&&!this.gate&&this.view==='metrics'&&!this.metricsDetail){this.exportEditing=true;this.notify();}}
   sendMetrics(endpoint:string){
     if(this.closed||this.active||!this.exportEditing)return;
     if(!endpoint.trim()||endpoint.length>512||safeText(endpoint)!==endpoint){this.setNotice('Destino OTLP inválido.');return;}
