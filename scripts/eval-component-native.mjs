@@ -46,7 +46,8 @@ try{
   const {installYtk,approvedYtkRelease}=await load('components/install.js');
   const {maintainYtk}=await load('components/lifecycle.js');
   const {registerYtk}=await load('components/memory-registration.js');
-  const {approvedStorageReleases}=await load('components/storage-native.js');
+  const {approvedStorageReleases,runNativeStorage}=await load('components/storage-native.js');
+  const {canonicalStorageParent}=await load('components/storage-path.js');
   const {extractYtkBinary}=await load('components/release-archive.js');
   const {readMemoryConfig}=await load('memory/config.js');
   const {memoryWorkspaceKey}=await load('connectors/policy.js');
@@ -99,7 +100,16 @@ try{
 
   phase='native-registration';
   const database=join(agentDir,'memory.sqlite'),project='gear-native-pilot',area='integration';
-  const registration=await registerYtk({...ports,ask:ask('create','',project,database,area)},pins[0]);
+  assert.equal(canonicalStorageParent(agentDir),agentDir);
+  // Deliberately give Windows a lower-case drive letter. Gear must normalize
+  // BEFORE approval and the native report must still match byte for byte.
+  const suppliedDatabase=process.platform==='win32'?database.replace(/^[A-Z]:/,drive=>drive.toLowerCase()):database;
+  const registration=await registerYtk({...ports,ask:ask('create','',project,suppliedDatabase,area)},pins[0],async(command,work,args,signal)=>{
+    const raw=await runNativeStorage(command,work,args,signal);
+    const report=JSON.parse(raw),approved=args[args.indexOf('--database')+1];
+    assert.equal(report.database,approved,'Native storage report must return the exact approved database path (isolated fixture)');
+    return raw;
+  });
   assert.equal(registration.status,'registered');
   let config=readMemoryConfig(cwd,agentDir);
   assert.ok(config?.standalone);assert.equal(config.database,database);
