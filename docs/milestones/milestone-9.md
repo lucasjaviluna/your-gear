@@ -737,3 +737,20 @@ Settings → Agent Memory → Mantenimiento YTK, omit por defecto; acciones chec
 F integrado (#90, CI 47746450803 verde). Job native-component construye YTK desde commit exacto a2f5d263d7370c5f251348c1bf2168186f2a3030, firma dos paquetes de fixture con clave descartable y verifica/extracción/publicación local vía servicios del tarball Gear instalado. SQLite y MCP reales: registro, sesión y recuperación, scope, suspensión/reactivación, backup/restore, update/rollback, migración aislada, cutover sobre DB de fixture elegible, rollback histórico, detach/reattach y retiro protegido. No credenciales de modelo ni releases públicos; transporte de assets local y pins internos inyectados para integración, no cambios en política de confianza productiva. Las dos etiquetas empaquetan el mismo código y no acreditan cambios históricos de esquema. CI del PR pendiente; exigir tres targets soportados, no skip.
 
 Guía [Component Manager acceptance](../component-manager-acceptance.md) define preparación de releases firmados y pins independientes, matriz de 14 casos desde TUI instalada, evidencia sin secretos y límites de operación. Readiness ahora exige component-native-fixture, ytk-release-trust y component-manager-pilot por separado; no sustituir uno por otro. No se generó tag, release ni aprobación productiva. Falta CI de este corte y evidencia humana con candidato final de 9.D.9; G permanece abierto, 9.D.6 es siguiente incremento de desarrollo.
+
+#### 9.D.6 — Configuración de resiliencia y consumo desde Settings
+
+#91 integrado y CI 47752242459 verde en las tres plataformas. G conserva pendiente evidencia de distribución aprobada y piloto humano. La edición individual de los siete límites ya existía en 9.D.1/2; este incremento completa el recorrido con unidades y edición conjunta de backoff sin estados intermedios inválidos.
+
+| Campo | Unidad y rango | Herencia/default |
+|---|---|---|
+| timeoutMs | 1–86400000 ms | Sin deadline total |
+| operationTimeoutMs | 1–86400000 ms | Sin deadline por modelo |
+| maxModelAttempts | 1–1000 intentos SDK | Sin presupuesto explícito |
+| maxRetries | 0–5 intentos adicionales compartidos de razonamiento elegible | 0 |
+| retryBaseMs / retryCapMs | 1–60000 ms; base <= tope | 500 / 5000 ms |
+| maxReportedTokens | 1–99999999 tokens reportados | Sin presupuesto explícito |
+
+Settings → Resiliencia y Tokens, Enter edita, F8 hereda, Esc cancela. Mostrar valor efectivo, unidad, fuente, guardado y prevalencia de entorno. Nueva ventana de reintentos acepta base,tope (ej. 10000,20000) o inherit por valor; F8 hereda ambos; comando tipado config retry-window BASE CAP. Se valida par final y se usa una sola aprobación de antes/después y una escritura atómica del servicio existente. No se copia override al archivo. El resolver marca las dos filas inválidas ante conflicto efectivo base > tope y Doctor bloquea ejecución mediante parser existente, indicando corrección de override si corresponde. Guardado puede seguir siendo válido aunque entorno lo contradiga; informar, no cambiar entorno ni repararlo silenciosamente. No se modifica un run activo: próxima invocación. Deadline total incluye gates; timeout de modelo cooperativo; reintentos únicamente classifier/planner/verifier elegibles sin herramientas, no direct/executor ni replay. Presupuesto compartido de intentos y tokens reportados; uso desconocido con límite activo cancela; no es límite duro de costo, cuota de proveedor o facturación. No se añaden opciones de proyecto ni políticas nuevas.
+
+Pruebas: pares que requieren cambio simultáneo, herencia, límites, override inválido, rechazo, concurrencia, intents tipados y unidades. CI pendiente. Para piloto final: editar desde TUI, reiniciar/verificar guardado y fuente, usar tareas con/sin SDD, medir intentos/tiempo/tokens reportados y desconocidos, provocar deadline/presupuesto/rechazo en fixture, confirmar cancelación y no replay, restaurar preferencias iniciales. Próximo desarrollo 9.D.7.
