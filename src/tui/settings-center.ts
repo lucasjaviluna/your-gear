@@ -9,7 +9,7 @@ import type {DoctorReport} from '../developer/doctor.ts';
 type Descriptor=ReturnType<typeof configurationSchema>['entries'][number];
 const descriptors=configurationSchema().entries;
 export const sections=[
-  {label:'General',ids:['external.term','external.piTuiLog','execution.tui']},
+  {label:'General',ids:['external.term','external.piTuiLog','execution.tui','preferences.portable']},
   {label:'Autenticación',ids:['auth.mode','auth.apiKey','auth.pi','auth.provider']},
   {label:'Modelos',ids:descriptors.filter(e=>e.group==='models').map(e=>e.id)},
   {label:'MCP',ids:['connector.mcp','connector.mcpServers','registry.mcp','execution.tools']},
@@ -23,12 +23,13 @@ export const sections=[
   {label:'Apariencia',ids:['runtime.tuiTitle','runtime.tuiColor','external.noColor']},
   {label:'Diagnóstico',ids:[]},
 ] as const;
-export type SettingsField=Descriptor&{server?:string};
+export type SettingsField=Descriptor&{server?:string;targetScope?:'project'};
 export type SettingsEditor={field:SettingsField;choices:readonly string[];index:number;initial:string};
 export type SettingsCenter={section:number;field:number;editor?:SettingsEditor};
 export function settingsFields(section:number,report?:DoctorReport):SettingsField[]{
   const selected=sections[section];if(!selected)return [];
   const fields:SettingsField[]=selected.ids.flatMap(id=>descriptors.filter(e=>e.id===id));
+  if(selected.label==='Modelos')fields.push(...fields.map(f=>({...f,label:'Proyecto · '+f.label,targetScope:'project' as const})));
   if(selected.label==='MCP'){
     const template=descriptors.find(e=>e.id==='connector.mcpServers')!;
     const names=[...new Set([...(report?.connectors?.mcp.servers??[]).map(r=>r.name),...(report?.connectorPolicy??[]).flatMap(r=>r.server?[r.server]:[])])].filter(name=>connectorIdentifier(name)&&name.length<=64).sort().slice(0,128);
@@ -40,6 +41,7 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   const unknown={value:'No consultado',source:field.source};
   if(!report)return unknown;
   const id=field.id;
+  const storedSettings=field.targetScope==='project'?report.settings?.projectStored:report.settings?.stored;
   if(id==='runtime.retryWindow'){
     const base=report.runtime?.find(r=>r.key==='retryBaseMs'),cap=report.runtime?.find(r=>r.key==='retryCapMs');
     if(!base||!cap)return unknown;
@@ -55,19 +57,19 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   if(id==='auth.provider'){const a=report.settings?.authentication;return a?{value:a.boundProvider??'Sin vínculo API',stored:a.boundProvider??'Sin vínculo API',source:'user binding'}:unknown;}
   if(id.startsWith('provider.')){
     const role=report.settings?.roles.find(r=>r.role===id.slice(9));if(!role)return unknown;
-    const saved=report.settings?.stored?.roleProviders?.find(r=>r.role===role.role)?.value;
-    return {value:role.restriction??(role.restriction===null?'Heredado':'Inválido'),source:role.restrictionSource??field.source,stored:saved===null?'Heredado':saved??'No disponible',override:role.restrictionSource==='project-role'};
+    const saved=storedSettings?.roleProviders?.find(r=>r.role===role.role)?.value;
+    return {value:role.restriction??(role.restriction===null?'Heredado':'Inválido'),source:role.restrictionSource??field.source,stored:saved===null?'Heredado':saved??'No disponible',override:field.targetScope!=='project'&&role.restrictionSource==='project-role'};
   }
   if(id==='provider'||id.startsWith('model.')){
     const role=report.settings?.roles.find(r=>r.role===(id==='provider'?'default':id.slice(6)));
     if(!role)return unknown;
-    const stored=report.settings?.stored;
+    const stored=storedSettings;
     const saved=id==='provider'?stored?.provider:stored?.models.find(r=>r.role===role.role)?.value;
     const info={stored:saved===null?'Heredado':saved??'No disponible'};
     // Preserve candidate and source even if authentication or a role restriction blocks execution.
     if(role.status==='error'&&(id==='provider'?role.provider===undefined:role.model===undefined))return {value:'Inválido',source:field.source,...info};
     const source=id==='provider'?role.providerSource:role.modelSource;
-    return {value:(id==='provider'?role.provider:role.model)??(id==='provider'?'Desconocido':'Automático'),source:source??field.source,...info,override:source?.startsWith('environment')||source?.startsWith('project')};
+    return {value:(id==='provider'?role.provider:role.model)??(id==='provider'?'Desconocido':'Automático'),source:source??field.source,...info,override:source?.startsWith('environment')||field.targetScope!=='project'&&source?.startsWith('project')};
   }
   if(id==='auth.mode'){const a=report.settings?.authentication;return a?{value:a.mode,source:a.source,stored:a.stored??'Heredado',override:a.source==='environment'}:unknown;}
   if(id==='auth.apiKey'){const a=report.settings;return {value:a?.apiKeyConfigured?'Entorno (no verificada)':a?.credentialStore?.backend?'Almacén no consultado':'Sin credencial de entorno',source:a?.apiKeyConfigured?'environment':a?.credentialStore?.backend??'Entorno / almacén no disponible'};}
@@ -90,12 +92,13 @@ export function fieldValue(field:SettingsField,report?:DoctorReport):{value:stri
   return unknown;
 }
 export function canEdit(field:SettingsField){
-  return field.editor==='component'||field.editor==='credential'||field.editor==='auth-provider'||field.editor==='role-provider'||field.editor==='auth'||field.editor==='runtime'||field.editor==='runtime-pair'||field.editor==='model'||field.editor==='provider'||field.editor==='connector'&&(field.kind==='boolean');
+  return field.editor==='portable'||field.editor==='component'||field.editor==='credential'||field.editor==='auth-provider'||field.editor==='role-provider'||field.editor==='auth'||field.editor==='runtime'||field.editor==='runtime-pair'||field.editor==='model'||field.editor==='provider'||field.editor==='connector'&&(field.kind==='boolean');
 }
 export function canInherit(field:SettingsField){return field.editor==='provider'||field.editor==='role-provider'||field.editor==='auth'||field.editor==='runtime'||field.editor==='runtime-pair'||field.editor==='model'||field.editor==='connector'&&field.kind==='boolean';}
 export function createSettingsEditor(field:SettingsField,report?:DoctorReport):SettingsEditor|undefined{
   if(!canEdit(field))return undefined;
   let choices:readonly string[]=[];
+  if(field.editor==='portable')choices=['omit','export','preview','import'];
   if(field.editor==='component')choices=field.id==='component.registration'?['omit','configure','probe']:field.id==='component.capture'?['omit','capture']:field.id==='component.maintenance'?['omit','check-updates','backup','list-backups','restore','update','rollback','migrate-copy','migrate-activate','activate-copy','rollback-data','detach','reattach','uninstall']:['omit','install'];
   if(field.editor==='credential')choices=['check','set','remove'];
   if(field.editor==='auth')choices=['pi-subscription','api-key','--inherit'];
@@ -108,6 +111,7 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
   if(field.editor==='model'&&report?.availableModels?.length)choices=['--inherit',...report.availableModels.filter(m=>safeLabel(m))];
   // Start with the user's saved preference, never copy an override into a file.
   const info=fieldValue(field,report);
+  const storedSettings=field.targetScope==='project'?report?.settings?.projectStored:report?.settings?.stored;
   let saved:string|null|undefined;
   if(field.editor==='runtime-pair')saved=info.stored??'inherit,inherit';
   else if(field.editor==='runtime'){
@@ -115,9 +119,9 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
     if(row)saved=row.stored===undefined?null:String(row.stored);
   }else if(field.editor==='auth')saved=report?.settings?.authentication?.stored;
   else if(field.editor==='auth-provider')saved=auth?.boundProvider;
-  else if(field.editor==='provider')saved=report?.settings?.stored?.provider;
-  else if(field.editor==='role-provider')saved=report?.settings?.stored?.roleProviders?.find(r=>r.role===field.id.slice(9))?.value;
-  else if(field.editor==='model')saved=report?.settings?.stored?.models.find(r=>r.role===field.id.slice(6))?.value;
+  else if(field.editor==='provider')saved=storedSettings?.provider;
+  else if(field.editor==='role-provider')saved=storedSettings?.roleProviders?.find(r=>r.role===field.id.slice(9))?.value;
+  else if(field.editor==='model')saved=storedSettings?.models.find(r=>r.role===field.id.slice(6))?.value;
   else if(field.editor==='connector'){
     const offer=field.id==='connector.memoryBootstrap'?'bootstrap':field.id==='connector.memoryCheckpoints'?'checkpoints':undefined;
     const row=report?.connectorPolicy?.find(r=>r.kind===(field.server?'mcp':field.id==='connector.memoryWorkspace'||offer?'memory':field.id.slice('connector.'.length))&&r.server===field.server&&Boolean(r.workspace)===(field.id==='connector.memoryWorkspace')&&r.offer===offer);
@@ -133,6 +137,10 @@ export function createSettingsEditor(field:SettingsField,report?:DoctorReport):S
 export function settingsArgs(field:SettingsField,value:string):string[]{
   if(!canEdit(field))throw new Error('Opción no editable todavía.');
   if(value==='--inherit'&&!canInherit(field))throw new Error('Esta opción no admite herencia.');
+  if(field.editor==='portable'){
+    if(field.id!=='preferences.portable'||!['export','preview','import'].includes(value))throw new Error('Acción de portabilidad inválida.');
+    return ['config','portable',value];
+  }
   if(field.editor==='component'){
     if(field.id==='component.maintenance'&&['check-updates','backup','list-backups','restore','update','rollback','migrate-copy','migrate-activate','activate-copy','rollback-data','detach','reattach','uninstall'].includes(value))return ['component',value,'ytk-memory'];
     if(field.id==='component.capture'&&value==='capture')return ['memory','capture','--guided'];
@@ -173,14 +181,14 @@ export function settingsArgs(field:SettingsField,value:string):string[]{
   }
   if(field.editor==='provider'||field.editor==='role-provider'){
     if(value!=='--inherit'&&!validAuthProvider(value))throw new Error('Identificador de proveedor inválido.');
-    if(field.editor==='provider')return ['config','provider',value];
+    if(field.editor==='provider')return ['config',...(field.targetScope==='project'?['project']:[]),'provider',value];
     const role=field.id.slice(9);if(role==='default'||!modelRoles.some(r=>r===role))throw new Error('Rol inválido.');
-    return ['config','role-provider',role,value];
+    return ['config',...(field.targetScope==='project'?['project']:[]),'role-provider',role,value];
   }
   if(field.editor==='model'){
     const role=field.id.slice(6);
     if(!modelRoles.some(r=>r===role)||value!=='--inherit'&&!safeLabel(value))throw new Error('Identificador de modelo inválido.');
-    return ['config','model',role,value];
+    return ['config',...(field.targetScope==='project'?['project']:[]),'model',role,value];
   }
   if(['connector.memoryBootstrap','connector.memoryCheckpoints'].includes(field.id)&&['on','off','--inherit'].includes(value))return ['config','connector',field.id.slice('connector.'.length),value];
   if(field.id==='connector.memoryWorkspace'&&['on','off','--inherit'].includes(value))return ['config','connector','memory',value,'--workspace'];
