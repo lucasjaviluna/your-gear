@@ -1,7 +1,7 @@
 import {closeSync,constants,fstatSync,fsyncSync,linkSync,lstatSync,openSync,readSync,realpathSync,unlinkSync,writeFileSync} from 'node:fs';
 import {dirname,isAbsolute,join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {modelRoles,readSettingsSources,resolveProviderPreference,resolveRoleProviderRestriction,type FileSettings,type ModelRole} from '../config.ts';
+import {modelRoles,resolveProviderPreference,resolveRoleProviderRestriction,type FileSettings,type ModelRole} from '../config.ts';
 import {readAuthPreference,resolveAuthPreference,assertAuthProvider,validAuthProvider} from '../configuration/authentication.ts';
 import {parseRuntimeFile,runtimeSchema,type RuntimeFile,type RuntimeKey} from '../configuration/runtime-settings.ts';
 import {directory,readConfigSnapshot,fail,MAX_BYTES,type Snapshot} from '../configuration/file.ts';
@@ -33,7 +33,10 @@ export function editScopedRole(settings:FileSettings,role:ModelRole,value:string
 function scopeTarget(p:Ports,scope:Scope){
   if(scope==='user')return {agentDir:p.agentDir,projectCwd:undefined};
   const projectCwd=realpathSync(p.cwd);
-  return {agentDir:join(projectCwd,'.your-gear'),projectCwd};
+  const agentDir=join(projectCwd,'.your-gear');
+  const key=(path:string)=>process.platform==='win32'?path.toLowerCase():path;
+  if(key(agentDir)===key(p.agentDir))throw new Error('Ámbito de proyecto coincide con el directorio de usuario.');
+  return {agentDir,projectCwd};
 }
 /** Project edits cannot select another authenticated account. Validate both
  * stored and effective provider restrictions (without model calls). */
@@ -49,9 +52,10 @@ export async function editProjectPreference(p:Ports,args:readonly string[]){
     // Do not depend on an environment provider override to authorize stored selections.
     const provider=resolveProviderPreference({},user,next).value;
     const mode=resolveAuthPreference({},auth).mode;
+    const effective=resolveProviderPreference(p.env,user,next).value,effectiveMode=resolveAuthPreference(p.env,auth).mode;
+    if(mode==='invalid'||effectiveMode==='invalid'||mode==='pi-subscription'&&provider!=='openai'||effectiveMode==='pi-subscription'&&effective!=='openai')throw new Error('Proveedor incompatible con autenticación autorizada.');
     assertAuthProvider(auth,mode,provider);
-    const effective=resolveProviderPreference(p.env,user,next).value;
-    assertAuthProvider(auth,resolveAuthPreference(p.env,auth).mode,effective);
+    assertAuthProvider(auth,effectiveMode,effective);
     for(const r of modelRoles){
       const restriction=resolveRoleProviderRestriction(r,user,next).value;
       if(restriction&&(restriction!==provider||restriction!==effective))throw new Error('Restricción de proveedor incompatible con la autenticación autorizada.');
@@ -133,14 +137,16 @@ function safeRead(path:string){
   }finally{closeSync(fd);}
 }
 function publishBundle(agentDir:string,bundle:Bundle){
-  directory(agentDir,true,true);
-  const folder=join(agentDir,'preference-bundles');directory(folder,true,true);
+  const owner=directory(agentDir,true,true)!;
+  const folder=join(agentDir,'preference-bundles'),folderId=directory(folder,true,true)!;
+  const verify=()=>{const a=directory(agentDir,true),f=directory(folder,true);if(!a||!f||a.dev!==owner.dev||a.ino!==owner.ino||f.dev!==folderId.dev||f.ino!==folderId.ino)throw fail();};
+  verify();
   const id=randomUUID(),temp=join(folder,'.'+id+'.tmp'),path=join(folder,bundle.group+'-'+id+'.json');
   const fd=openSync(temp,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|(constants.O_NOFOLLOW??0),0o600);
   try{
     try{writeFileSync(fd,JSON.stringify(bundle,null,2)+'\n');fsyncSync(fd);}finally{closeSync(fd);}
-    linkSync(temp,path);return path;
-  }finally{unlinkSync(temp);}
+    verify();linkSync(temp,path);return realpathSync(path);
+  }finally{try{verify();unlinkSync(temp);}catch{/* preserve uncertain paths for manual review */}}
 }
 function scope(raw:string):Scope{if(raw!=='user'&&raw!=='project')throw invalid();return raw;}
 function group(raw:string):Group{if(raw!=='runtime'&&raw!=='models')throw invalid();return raw;}
