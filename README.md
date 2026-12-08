@@ -4,6 +4,64 @@
 
 > **Estado al 2026-12-07:** #94 (9.D.8–9.D.9) mergeado en main `20a4b49c0b22697a63547f6175521a712f56526d`. Desarrollo 9.D integrado para el alcance acordado; CI del PR [47886827861](https://github.com/lucasjaviluna/your-gear/actions/runs/47886827861) con nueve jobs exitosos y round-trip de credenciales macOS cancelado. CI main [47893274151](https://github.com/lucasjaviluna/your-gear/actions/runs/47893274151) en cola al revisar. No se acredita CI verde del commit, release instalado, promoción de YTK ni piloto humano. Hitos 0–2 aceptados en su alcance; Hitos 3–10 pendientes de aceptación final. Consultar [roadmap](docs/roadmap.md), [preproducción](docs/pre-production.md), [arquitectura](docs/architecture.md) y [seguridad](docs/security.md).
 
+## Una plataforma local para desarrollar con IA
+
+**Local-first · Terminal-first · Human-in-the-loop · Modelos configurables · Conectores opcionales**
+
+Your Gear coordina el ciclo de trabajo: recibe una solicitud, selecciona una estrategia cuando corresponde, prepara contexto, ejecuta con políticas y aprobaciones, contrasta evidencia y permite observar o recuperar el trabajo.
+
+| Explorar | Qué encontrarás |
+| --- | --- |
+| **[Portal visual y técnico](site/index.html)** | 17 secciones: producto, arquitectura, modos, algoritmos, agentes, memoria, conectores, seguridad, métricas y roadmap. |
+| **[Primer uso](#inicio-rápido-suscripción-chatgpt-a-través-de-pi)** | Instalación local, Pi, Wizard y configuración. |
+| **[Arquitectura](docs/architecture.md)** | Componentes y contratos; consultar también el [diseño objetivo](docs/target-architecture.md). |
+| **[Preproducción](docs/pre-production.md)** | Pruebas sobre el candidato, rendimiento, consumo y evidencia de aceptación. |
+| **[Roadmap](docs/roadmap.md)** | Estado de hitos, bloqueos y próximos pasos. |
+
+> **Consultar el portal:** abrir `site/index.html` en el navegador desde un checkout del repositorio. Es HTML estático, responsive, con buscador, modo claro/oscuro y enlaces a fuentes. No necesita Node, modelos, servicios externos ni credenciales. GitHub muestra el archivo fuente, no lo publica automáticamente como web. Para servirlo localmente (si tenés Python 3), desde la raíz del repo: `python -m http.server 8000 --bind 127.0.0.1`; luego abrir <http://127.0.0.1:8000/site/>. El portal vive fuera del tarball candidato; los documentos Markdown siguen en el paquete.
+
+### Cómo encajan las piezas
+
+```mermaid
+flowchart TD
+    UI["CLI / TUI"] --> REQ["Request management"]
+    REQ --> DIRECT["Direct · Pi"]
+    REQ --> AUTO["Auto · clasificador + revisión"]
+    AUTO --> DIRECT
+    AUTO --> TASK["Task · plan y verificación"]
+    AUTO --> SDD["SDD · OpenSpec"]
+    AUTO --> CLARIFY["Clarify · detener"]
+    REQ --> TASK
+    REQ --> SDD
+    TASK --> CORE["Contexto → plan → ejecución → evidencia"]
+    SDD --> CORE
+    DIRECT --> CONTROL["Políticas / gates / runtime"]
+    CORE --> CONTROL
+    CONTROL --- EXT["MCP / skills / YTK / SDD"]
+    CONTROL --- OBS["Resiliencia / journal / observabilidad"]
+```
+
+El diagrama es lógico: no todas las rutas pasan por todos los conectores. El modelo recomienda y ejecuta dentro de límites, pero no se concede autoridad a sí mismo.
+
+### Elegí una forma de trabajo
+
+| Modo | Para qué sirve |
+| --- | --- |
+| Direct (default) | Preguntas y trabajo interactivo con herramientas de Pi. |
+| Auto | Clasificar, revisar ruta y delegar con requisitos explícitos. |
+| Plan / Task | Acordar alcance, implementar y verificar mediante evidencia seleccionada. |
+| SDD | Trabajar sobre un change OpenSpec con trazabilidad y scope explícitos. |
+| Recovery | Reconciliar un workflow interrumpido con un nuevo intento y nuevas aprobaciones. |
+
+### Capacidades y madurez
+
+- **Core:** CLI/TUI, roles especializados, clasificación LLM, políticas, contexto, verificación y recuperación.
+- **Extensiones:** skills, MCP, memoria YTK y OpenSpec opcionales; RAG únicamente de laboratorio.
+- **Operación:** configuración por ámbito, credenciales OS, métricas, exportación opt-in y distribución privada verificable.
+- **Límites vigentes:** aceptación real de Hitos 3–10 pendiente, releases/pins de YTK pendientes, RAG productivo bloqueado. No equivale a un producto certificado para producción.
+
+---
+
 ## Inicio rápido: suscripción ChatGPT a través de Pi
 
 Requiere **Node.js >=22.19.0**, npm y `@earendil-works/pi-coding-agent@1.6.0`. Your Gear no implementa ni lee tokens OAuth: consulta el **ModelRuntime de Pi** con las credenciales que Pi ya administra.
