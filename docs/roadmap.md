@@ -1,5 +1,7 @@
 # Roadmap evolutivo — Your Gear
 
+**Prioridad vigente (2026-12-09):** Hito 11 — UX & Developer Experience 2.0, acordado tras la primera prueba humana integral insatisfactoria. Se pausa la ampliación funcional y la promoción de distribución hasta resolver los bloqueos y validar la experiencia. Ver [plan del Hito 11](milestones/milestone-11.md). Los estados y cifras históricos siguientes no acreditan aceptación del candidato.
+
 **Estado al 2026-12-07:** #94 (9.D.8–9.D.9) mergeado en main `20a4b49c0b22697a63547f6175521a712f56526d`. Desarrollo 9.D integrado para el alcance acordado; CI del PR [47886827861](https://github.com/lucasjaviluna/your-gear/actions/runs/47886827861) con nueve jobs exitosos y round-trip de credenciales macOS cancelado. CI main [47893274151](https://github.com/lucasjaviluna/your-gear/actions/runs/47893274151) en cola al revisar. No se acredita CI verde del commit, release instalado, promoción de YTK ni piloto humano.
 
 **Resumen vigente:** Hitos 0–2 aceptados en su alcance; Hitos 3–8 implementados con aceptación real pendiente (RAG productivo bloqueado); Hito 9.A–D.9 integrado y pendiente CI exacto/piloto; Hito 10.A–C integrado (#60–#62), sin cierre operativo. Las notas cronológicas inferiores conservan el estado de cada corte al momento de escribirlo.
@@ -232,7 +234,7 @@ F integrado con PR #90 y CI verde 47746450803. Nuevo job native-component en Lin
 ### 9.D.8–9.D.9 — Configuración portable y aceptación integral (integrado #94)
 Ámbito explícito usuario/proyecto para proveedor y modelos por rol; solo campos de proyecto ya admitidos por runtime. Bundles schema 1 de runtime seguro o IDs de modelos, exportación exclusiva a archivo nuevo, preview sin escritura, restauración selectiva con aprobación y control concurrente. No importa credenciales, registros, proveedor/auth, políticas o permisos. Matriz exhaustiva catálogo → Settings/editor o excepción documentada, regresión de portabilidad, inclusión en smoke instalado; [matriz](configuration-acceptance.md) y [guía de preproducción](pre-production.md). Readiness añade configuration-regression y configuration-onboarding-pilot. #94 integrado; CI exacto main pendiente. 9.D queda implementado según alcance documentado, no aceptado en producción. Pendientes: construir candidato, releases/pins YTK de distribución, piloto instalado y demás gates 10.C.4. No publicar automáticamente.
 
-## Roadmap restante — orden de ejecución propuesto (2026-12-07)
+## Roadmap restante — orden histórico (2026-12-07), subordinado al Hito 11
 
 | Orden | Trabajo | Evidencia/condición de cierre |
 |---|---|---|
@@ -244,3 +246,25 @@ F integrado con PR #90 y CI verde 47746450803. Nuevo job native-component en Lin
 | 6 | Decisión humana de primera distribución | 33 requisitos del checklist ejecutable en PASS, revisión de evidencias, licencia, responsables y autorización; sin publicación automática |
 
 RAG productivo sigue bloqueado por backend/auth/retrieval. Propuesta para primera versión: mantenerlo deshabilitado y conservar solo laboratorio; requiere acuerdo explícito de alcance. Sync/Archive externos y explícitos es propuesta pendiente de decisión, no automatizar. No ampliar desarrollo funcional sin evidencia del piloto salvo bloqueos de distribución/seguridad. Las cifras anteriores de CI y pilotos son históricas; no acreditan automáticamente el nuevo candidato.
+
+
+## Hito 11 — UX & Developer Experience 2.0 (iniciado)
+
+| Incremento | Entrega | Estado |
+|---|---|---|
+| 11.A | Estabilización, diagnóstico y YTK 0.1.14 | Parcial: preflight y recuperación del wizard en revisión; promoción pendiente |
+| 11.B | Spike Pi Interactive + extensiones | Prototipo aislado en revisión; runtime y bypass pendientes |
+| 11.C | Spike OpenTUI + React | Prototipo aislado en revisión; runtime y plataformas pendientes |
+| 11.D | ADR y contrato de presentación | Pendiente |
+| 11.E | Conversación, editor, scroll, historial, cancelación | Pendiente |
+| 11.F | Widgets y estado de tarea/modelo/tokens | Pendiente |
+| 11.G | Aprobaciones claras y proporcionales | Pendiente |
+| 11.H | Wizard 2.0 | Pendiente |
+| 11.I | Component & Memory Manager guiado | Pendiente |
+| 11.J | Command palette, Settings y recuperación | Pendiente |
+| 11.K | Observabilidad bajo demanda | Pendiente |
+| 11.L | Validación de producto y candidato instalado | Pendiente |
+
+Orden: completar 11.A y comparar 11.B/11.C antes de decidir 11.D. No cambiar de lenguaje ni adoptar un fork sin evidencia. El core, CLI y gates se conservan. Hitos 3–10 mantienen sus pendientes históricos y se revalidan sobre el candidato nuevo; no se considera cerrada ninguna aceptación por este PR.
+
+**Agrupación de PRs acordada:** #96 reúne 11.A/B/C; próximos PRs de tres incrementos: 11.D/E/F, 11.G/H/I, 11.J/K/L. Un PR agrupado no implica aceptación de sus tres puntos: conservar gates y evidencias individuales; completar blockers de A/B/C antes de seleccionar tecnología en D. Ver [spikes comparables](spikes/ux-11-b-c.md).

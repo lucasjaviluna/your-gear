@@ -142,7 +142,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
         if(matchesKey(data,'f5')&&!isKeyRepeat(data)){offset=0;void session.wizardDiagnostic();}
         else if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.wizardDiagnostic(true);}
         else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=0;void (w.step==='auth'?session.wizardCredential():session.wizardSettings());}
-        else if(w.step==='auth'&&(matchesKey(data,'left')||matchesKey(data,'right'))&&!isKeyRepeat(data)){offset=0;session.moveWizardAuth();}
+        else if(w.step==='auth'&&(matchesKey(data,'up')||matchesKey(data,'down')||matchesKey(data,'left')||matchesKey(data,'right'))&&!isKeyRepeat(data)){offset=0;session.moveWizardAuth();}
         else if(w.step==='finish'&&matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.wizardInstallYtk();}
         else if(w.step==='auth'&&matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.applyWizardAuth();}
         else if(matchesKey(data,'f9')&&!isKeyRepeat(data)){offset=0;if(w.step==='finish')void session.wizardRegisterYtk();else if(w.step==='auth')session.toggleWizardProvider();else session.manualWizardModel();}

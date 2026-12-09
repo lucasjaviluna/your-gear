@@ -1,0 +1,14 @@
+{
+  "name": "gear-opentui-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run app.tsx",
+    "test": "bun test ../shared/fixture.test.mjs"
+  },
+  "dependencies": {
+    "@opentui/core": "0.5.11",
+    "@opentui/react": "0.5.11",
+    "react": "19.2.0"
+  }
+}
