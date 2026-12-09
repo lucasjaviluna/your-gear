@@ -62,13 +62,13 @@ test('timeline records only unique observations, includes attempts, tools, conne
   assert.match(s.observation.timeline.join('\n'),/Tool read \/ blocked/);
   assert.match(s.observation.timeline.join('\n'),/memory \/ failed/);
 });
-test('typed review defaults to rejection and requires bottom preview and two distinct confirmations',async()=>{
+test('effectful review defaults to rejection and requires bottom preview and two distinct confirmations',async()=>{
   const s=new TuiSession(parseLaunch([]),async(_a,p,c)=>{
-    const result=await p.ask('Exact preview',c.signal,()=>c.abort(),binary('plan'));
+    const result=await p.ask('Exact preview',c.signal,()=>c.abort(),binary('execution'));
     assert.equal(result,'s');return done;
   });
   const running=s.submit('work')!;const g=await gate(s);
-  assert.equal(choices(g)?.[0].value,'');assert.match(gateTitle(s),/Revisar plan/);
+  assert.equal(choices(g)?.[0].value,'');assert.match(gateTitle(s),/Autorizar ejecución/);
   s.changeChoice(1);
   assert.equal(s.confirmChoice(g.id,false,false),false);
   assert.equal(s.gateArmed,false);
@@ -247,4 +247,21 @@ test('metrics select exact trace, detail blocks sample exports and F5 restores w
   assert.equal(calls.length,2);assert.equal(s.exportEditing,false);
   await s.refresh();assert.equal(s.metricsDetail,false);
   assert.deepEqual(calls[2],['telemetry','report']);
+});
+
+test('route and plan use one explicit confirmation after reviewing the whole preview',async()=>{
+  for(const kind of ['route','plan'] as const){
+    const s=new TuiSession(parseLaunch([]),async(_args,p,c)=>{
+      assert.equal(await p.ask('Exact preview',c.signal,()=>c.abort(),{kind,choices:kind==='route'?'route':'binary'}),'s');
+      return done;
+    });
+    const running=s.submit('work')!,g=await gate(s);
+    assert.equal(choices(g)?.[0].value,'');
+    s.changeChoice(1);
+    assert.equal(s.confirmChoice(g.id+1,true,false),false);
+    assert.equal(s.confirmChoice(g.id,false,false),false);
+    assert.equal(s.confirmChoice(g.id,true,false),true);
+    assert.equal(s.confirmChoice(g.id,true,false),false);
+    await running;
+  }
 });

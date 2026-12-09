@@ -1,5 +1,4 @@
 import {truncateToWidth,visibleWidth,wrapTextWithAnsi} from '@earendil-works/pi-tui';
-import {ytkInstallBlockReason} from '../components/install.ts';
 import {planLines,historyLines,metricLines,settingsLines,gateTitle,gateChoiceLine} from './views.ts';
 import {safeText,views,type TuiSession} from './session.ts';
 import {conversationProjection} from './conversation.ts';
@@ -30,7 +29,7 @@ const fit=(text:string,width:number)=>truncateToWidth(text,Math.max(0,width),'')
 const pad=(text:string,width:number)=>{const x=fit(text,width);return x+' '.repeat(Math.max(0,width-visibleWidth(x)));};
 const labels={session:'Sesión',plan:'Plan',history:'Historial',metrics:'Métricas',settings:'Config'};
 export function shellContent(session:TuiSession,width:number){
-  const o=session.observation,wide=width>=100,nav=wide?16:0,inspector=wide?26:0;
+  const o=session.observation,wide=width>=100&&!session.wizard,nav=wide?16:0,inspector=wide?26:0;
   const center=wide?width-nav-inspector-6:width;
   const lines:string[]=[];
   if(session.view==='session'){
@@ -70,7 +69,7 @@ export function renderShell(session:TuiSession,columns:number,rows:number,option
     const content=Array.from({length:page},(_,i)=>'| '+pad(lines[offset+i]??'',width-4)+' |');
     return {lines:[paint(header,36),paint(fit(gateTitle(session),width),33),
       sep,...content,sep,fit('Vista '+(offset+1)+'-'+Math.min(lines.length,offset+page)+' / '+lines.length+' · PgUp/PgDn',width),
-      fit((gateChoiceLine(session)??options.inputLine)+(offset<maxOffset?' · revisar hasta final':''),width),fit(width<65?'PgUp/Dn | ←→ | Enter | Esc: no | Ctrl+C':'PgUp/PgDn: revisar | ←/→: elegir | Enter: confirmar | Esc: no | Ctrl+C',width)],offset,maxOffset};
+      fit((gateChoiceLine(session)??options.inputLine)+(offset<maxOffset?' · revisar hasta final':''),width),fit(width<65?'PgUp/Dn | ↑↓/←→ | Enter | Esc: no':'PgUp/PgDn: revisar | ↑↓/←→: elegir | Enter: confirmar | Esc: no',width)],offset,maxOffset};
   }
   if(options.conversation&&session.view==='session'){
     const projection=conversationProjection(session);
@@ -95,6 +94,6 @@ export function renderShell(session:TuiSession,columns:number,rows:number,option
   const navLine=views.map(v=>v===session.view?'['+labels[v]+']':labels[v]).join(' ');
   const status=(session.active?'ACTIVO':'LISTO')+' · '+session.notice+(o.gap?' · eventos incompletos':'');
   return {lines:[paint(header,36),fit(navLine,width),sep,...body,fit(status,width),
-    fit(session.active?'Trabajo activo: Ctrl+C solicita cancelación.':session.view==='session'||session.preferencesEditing||session.exportEditing||session.draft&&session.draft.step!=='ready'?options.inputLine:session.view==='history'?'↑↓ selección | F6 detalle | F7 recuperar | F8 iniciar':session.view==='metrics'?(session.metricsDetail?'F5 volver a muestra':'↑↓ traza | Enter detalle | F6 ventana | F7 JSON | F8 OTLP | F9 enviar'):session.view==='settings'?(session.wizard?((session.wizard.step==='model'&&session.wizard.manual||session.wizard.step==='auth'&&session.wizard.providerEditing)?options.inputLine:session.wizard.step==='finish'?(ytkInstallBlockReason()?'Enter sesión | F7 Settings | YTK no disponible':'Enter sesión | F7 Settings | F8 instalar | F9 configurar'):session.wizard.step==='model'?'←→ modelo | F6 catálogo | F9 manual':session.wizard.step==='auth'?'↑↓/←→ modo | F8 revisar | Enter | Esc':'Enter continuar | Esc omitir'):session.settingsCenter?.editor?(session.settingsCenter.editor.choices.length?('←→ '+safeText(session.settingsCenter.editor.choices[session.settingsCenter.editor.index])+' | Enter | Esc'):options.inputLine):session.settingsCenter?'←→ sección | ↑↓ opción | Enter | Esc':'F7 Settings Center | F9 Wizard'):'PgUp/PgDn: revisar plan y evidencia',width),
+    fit(session.active?'Trabajo activo: Ctrl+C solicita cancelación.':session.view==='session'||session.preferencesEditing||session.exportEditing||session.draft&&session.draft.step!=='ready'?options.inputLine:session.view==='history'?'↑↓ selección | F6 detalle | F7 recuperar | F8 iniciar':session.view==='metrics'?(session.metricsDetail?'F5 volver a muestra':'↑↓ traza | Enter detalle | F6 ventana | F7 JSON | F8 OTLP | F9 enviar'):session.view==='settings'?(session.wizard?((session.wizard.step==='model'&&session.wizard.manual||session.wizard.step==='auth'&&session.wizard.providerEditing)?options.inputLine:'↑↓ elegir | Enter | Esc volver'):session.settingsCenter?.editor?(session.settingsCenter.editor.choices.length?('←→ '+safeText(session.settingsCenter.editor.choices[session.settingsCenter.editor.index])+' | Enter | Esc'):options.inputLine):session.settingsCenter?'←→ sección | ↑↓ opción | Enter | Esc':'F7 Settings Center | F9 Wizard'):'PgUp/PgDn: revisar plan y evidencia',width),
     fit(width<70?'Ctrl+C: cancelar/salir | Tab | PgUp/PgDn':'Tab: vistas | PgUp/PgDn | F5: consulta | F10: salir | Ctrl+C: cancelar',width)],offset,maxOffset};
 }

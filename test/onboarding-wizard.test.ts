@@ -8,6 +8,7 @@ import {runDeveloperCommand} from '../src/developer/commands.ts';
 import {diagnose} from '../src/developer/doctor.ts';
 import {TuiSession,parseLaunch} from '../src/tui/session.ts';
 import {renderShell} from '../src/tui/layout.ts';
+import {wizardMenu} from '../src/tui/wizard-menu.ts';
 import {visibleWidth} from '@earendil-works/pi-tui';
 
 test('new setup is read-only until approval, existing or invalid config is preserved',async t=>{
@@ -106,4 +107,23 @@ test('wizard can request configuration without requiring installation or model e
   assert.match(s.wizard?.error??'',/Falta release compatible/);
   assert.deepEqual(calls,[['doctor','--json'],['component','register','ytk-memory']]);
   await s.advanceWizard();assert.equal(s.view,'session');
+});
+
+test('guided wizard keyboard menu has back and skip, with no implicit component or model action',async()=>{
+  const calls:string[][]=[];
+  const s=new TuiSession(parseLaunch([]),async(args)=>{calls.push([...args]);return {exitCode:0,cleanupFailed:false,cleanupUncertain:false};});
+  await s.openWizard();
+  await s.chooseWizardAction();assert.equal(s.wizard?.step,'auth');
+  s.moveWizardMenu(1);
+  assert.equal(wizardMenu(s.wizard!)[s.wizard!.menuIndex!].id,'pi');
+  s.wizardBack();assert.equal(s.wizard?.step,'welcome');
+  s.moveWizardMenu(-1);await s.chooseWizardAction();
+  assert.equal(s.wizard,undefined);assert.equal(s.view,'session');
+  assert.deepEqual(calls,[['doctor','--json']]);
+});
+test('guided memory menu never offers unapproved install, registration or probe',()=>{
+  const ids=wizardMenu({step:'finish',index:0,manual:false}).map(x=>x.id);
+  assert.ok(ids.includes('next'));
+  assert.ok(ids.includes('diagnose'));
+  for(const action of ['install','register','probe'])assert.ok(!ids.includes(action as typeof ids[number]));
 });

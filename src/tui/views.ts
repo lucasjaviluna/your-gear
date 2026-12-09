@@ -1,6 +1,7 @@
 import {safeText,windows,choices,type TuiSession} from './session.ts';
 import {sections,settingsFields,fieldValue,canEdit,canInherit} from './settings-center.ts';
-import {wizardChoices} from './wizard.ts';
+import {wizardSelected} from './wizard-menu.ts';
+import {gateNeedsSecondConfirmation} from './session.ts';
 import {ytkInstallBlockReason} from '../components/install.ts';
 
 const shown=(value:unknown)=>value===null||value===undefined?'desconocido':safeText(String(value));
@@ -128,18 +129,28 @@ export function metricLines(s:TuiSession):string[]{
 export function wizardLines(s:TuiSession):string[]{
   const w=s.wizard;if(!w)return [];
   const d=s.doctor,steps=['welcome','auth','model','review','finish'];
+  const {items,index}=wizardSelected(w,d);
+  const start=Math.max(0,Math.min(index-1,items.length-3));
+  const selected=(w.manual||w.providerEditing)?['Escribí el valor · Enter revisa · Esc vuelve']:items.slice(start,start+3).map((item,i)=>(start+i===index?'› ':'  ')+safeText(item.label));
   const lines=['FIRST RUN WIZARD · '+(steps.indexOf(w.step)+1)+'/5'];
   if(w.error)lines.push('ERROR: '+safeText(w.error));
-  if(w.step==='welcome')return [...lines,'Bienvenido a Your Gear','Configuración de usuario: '+(d?.onboarding??'no consultada'),d?.onboarding==='configured'?'Se conservarán todas tus preferencias.':'No se escribe nada sin aprobar cada cambio.','Doctor offline: '+(d?d.summary.errors+' errores / '+d.summary.warnings+' avisos':'pendiente'),'Enter: continuar | Esc: omitir'];
-  if(w.step==='auth'&&w.providerEditing)return [...lines,'VINCULAR PROVEEDOR API','Ingresá ID técnico del proveedor (p. ej. openai).','Enter: revisar autorización API facturable; F9: cancelar campo.','No se consulta ni se copia una clave. El proveedor general debe coincidir.'];
-  if(w.step==='auth')return [...lines,'AUTENTICACIÓN','Modo efectivo: '+(d?.settings?.authMode??'desconocido'),'Proveedor API autorizado: '+safeText(d?.settings?.authentication?.boundProvider??'sin vínculo'),'API key: '+(d?.settings?.authMode==='api-key'?(d.settings.apiKeyConfigured?'presente, no verificada':'almacén no consultado / falta entorno'):'no requerida en suscripción'),'Pi: abrí pi en otra terminal y elegí /login → OpenAI → Sign in with ChatGPT.','F6: catálogo Pi o catálogo local API (sin inferencia).','F9: vincular un proveedor API explícito.','Seleccionado: '+(w.authChoice??'mantener modo efectivo'),'↑↓/←→ elegir modo | F8 revisar cambio (API facturable).','F7: guardar clave oculta del proveedor API vinculado (si hay almacén compatible). No ingreses claves en campos de modelo.','Estado catálogo: '+(d?.checks.find(c=>c.id==='catalog')?.status??'no verificado'),...(d?.checks.find(c=>c.id==='catalog')?.action?[safeText(d.checks.find(c=>c.id==='catalog')!.action!)]:[]),'Enter: continuar, incluso sin login verificado.'];
-  if(w.step==='model'){
-    const options=wizardChoices(d);
-    return [...lines,'MODELO PREDETERMINADO',w.manual?'Ingresá identificador técnico (no credencial).':'Selección '+(w.index+1)+'/'+options.length+': '+safeText(options[w.index]?.label??'Automático'), 'F6: catálogo | F9: alternar ID manual',d?.modelCatalog?'Catálogo '+safeText(d.modelCatalog.provider)+' · '+d.modelCatalog.source+' · acceso no verificado':'Sin catálogo observado; ID manual disponible','El entorno y el proyecto pueden prevalecer.','Enter: revisar selección.'];
+  if(w.step==='finish'){
+    const blocked=ytkInstallBlockReason();
+    if(blocked)lines.push('Instalación YTK no disponible: '+blocked);
   }
-  if(w.step==='review')return [...lines,'REVISAR CONFIGURACIÓN','Modelo solicitado: '+safeText(w.model??'Automático'),'Se crea config.json de usuario solo si no existe.','No cambia el modo de auth ya elegido, conectores ni telemetría.','Enter: solicitar aprobación exacta; Esc: omitir.'];
-  const installBlocked=ytkInstallBlockReason();
-  return [...lines,'CONFIGURACIÓN LOCAL PRESENTE','Enter: ir a Sesión (YTK opcional).',...(installBlocked?['Instalación YTK no disponible: '+installBlocked,'Podés continuar o revisar Settings (F7).']:[]),'Login y disponibilidad no certificados por el setup.','YTK Memory opcional · '+(s.doctor?.ytkComponent?.managed??'sin inventario'),...(s.componentPhase?['Instalación: '+s.componentPhase]:[]),...(s.componentInstall?.status==='installed'?['Binario publicado; registro/activación pendientes.']:[]),...(installBlocked?[]:['F8: instalar YTK (requiere aprobación); Enter: continuar sin instalar.']),'F9: configurar YTK para este workspace (crear o reutilizar).',...(s.componentRegistration?.status==='registered'?['Registro confirmado; probe MCP pendiente.']:[]),'F7: Settings (límites, telemetría, políticas y modelos).','F6: consultar catálogo; F5: Doctor offline.','Enter: ir a Sesión. Prueba inicial manual: Respondé hola y no uses herramientas.'];
+  lines.push(...selected);
+  if(!(w.manual||w.providerEditing))lines.push('↑↓ elegir · Enter continuar · Esc volver ('+(index+1)+'/'+items.length+')');
+  if(w.step==='welcome')return [...lines,'Bienvenido a Your Gear','Configuración: '+(d?.onboarding??'no consultada'),'Se conservan las preferencias. No hay cambios sin aprobación.','Doctor: '+(d?d.summary.errors+' errores / '+d.summary.warnings+' avisos':'pendiente')];
+  if(w.step==='auth'&&w.providerEditing)return [...lines,'Proveedor API (ID técnico, no clave)','Ejemplo: openai. El dominio revisa vínculo y modo facturable.'];
+  if(w.step==='auth')return [...lines,'AUTENTICACIÓN · '+(d?.settings?.authMode??'desconocida'),'Suscripción: abrí pi en otra terminal y elegí /login → OpenAI → Sign in with ChatGPT.','API: proveedor '+safeText(d?.settings?.authentication?.boundProvider??'sin vínculo')+' · clave '+(d?.settings?.apiKeyConfigured?'presente, no verificada':'no consultada / falta entorno'),'Catálogo: '+(d?.checks.find(c=>c.id==='catalog')?.status??'no verificado'),...(d?.checks.find(c=>c.id==='catalog')?.action?[safeText(d.checks.find(c=>c.id==='catalog')!.action!)]:[]),'No se certifica acceso real al modelo.'];
+  if(w.step==='model')return [...lines,'MODELO PREDETERMINADO',w.manual?'ID técnico del modelo, nunca una credencial.':'Elegí el modelo o Automático.','Catálogo: '+(d?.modelCatalog?safeText(d.modelCatalog.provider)+' · '+d.modelCatalog.source:'sin consultar'),'Entorno y proyecto pueden prevalecer.'];
+  if(w.step==='review')return [...lines,'REVISAR CONFIGURACIÓN','Modelo: '+safeText(w.model??'Automático'),'Solo crea config.json si no existe; sin cambiar conectores ni telemetría.'];
+  const policy=d?.connectorPolicy?.find(p=>p.kind==='memory'&&Boolean(p.workspace)&&!p.offer);
+  return [...lines,'CONFIGURACIÓN LOCAL PRESENTE','YTK opcional · binario '+(d?.ytkComponent?.managed??'sin inventario')+' · registro '+(d?.ytkComponent?.registration??'sin consultar'),
+    'Política memoria: '+(policy?policy.enabled?'permitida (no equivale a conexión activa)':'suspendida · '+policy.source:'sin consultar'),
+    ...(s.componentPhase?['Instalación: '+s.componentPhase]:[]),
+    ...(s.componentRegistration?['Última operación: '+s.componentRegistration.status]:[]),
+    'Instalar → registrar base → comprobar MCP: acciones explícitas disponibles solo con pins aprobados.','Suspender conserva base y registro; reactivar no crea otra base.','Login y disponibilidad del modelo no certificados por setup.'];
 }
 export function settingsLines(s:TuiSession):string[]{
   if(s.wizard)return wizardLines(s);
@@ -218,5 +229,5 @@ export function gateTitle(s:TuiSession){
 export function gateChoiceLine(s:TuiSession){
   const opts=s.gate&&choices(s.gate);
   if(!opts)return undefined;
-  return (s.gateArmed?'Confirmar: ':'Elegir ←/→: ')+opts[s.gateChoice].label+' ('+(s.gateChoice+1)+'/'+opts.length+')';
+  return (s.gateArmed?'Confirmar: ':gateNeedsSecondConfirmation(s.gate!)?'Elegir ↑↓/←→: ':'Elegir ↑↓/←→ · Enter: ')+opts[s.gateChoice].label+' ('+(s.gateChoice+1)+'/'+opts.length+')';
 }

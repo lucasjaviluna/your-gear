@@ -144,7 +144,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
     }else if(gate){
       const opts=choices(gate);
       if(matchesKey(data,'escape')&&!isKeyRepeat(data)){if(gate.kind==='setup')session.cancel();else session.answer(gate.id,'');}
-      else if(opts&&(matchesKey(data,'left')||matchesKey(data,'right'))&&!isKeyRepeat(data))session.changeChoice(matchesKey(data,'left')?-1:1);
+      else if(opts&&(matchesKey(data,'left')||matchesKey(data,'right')||matchesKey(data,'up')||matchesKey(data,'down'))&&!isKeyRepeat(data))session.changeChoice(matchesKey(data,'left')||matchesKey(data,'up')?-1:1);
       else if(matchesKey(data,'enter')&&!isKeyRepeat(data)&&renderedGateId===gate.id&&renderedWidth===terminal.columns&&renderedRows===terminal.rows){
         if(opts){
           if(renderedChoice===session.gateChoice)session.confirmChoice(gate.id,previousLayout.offset===previousLayout.maxOffset,renderedArmed);
@@ -158,19 +158,17 @@ export async function runTui(args:readonly string[]):Promise<number>{
     else if(session.view==='session'&&matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=undefined;session.toggleDiagnostics();}
     else if(!session.active){
       if(matchesKey(data,'f10')&&!isKeyRepeat(data))close();
-      else if(matchesKey(data,'escape')&&!isKeyRepeat(data)){composer.setValue('');if(session.view==='session')editor?.setText('');session.cancelDraft();}
+      else if(matchesKey(data,'escape')&&!isKeyRepeat(data)){composer.setValue('');if(session.view==='session')editor?.setText('');if(session.wizard){offset=0;session.wizardBack();}else session.cancelDraft();}
       else if(session.wizard){
         const w=session.wizard;
-        if(matchesKey(data,'f5')&&!isKeyRepeat(data)){offset=0;void session.wizardDiagnostic();}
-        else if(matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=0;void session.wizardDiagnostic(true);}
-        else if(matchesKey(data,'f7')&&!isKeyRepeat(data)){offset=0;void (w.step==='auth'?session.wizardCredential():session.wizardSettings());}
-        else if(w.step==='auth'&&(matchesKey(data,'up')||matchesKey(data,'down')||matchesKey(data,'left')||matchesKey(data,'right'))&&!isKeyRepeat(data)){offset=0;session.moveWizardAuth();}
-        else if(w.step==='finish'&&matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.wizardInstallYtk();}
-        else if(w.step==='auth'&&matchesKey(data,'f8')&&!isKeyRepeat(data)){offset=0;void session.applyWizardAuth();}
-        else if(matchesKey(data,'f9')&&!isKeyRepeat(data)){offset=0;if(w.step==='finish')void session.wizardRegisterYtk();else if(w.step==='auth')session.toggleWizardProvider();else session.manualWizardModel();}
-        else if(matchesKey(data,'enter')&&!isKeyRepeat(data)){const value=composer.getValue();if(safeInput(value)){offset=0;void session.advanceWizard(value);}}
-        else if(w.step==='model'&&!w.manual&&(matchesKey(data,'left')||matchesKey(data,'right')||matchesKey(data,'up')||matchesKey(data,'down'))){offset=0;session.moveWizardChoice(matchesKey(data,'left')||matchesKey(data,'up')?-1:1);}
-        else if((w.step==='model'&&w.manual||w.step==='auth'&&w.providerEditing)&&!matchesKey(data,'enter'))edit(composer,data);
+        const editing=w.manual||w.providerEditing;
+        if(matchesKey(data,'enter')&&!isKeyRepeat(data)){
+          const value=composer.getValue();
+          if(safeInput(value)){offset=0;void session.chooseWizardAction(value);}
+        }else if(!editing&&(matchesKey(data,'up')||matchesKey(data,'down')||matchesKey(data,'left')||matchesKey(data,'right'))&&!isKeyRepeat(data)){
+          offset=0;session.moveWizardMenu(matchesKey(data,'left')||matchesKey(data,'up')?-1:1);
+        }else if(editing&&!matchesKey(data,'enter'))edit(composer,data);
+        else if(matchesKey(data,'f5')&&!isKeyRepeat(data)){offset=0;void session.wizardDiagnostic();}
       }
       else if(session.draft||session.preferencesEditing||session.exportEditing){
         if(session.draft?.step==='ready'){

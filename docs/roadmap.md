@@ -255,12 +255,12 @@ RAG productivo sigue bloqueado por backend/auth/retrieval. Propuesta para primer
 | 11.A | Estabilización, diagnóstico y YTK 0.1.14 | Preflight integrado #96; promoción YTK pendiente |
 | 11.B | Spike Pi Interactive + extensiones | Prototipo integrado #96; runtime y bypass pendientes |
 | 11.C | Spike OpenTUI + React | Prototipo integrado #96; runtime y plataformas pendientes |
-| 11.D | ADR y contrato de presentación | Separación y ADR en revisión; elección final pendiente |
-| 11.E | Conversación, editor, scroll, historial, cancelación | Vista optativa en revisión; interacción real pendiente |
-| 11.F | Widgets y estado de tarea/modelo/tokens | Proyección y barra compacta en revisión; validación pendiente |
-| 11.G | Aprobaciones claras y proporcionales | Pendiente |
-| 11.H | Wizard 2.0 | Pendiente |
-| 11.I | Component & Memory Manager guiado | Pendiente |
+| 11.D | ADR y contrato de presentación | Separación y ADR integrados #97; elección final pendiente |
+| 11.E | Conversación, editor, scroll, historial, cancelación | Vista optativa integrada #97; interacción real pendiente |
+| 11.F | Widgets y estado de tarea/modelo/tokens | Proyección y barra compacta integradas #97; validación pendiente |
+| 11.G | Aprobaciones claras y proporcionales | En revisión: ruta/plan en un Enter; gates con efectos reforzados |
+| 11.H | Wizard 2.0 | En revisión: menú guiado, volver/omitir, sin F-keys obligatorias en wizard |
+| 11.I | Component & Memory Manager guiado | En revisión: acciones guiadas y política workspace; promoción YTK pendiente |
 | 11.J | Command palette, Settings y recuperación | Pendiente |
 | 11.K | Observabilidad bajo demanda | Pendiente |
 | 11.L | Validación de producto y candidato instalado | Pendiente |
@@ -271,3 +271,6 @@ Orden: completar 11.A y comparar 11.B/11.C antes de decidir 11.D. No cambiar de 
 
 ## 11.D/E/F — vertical slice conversacional (en revisión)
 #96 integrado (main 340fed21, CI del head 48219614141 verde). [ADR-007](decisions/ADR-007-conversation-experience.md) separa presentación de autoridad. Nuevo modo experimental `your-gear tui --conversation` (o `--conversation --auto`), preview offline, editor Pi multilínea, historial visual acotado y estado compacto de observaciones. No cambia default, gates ni dependencias. Selección final de runtime, pruebas U01–U10, mouse/foco, validación YTK y piloto pendientes. Próximo grupo 11.G/H/I; no ocultar dependencias abiertas.
+
+## 11.G/H/I — interacción guiada (en revisión)
+#97 integrado (main cf7250a, CI 48224850517 exitoso). Menús con flechas, Enter y Esc, ruta/plan con una confirmación tras vista completa; otros gates conservan protección reforzada. Wizard usa acciones explícitas de dominio; memoria ofrece suspensión/reactivación por proyecto y no ofrece instalación/registro/probe sin pins aprobados. No cambia DB ni política global automáticamente. Ver [Hito 11](milestones/milestone-11.md). Pendientes: confianza independiente y promoción YTK, piloto real y selección final de runtime. Siguiente grupo 11.J/K/L.

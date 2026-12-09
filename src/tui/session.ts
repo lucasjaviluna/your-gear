@@ -5,6 +5,7 @@ import type {TelemetryEvent} from '../telemetry/events.ts';
 import {GearFailure} from '../reliability/failure.ts';
 import {sections,settingsFields,createSettingsEditor,settingsArgs,canInherit,type SettingsCenter} from './settings-center.ts';
 import {wizardChoices,wizardSetupArgs,type WizardState} from './wizard.ts';
+import {wizardSelected} from './wizard-menu.ts';
 import {ytkInstallBlockReason} from '../components/install.ts';
 import {validAuthProvider} from '../configuration/authentication.ts';
 
@@ -142,6 +143,8 @@ export function recoveryArgs(draft:RecoveryDraft){
     draft.context.some(p=>!validPath(p))||draft.tests.some(p=>!testPath(p))||new Set(draft.context).size!==draft.context.length||new Set(draft.tests).size!==draft.tests.length)throw new Error('Selección de recuperación inválida.');
   return ['--recover',draft.id,...draft.context.flatMap(p=>['--context',p]),...draft.tests.flatMap(p=>['--verify-test',p]),'--',draft.remaining];
 }
+/** Route and plan review do not authorize tool execution. Unknown and effectful gates remain reinforced. */
+export function gateNeedsSecondConfirmation(gate:Gate){return !(gate.spec?.kind==='route'||gate.spec?.kind==='plan');}
 export function choices(gate:Gate){
   if(gate.kind==='secret'||gate.kind==='setup'||!gate.spec&&gate.kind==='review')return undefined;
   if(gate.spec?.choices==='route')return [{label:'Cancelar',value:''},{label:'Aceptar recomendación',value:'s'},{label:'Simple',value:'simple'},{label:'Task',value:'task'},{label:'SDD',value:'sdd'},{label:'Aclarar',value:'clarify'}];
@@ -233,6 +236,7 @@ export class TuiSession{
     const option=choices(this.gate)?.[this.gateChoice];if(!option)return false;
     if(!option.value)return this.answer(id,'');
     if(!reviewed){this.gateArmed=false;this.setNotice('Revisá hasta el final del preview antes de confirmar.');return false;}
+    if(!gateNeedsSecondConfirmation(this.gate))return this.answer(id,option.value);
     if(!this.gateArmed){this.gateArmed=true;this.notify();return false;}
     if(!armedRendered)return false;
     return this.answer(id,option.value);
@@ -326,12 +330,76 @@ export class TuiSession{
     const w=this.wizard;if(!w||w.step!=='auth'||w.providerEditing||!w.authChoice||this.active||this.gate||this.closed)return;
     const result=await this.query(['config','auth',w.authChoice],'settings');
     if(this.closed||this.wizard!==w)return result;
-    if(result?.exitCode!==0){w.error='Cambio de autenticación no aplicado o fallido.';this.notify();return result;}
+    if(result?.exitCode!==0){w.authChoice=undefined;w.error='Cambio de autenticación no aplicado o fallido. Elegí otra opción o reintentá.';this.notify();return result;}
     await this.wizardDiagnostic();w.authChoice=undefined;this.notify();return result;
   }
   manualWizardModel(){
     const w=this.wizard;if(!w||w.step!=='model'||this.active||this.gate||this.closed||this.doctor?.onboarding!=='new')return;
     w.manual=!w.manual;w.error=undefined;this.notify();
+  }
+  moveWizardMenu(delta:number){
+    const w=this.wizard;if(!w||this.active||this.gate||this.closed||(w.step==='model'&&w.manual)||(w.step==='auth'&&w.providerEditing))return;
+    const {items,index}=wizardSelected(w,this.doctor);
+    w.menuIndex=(index+delta+items.length)%items.length;w.error=undefined;this.notify();
+  }
+  wizardBack(){
+    const w=this.wizard;if(!w||this.active||this.gate||this.closed)return;
+    if(w.step==='auth'&&w.providerEditing){w.providerEditing=false;}
+    else if(w.step==='model'&&w.manual){w.manual=false;}
+    else if(w.step==='welcome'){this.cancelDraft();return;}
+    else if(w.step==='auth'){w.step='welcome';}
+    else if(w.step==='model'||w.step==='finish'){w.step='auth';}
+    else if(w.step==='review'){w.step='model';}
+    w.authChoice=undefined;w.menuIndex=0;w.error=undefined;this.notify();
+  }
+  async chooseWizardAction(value=''){
+    const w=this.wizard;if(!w||this.active||this.gate||this.closed)return;
+    const {items,index}=wizardSelected(w,this.doctor);
+    const selected=items[index];const step=w.step;
+    if(w.step==='model'&&w.manual||w.step==='auth'&&w.providerEditing){await this.advanceWizard(value);}
+    else switch(selected.id){
+      case 'next':w.authChoice=undefined;await this.advanceWizard(value);break;
+      case 'back':this.wizardBack();break;
+      case 'skip':this.cancelDraft();break;
+      case 'diagnose':await this.wizardDiagnostic();break;
+      case 'catalog':await this.wizardDiagnostic(true);break;
+      case 'pi':case 'api':
+        w.authChoice=selected.id==='pi'?'pi-subscription':'api-key';
+        await this.applyWizardAuth();break;
+      case 'provider':this.toggleWizardProvider();break;
+      case 'credential':await this.wizardCredential();break;
+      case 'manual':this.manualWizardModel();break;
+      case 'model':w.index=selected.modelIndex??0;await this.advanceWizard();break;
+      case 'install':await this.wizardInstallYtk();break;
+      case 'register':await this.wizardRegisterYtk();break;
+      case 'probe':await this.wizardProbeYtk();break;
+      case 'memory-on':case 'memory-off':await this.wizardMemoryPolicy(selected.id==='memory-on'?'on':'off');break;
+      case 'settings':await this.wizardSettings();break;
+    }
+    if(this.wizard===w){if(w.step!==step||w.manual||w.providerEditing)w.menuIndex=0;this.notify();}
+  }
+  async wizardProbeYtk(){
+    const w=this.wizard;if(!w||w.step!=='finish'||this.active||this.gate||this.closed)return;
+    w.error=undefined;this.componentRegistration=undefined;
+    const result=await this.query(['component','probe','ytk-memory'],'settings');
+    if(this.closed||this.wizard!==w)return result;
+    const observed=this.componentRegistration as Payload<'component-registration'>|undefined;
+    if(result?.exitCode===0&&observed?.status==='available')this.setNotice('MCP disponible en esta comprobación. No concede permisos.');
+    else{w.error=observed?.status==='blocked'?observed.reason:'Probe no confirmado. Revisá configuración y cleanup antes de repetir.';this.notify();}
+    return result;
+  }
+  async wizardMemoryPolicy(flag:'on'|'off'){
+    const w=this.wizard;if(!w||w.step!=='finish'||this.active||this.gate||this.closed)return;
+    w.error=undefined;
+    const result=await this.query(['config','connector','memory',flag,'--workspace'],'settings');
+    if(this.closed||this.wizard!==w)return result;
+    if(result?.exitCode!==0){w.error='Cambio de política no confirmado. Actualizá diagnóstico antes de repetir.';this.notify();return result;}
+    await this.wizardDiagnostic();
+    if(this.closed||this.wizard!==w)return result;
+    const policy=this.doctor?.connectorPolicy?.find(p=>p.kind==='memory'&&Boolean(p.workspace)&&!p.offer);
+    if(policy?.enabled===(flag==='on'))this.setNotice('Política del proyecto actualizada; no se modifica registro ni base. Aplica a la próxima solicitud.');
+    else{w.error='Cambio solicitado, estado efectivo no confirmado. Revisá diagnóstico y política global.';this.notify();}
+    return result;
   }
   async advanceWizard(value=''){
     const w=this.wizard;if(!w||this.active||this.gate||this.closed)return;
@@ -356,7 +424,7 @@ export class TuiSession{
       const model=w.manual?value.trim():wizardChoices(this.doctor)[w.index]?.value;
       try{if(w.manual&&!model)throw new Error('Ingresá un identificador o F9 para volver al selector.');wizardSetupArgs(model);}
       catch(error){w.error=error instanceof Error?error.message:'Modelo inválido.';this.notify();return;}
-      w.model=model;w.step='review';this.notify();return;
+      w.model=model;w.manual=false;w.step='review';this.notify();return;
     }
     if(w.step==='review'){
       // The domain re-reads the user file and never overwrites existing setup.
