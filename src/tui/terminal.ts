@@ -1,4 +1,4 @@
-import {Input,ProcessTerminal,TuiAltScreen,matchesKey,isKeyRelease,isKeyRepeat,decodeKittyPrintable,type Component} from '@earendil-works/pi-tui';
+import {Editor,Input,ProcessTerminal,TuiAltScreen,matchesKey,isKeyRelease,isKeyRepeat,decodeKittyPrintable,type Component} from '@earendil-works/pi-tui';
 import {stdin,stdout,stderr} from 'node:process';
 import {basename,join} from 'node:path';
 import {homedir} from 'node:os';
@@ -10,6 +10,11 @@ import {runApplication} from '../application.ts';
 import {TuiSession,parseLaunch,preferredLaunch,MAX_PROMPT,safeText,choices} from './session.ts';
 import {renderShell,terminalTitle,usableViewport,MIN_COLS,MIN_ROWS} from './layout.ts';
 
+export function conversationLaunch(args:readonly string[]){
+  const enabled=args[0]==='--conversation';
+  return {enabled,args:enabled?args.slice(1):args};
+}
+function safePrompt(text:string){return text.length<=MAX_PROMPT&&safeText(text)===text;}
 function safeInput(text:string){return text.length<=MAX_PROMPT&&!text.includes('\n')&&safeText(text)===text;}
 /** No raw terminal data gets into a text component. Paste is accepted only
  * as an entire bounded composer paste; never as a gate response or command. */
@@ -23,6 +28,8 @@ function edit(input:Input,data:string){
   if(!safeInput(input.getValue()))input.setValue(previous);
 }
 export async function runTui(args:readonly string[]):Promise<number>{
+  const experience=conversationLaunch(args);
+  args=experience.args;
   let launch;
   try{launch=parseLaunch(args);}catch(error){stderr.write((error as Error).message+'\n');return 1;}
   // A broken preference file must not prevent access to Config / Doctor.
@@ -33,7 +40,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
   const title=terminalTitle(runtimeEnv.YOUR_GEAR_TUI_TITLE),workspace=basename(process.cwd())||'workspace';
   if(launch.preview){
     const session=new TuiSession(launch,async()=>{throw Error('preview only');});
-    stdout.write(renderShell(session,100,24,{title,workspace:'preview',inputLine:'> Escribí una tarea...',color:false}).lines.join('\n')+'\n');
+    stdout.write(renderShell(session,100,24,{title,workspace:'preview',inputLine:'> Escribí una tarea...',color:false,conversation:experience.enabled}).lines.join('\n')+'\n');
     return 0;
   }
   if(!stdin.isTTY||!stdout.isTTY||!stderr.isTTY||process.env.TERM==='dumb'){
@@ -47,6 +54,11 @@ export async function runTui(args:readonly string[]):Promise<number>{
   const tui=new TuiAltScreen(terminal,false,undefined,{mouse:false});
   const composer=new Input({prompt:'> ',placeholder:'Escribí una tarea...'});
   const answer=new Input({prompt:'Respuesta > ',placeholder:'(sin aprobación)'});
+  const identity=(value:string)=>value;
+  const editor=experience.enabled?new Editor(tui,{borderColor:identity,selectList:{selectedPrefix:identity,selectedText:identity,description:identity,scrollInfo:identity,noMatch:identity}}):undefined;
+  if(editor){editor.focused=true;editor.disableSubmit=true;}
+  // The regular shell still owns all forms and approvals. The multiline
+  // editor can only compose literal requests in the session view.
   composer.focused=true;answer.focused=true;
   let offset:number|undefined,gateOffset=0,gateId:number|undefined,lastView='session',closing=false,discardPaste=false;
   let previousLayout={offset:0,maxOffset:0},renderedGateId:number|undefined,renderedArmed=false,renderedChoice=-1,renderedWidth=0,renderedRows=0;
@@ -61,14 +73,15 @@ export async function runTui(args:readonly string[]):Promise<number>{
     const form=session.wizard?'wizard:'+session.wizard.step+':'+session.wizard.manual+':'+!!session.wizard.providerEditing:session.draft?.step??(settingsEditor?'setting:'+settingsEditor.field.id+':'+(settingsEditor.choices.length?'choice':'input'):session.preferencesEditing?'preferences':session.exportEditing?'endpoint':'');
     if(form!==lastForm){lastForm=form;composer.setValue(settingsEditor&&!settingsEditor.choices.length&&safeInput(settingsEditor.initial)?settingsEditor.initial:'');offset=session.settingsCenter||session.wizard?0:undefined;}
     tui.requestRender();
-  },runtimeEnv.YOUR_GEAR_TUI_METRICS_WINDOW);
+  },runtimeEnv.YOUR_GEAR_TUI_METRICS_WINDOW,experience.enabled);
   const color=runtimeEnv.NO_COLOR===undefined&&runtimeEnv.YOUR_GEAR_TUI_COLOR!=='0';
   const root:Component={
     render(width:number){
       const field=session.gate?answer:composer;
       const fieldWidth=Math.max(1,Math.min(240,width));
       const inputLine=session.gate?.kind==='secret'?'Clave oculta > '+(secretInput?'[entrada presente]':'(vacío)'):field.render(fieldWidth)[0]??'';
-      const rendered=renderShell(session,width,terminal.rows,{title,workspace,inputLine,offset,gateOffset,color});
+      const editorLines=editor&&!session.gate&&session.view==='session'&&!session.active?editor.render(fieldWidth):undefined;
+      const rendered=renderShell(session,width,terminal.rows,{title,workspace,inputLine,offset,gateOffset,color,conversation:experience.enabled,editorLines});
       previousLayout={offset:rendered.offset,maxOffset:rendered.maxOffset};
       renderedGateId=usableViewport(width,terminal.rows)?session.gate?.id:undefined;
       renderedArmed=session.gateArmed;renderedChoice=session.gateChoice;renderedWidth=terminal.columns;renderedRows=terminal.rows;
@@ -96,10 +109,18 @@ export async function runTui(args:readonly string[]):Promise<number>{
       if(!match&&data.includes('\x1b[200~')&&!data.includes('\x1b[201~'))discardPaste=true;
       if(match&&session.gate?.kind==='secret'&&usableViewport(terminal.columns,terminal.rows)&&validSecret(match[1])&&secretInput.length+match[1].length<=MAX_SECRET){secretInput+=match[1];}
       else if(match&&!session.active&&!session.gate&&session.view==='session'&&usableViewport(terminal.columns,terminal.rows)){
-        const text=match[1].replace(/\r\n|\r|\n/g,' ');
-        if(safeInput(text)&&composer.getValue().length+text.length<=MAX_PROMPT){
-          composer.handleInput('\x1b[200~'+text+'\x1b[201~');
-          if(!safeInput(composer.getValue()))composer.setValue('');
+        if(editor){
+          const text=match[1].replace(/\r\n|\r/g,'\n');
+          const next=editor.getText()+text;
+          // Append the entire validated paste, never interpret pasted keys.
+          if(safePrompt(next))editor.setText(next);
+          else session.setNotice('Pegado rechazado: longitud o caracteres de control.');
+        }else{
+          const text=match[1].replace(/\r\n|\r|\n/g,' ');
+          if(safeInput(text)&&composer.getValue().length+text.length<=MAX_PROMPT){
+            composer.handleInput('\x1b[200~'+text+'\x1b[201~');
+            if(!safeInput(composer.getValue()))composer.setValue('');
+          }
         }
       }
       tui.requestRender();return {consume:true};
@@ -107,7 +128,8 @@ export async function runTui(args:readonly string[]):Promise<number>{
     if(!usableViewport(terminal.columns,terminal.rows))return {consume:true};
     const gate=session.gate;
     if(matchesKey(data,'pageUp')||matchesKey(data,'pageDown')){
-      const delta=matchesKey(data,'pageUp')?-Math.max(1,terminal.rows-9):Math.max(1,terminal.rows-9);
+      const step=Math.max(1,terminal.rows-(editor&&!gate&&session.view==='session'?Math.max(9,Math.ceil(terminal.rows*.3)+7):9));
+      const delta=matchesKey(data,'pageUp')?-step:step;
       const next=Math.max(0,Math.min(previousLayout.maxOffset,previousLayout.offset+delta));
       if(gate)gateOffset=next;else offset=next===previousLayout.maxOffset?undefined:next;
     }else if(gate?.kind==='secret'){
@@ -136,7 +158,7 @@ export async function runTui(args:readonly string[]):Promise<number>{
     else if(session.view==='session'&&matchesKey(data,'f6')&&!isKeyRepeat(data)){offset=undefined;session.toggleDiagnostics();}
     else if(!session.active){
       if(matchesKey(data,'f10')&&!isKeyRepeat(data))close();
-      else if(matchesKey(data,'escape')&&!isKeyRepeat(data)){composer.setValue('');session.cancelDraft();}
+      else if(matchesKey(data,'escape')&&!isKeyRepeat(data)){composer.setValue('');if(session.view==='session')editor?.setText('');session.cancelDraft();}
       else if(session.wizard){
         const w=session.wizard;
         if(matchesKey(data,'f5')&&!isKeyRepeat(data)){offset=0;void session.wizardDiagnostic();}
@@ -193,8 +215,20 @@ export async function runTui(args:readonly string[]):Promise<number>{
         else if(matchesKey(data,'f9')&&!isKeyRepeat(data)){offset=0;void session.openWizard();}
       }else if(session.view==='session'){
         if(matchesKey(data,'enter')&&!isKeyRepeat(data)){
-          const value=composer.getValue();
-          if(value.trim()&&safeInput(value)){composer.setValue('');offset=undefined;void session.submit(value);}
+          const value=editor?editor.getText():composer.getValue();
+          if(value.trim()&&(editor?safePrompt(value):safeInput(value))){
+            composer.setValue('');editor?.setText('');offset=undefined;void session.submit(value);
+          }
+        }else if(editor){
+          const before=editor.getText();
+          if(matchesKey(data,'alt+enter')||matchesKey(data,'shift+enter')||matchesKey(data,'ctrl+enter')){
+            if(before.length<MAX_PROMPT)editor.handleInput(data);
+          }else if(!matchesKey(data,'enter')){
+            const printable=decodeKittyPrintable(data);
+            const allowed=['backspace','delete','left','right','up','down','home','end'] as const;
+            if(data.length<=MAX_PROMPT&&(printable!==undefined?safeInput(printable):safeInput(data)||allowed.some(key=>matchesKey(data,key))))editor.handleInput(data);
+          }
+          if(!safePrompt(editor.getText()))editor.setText(before);
         }else if(!matchesKey(data,'enter'))edit(composer,data);
       }
     }
