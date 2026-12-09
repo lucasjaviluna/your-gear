@@ -9,6 +9,7 @@ import {runDeveloperCommand} from '../src/developer/commands.ts';
 import {diagnose} from '../src/developer/doctor.ts';
 import {sections,settingsFields,settingsArgs} from '../src/tui/settings-center.ts';
 import {TuiSession,parseLaunch} from '../src/tui/session.ts';
+import {wizardSelected} from '../src/tui/wizard-menu.ts';
 
 test('authentication preference is non-secret, user-only and bound to approved provider',async t=>{
   const root=mkdtempSync(join(tmpdir(),'gear-auth-choice-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
@@ -58,11 +59,33 @@ test('wizard selection requires separate explicit preference approval',async t=>
     if(args[0]==='doctor'){const report=await diagnose(ports,c.signal);p.observe?.({kind:'presentation',data:{kind:'doctor',value:report}});return {exitCode:report.summary.errors?1:0,cleanupFailed:false,cleanupUncertain:false};}
     const result=await runDeveloperCommand(args,ports);return {exitCode:result.exitCode,cleanupFailed:false,cleanupUncertain:false};
   });
-  await s.openWizard();await s.advanceWizard();s.moveWizardAuth();
-  await s.advanceWizard();assert.equal(s.wizard?.step,'auth');assert.equal(calls.length,1);
-  const rejected=s.applyWizardAuth();await new Promise<void>(resolve=>setImmediate(resolve));s.answer(s.gate!.id,'');await rejected;
+  await s.openWizard();await s.chooseWizardAction();
+  assert.equal(s.wizard?.step,'auth');
+  const api=wizardSelected(s.wizard!,s.doctor).items.findIndex(item=>item.id==='api');
+  assert.ok(api>0);
+  s.moveWizardMenu(api);
+  assert.equal(calls.length,1);assert.equal(s.gate,undefined);
   assert.equal(existsSync(agentDir),false);
-  const accepted=s.applyWizardAuth();await new Promise<void>(resolve=>setImmediate(resolve));s.answer(s.gate!.id,'s');await accepted;
+  const waitApproval=async()=>{
+    for(let i=0;i<20&&!s.gate;i++)await new Promise<void>(resolve=>setImmediate(resolve));
+    assert.ok(s.gate);
+    assert.equal(s.gate.spec?.kind,'preference');
+    assert.match(s.gate.description,/facturable/);
+    return s.gate.id;
+  };
+  const rejected=s.chooseWizardAction();
+  assert.equal(s.answer(await waitApproval(),''),true);await rejected;
+  assert.equal(existsSync(agentDir),false);
+  assert.equal(s.wizard?.authChoice,undefined);
+  assert.equal(s.gate,undefined);
+  // A rejected choice cannot be replayed through the old pending-intent path.
+  await s.applyWizardAuth();assert.equal(calls.length,2);
+  // The user explicitly chooses the API option again and receives a fresh gate.
+  const menu=wizardSelected(s.wizard!,s.doctor);
+  s.moveWizardMenu(-menu.index);s.moveWizardMenu(api);
+  assert.equal(calls.length,2);
+  const accepted=s.chooseWizardAction();
+  assert.equal(s.answer(await waitApproval(),'s'),true);await accepted;
   assert.equal(readAuthPreference(agentDir).mode,'api-key');
   assert.equal(s.doctor?.settings?.authentication.apiKeyConfigured,false);
   assert.equal(s.wizard?.authChoice,undefined);

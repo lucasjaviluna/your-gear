@@ -1,7 +1,7 @@
 import type {DoctorReport} from '../developer/doctor.ts';
 import {safeLabel} from '../developer/preferences.ts';
 export type WizardStep='welcome'|'auth'|'model'|'review'|'finish';
-export type WizardState={step:WizardStep;index:number;manual:boolean;providerEditing?:boolean;authChoice?:'pi-subscription'|'api-key';model?:string;error?:string};
+export type WizardState={step:WizardStep;index:number;manual:boolean;providerEditing?:boolean;authChoice?:'pi-subscription'|'api-key';model?:string;error?:string;menuIndex?:number;};
 export function wizardChoices(report?:DoctorReport){
   return [{label:'Automático (catálogo al ejecutar)',value:undefined},...(report?.availableModels??[]).filter(id=>safeLabel(id)).map(id=>({label:id,value:id}))];
 }
