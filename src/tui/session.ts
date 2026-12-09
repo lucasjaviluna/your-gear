@@ -79,6 +79,8 @@ export function safeText(text:string){
   return text.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\p{Cf}]/gu,c=>'\\u{'+c.codePointAt(0)!.toString(16).toUpperCase()+'}');
 }
 export type BufferView={text:string;truncated:boolean};
+export type TranscriptTurn=Readonly<{prompt:string;output:BufferView;executor:BufferView;result:ApplicationResult;failureCode?:string}>;
+export const MAX_TRANSCRIPT_TURNS=8;
 const empty=():BufferView=>({text:'',truncated:false});
 function append(buffer:BufferView,text:string){
   // Bound before projection as well as after projection. Preserve a suffix
@@ -159,6 +161,8 @@ export class TuiSession{
   view:View='session';
   output=empty();executorOutput=empty();diagnostic=empty();queries:Partial<Record<View,BufferView>>={};
   observation=blankObservation();
+  readonly transcript:TranscriptTurn[]=[];
+  transcriptOmitted=0;
   lastPrompt='';notice='Listo. Cada envío inicia una nueva invocación.';
   result?:ApplicationResult;
   assessment?:Payload<'assessment'>;route?:Payload<'route'>;plan?:Payload<'plan'>;planDecision?:Payload<'plan-decision'>;
@@ -180,7 +184,9 @@ export class TuiSession{
   readonly launch:Launch;
   private readonly run:Run;
   private readonly changed:()=>void;
-  constructor(launch:Launch,run:Run,changed:()=>void=()=>{},metricsWindow?:string){
+  private readonly keepTranscript:boolean;
+  constructor(launch:Launch,run:Run,changed:()=>void=()=>{},metricsWindow?:string,keepTranscript=false){
+    this.keepTranscript=keepTranscript;
     this.launch=Object.freeze({...launch,prefix:Object.freeze([...launch.prefix])});
     this.run=run;this.changed=changed;this.windowIndex=preferredWindowIndex(metricsWindow);
   }
@@ -242,6 +248,11 @@ export class TuiSession{
     await this.pending;
   }
   private resetRun(prompt:string){
+    // Local, bounded presentation history only; never fed back into an agent.
+    if(this.keepTranscript&&this.lastPrompt&&this.result){
+      this.transcript.push({prompt:this.lastPrompt,output:{...this.output},executor:{...this.executorOutput},result:{...this.result},failureCode:this.observation.failureCode});
+      if(this.transcript.length>MAX_TRANSCRIPT_TURNS){this.transcript.shift();this.transcriptOmitted++;}
+    }
     this.view='session';this.lastPrompt=safeText(prompt);this.output=empty();this.executorOutput=empty();this.diagnostic=empty();this.observation=blankObservation();this.result=undefined;
     this.showDiagnostics=false;this.assessment=undefined;this.route=undefined;this.plan=undefined;this.planDecision=undefined;this.execution=undefined;this.tests=[];this.verification=undefined;
   }
