@@ -307,3 +307,6 @@ Además del checklist, mantener RAG productivo bloqueado hasta disponer de backe
 
 
 - [Configuración C01–C12](configuration-acceptance.md), [Component Manager G01–G14](component-manager-acceptance.md), [piloto de cierre Hito 3](spikes/milestone-3-closure-pilot.md).
+
+## Anexo UX 2.0 (Hito 11)
+Aplicar [UX pilot](ux-pilot.md) al mismo artefacto exacto. Modo conversacional optativo (`your-gear tui --conversation --auto`); modo previo como control. Ctrl+K abre paleta de navegación y búsqueda (etiquetas slash no son prompts ejecutables). Comparar métricas efímeras con trazas persistidas considerando omisiones y uso desconocido. No marcar YTK como PASS sin promoción y prueba efectiva. El smoke preview no equivale a PTY ni aceptación humana.

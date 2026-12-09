@@ -6,6 +6,8 @@ import {GearFailure} from '../reliability/failure.ts';
 import {sections,settingsFields,createSettingsEditor,settingsArgs,canInherit,type SettingsCenter} from './settings-center.ts';
 import {wizardChoices,wizardSetupArgs,type WizardState} from './wizard.ts';
 import {wizardSelected} from './wizard-menu.ts';
+import {paletteMatches,type PaletteState} from './palette.ts';
+import {SessionMetricsSample} from './session-metrics.ts';
 import {ytkInstallBlockReason} from '../components/install.ts';
 import {validAuthProvider} from '../configuration/authentication.ts';
 
@@ -164,6 +166,9 @@ export class TuiSession{
   view:View='session';
   output=empty();executorOutput=empty();diagnostic=empty();queries:Partial<Record<View,BufferView>>={};
   observation=blankObservation();
+  palette?:PaletteState;
+  liveMetrics=false;
+  readonly sessionMetrics=new SessionMetricsSample();
   readonly transcript:TranscriptTurn[]=[];
   transcriptOmitted=0;
   lastPrompt='';notice='Listo. Cada envío inicia una nueva invocación.';
@@ -195,10 +200,41 @@ export class TuiSession{
   }
   private notify(){try{this.changed();}catch{/* presentation only */}}
   selectNext(delta=1){
-    if(this.gate||this.closed||this.draft||this.preferencesEditing||this.exportEditing||this.settingsCenter||this.wizard)return;
+    if(this.gate||this.closed||this.palette||this.draft||this.preferencesEditing||this.exportEditing||this.settingsCenter||this.wizard)return;
     this.view=views[(views.indexOf(this.view)+delta+views.length)%views.length];this.notify();
   }
   setNotice(message:string){this.notice=message;this.notify();}
+  openPalette(){
+    if(this.closed||this.active||this.gate||this.wizard||this.draft||this.preferencesEditing||this.exportEditing||this.settingsCenter?.editor)return false;
+    this.palette={query:'',index:0};this.notify();return true;
+  }
+  closePalette(){if(this.palette){this.palette=undefined;this.notify();}}
+  filterPalette(query:string){
+    if(!this.palette||query.length>80||query.includes('\n')||safeText(query)!==query)return;
+    this.palette.query=query;this.palette.index=0;this.notify();
+  }
+  movePalette(delta:number){
+    if(!this.palette)return;
+    const count=paletteMatches(this.palette.query).length;
+    this.palette.index=Math.max(0,Math.min(count-1,this.palette.index+delta));this.notify();
+  }
+  choosePalette(){
+    const palette=this.palette;
+    if(!palette||this.active||this.gate||this.closed||this.wizard||this.draft||this.preferencesEditing||this.exportEditing||this.settingsCenter?.editor)return;
+    const command=paletteMatches(palette.query)[palette.index];if(!command)return;
+    this.palette=undefined;this.settingsCenter=undefined;
+    switch(command.id){
+      case 'chat':case 'diagnostics':this.view='session';this.showDiagnostics=command.id==='diagnostics';break;
+      case 'plan':this.view='plan';break;
+      case 'history':case 'recover':this.view='history';this.notify();return this.refresh();
+      case 'live':this.view='metrics';this.liveMetrics=true;break;
+      case 'metrics':this.view='metrics';this.liveMetrics=false;this.notify();return this.refresh();
+      case 'doctor':this.view='settings';this.notify();return this.refresh();
+      case 'settings':this.view='settings';return this.openSettingsCenter(command.section);
+      case 'wizard':return this.openWizard();
+    }
+    this.notify();
+  }
   private ask(kind:Gate['kind'],description:string,signal:AbortSignal,cancel:()=>void,spec?:GateSpec):Promise<string>{
     if(!this.active||this.closed||signal.aborted||signal!==this.controller?.signal)return Promise.resolve('');
     if(this.gate||description.length>MAX_GATE||Buffer.byteLength(description)>MAX_GATE){
@@ -261,16 +297,17 @@ export class TuiSession{
     this.showDiagnostics=false;this.assessment=undefined;this.route=undefined;this.plan=undefined;this.planDecision=undefined;this.execution=undefined;this.tests=[];this.verification=undefined;
   }
   submit(prompt:string){
-    if(this.active||this.gate||this.closed||this.view!=='session')return;
+    if(this.active||this.gate||this.closed||this.palette||this.view!=='session')return;
     let args:readonly string[];
     try{args=promptArgs(this.launch,prompt);}catch{this.setNotice('Solicitud vacía o demasiado extensa.');return;}
     this.resetRun(prompt);
     return this.begin(args,'session');
   }
   refresh(){
-    if(this.active||this.gate||this.closed)return;
+    if(this.active||this.gate||this.closed||this.palette)return;
     if(this.draft||this.preferencesEditing||this.exportEditing||this.settingsCenter?.editor)return;
     if(this.view==='history'){this.history=[];this.historyIndex=0;this.workflow=undefined;this.reconciliation=undefined;return this.query(['workflows'],'history');}
+    if(this.view==='metrics'&&this.liveMetrics){this.notify();return;}
     if(this.view==='metrics'){this.metrics=undefined;this.metricsDetail=false;this.metricsTraceIndex=0;return this.query(['telemetry','report',...this.windowArgs()],'metrics');}
     if(this.view==='settings'){this.settingsError='';this.doctor=undefined;return this.query(['doctor','--json'],'settings');}
     this.setNotice('No hay consulta local para esta vista.');
@@ -478,9 +515,9 @@ export class TuiSession{
     if(!this.wizard||this.wizard.step!=='finish'||this.active||this.gate||this.closed)return;
     this.wizard=undefined;return this.openSettingsCenter();
   }
-  openSettingsCenter(){
+  openSettingsCenter(section=0){
     if(this.closed||this.active||this.gate||this.view!=='settings'||this.preferencesEditing||this.wizard)return;
-    this.settingsCenter={section:0,field:0};this.settingsError='';this.notify();
+    this.settingsCenter={section:Math.max(0,Math.min(sections.length-1,section)),field:0};this.settingsError='';this.notify();
     return this.refresh();
   }
   moveSettingsSection(delta:number){
@@ -618,13 +655,14 @@ export class TuiSession{
   }
   private begin(args:readonly string[],view:View){
     const controller=new AbortController();this.controller=controller;this.active=true;this.cancelling=false;
+    if(view==='session')this.sessionMetrics.start();
     this.notice=view==='session'?'Ejecutando solicitud.':'Consultando '+view+'…';this.notify();
     const observe=(event:ApplicationEvent)=>{
       if(this.controller!==controller||!this.active)return;
       if(event.kind==='text'){
         if(view==='session')append(event.channel==='output'?this.output:this.diagnostic,event.text);
         else append(this.queries[view]!,event.text);
-      }else if(event.kind==='observation'&&view==='session')updateObservation(this.observation,event.event);
+      }else if(event.kind==='observation'&&view==='session'){updateObservation(this.observation,event.event);this.sessionMetrics.observe(event.event);}
       else if(event.kind==='agent-text'&&view==='session')append(this.executorOutput,event.text);
       else if(event.kind==='presentation')this.present(event.data,view);
       // A settled event is informational; actual ownership ends only when the
@@ -648,6 +686,7 @@ export class TuiSession{
       return undefined;
     }).finally(()=>{
       if(this.controller===controller){
+        if(view==='session')this.sessionMetrics.finish();
         this.settleGate?.('');this.gate=undefined;this.active=false;this.cancelling=false;this.controller=undefined;
         this.notify();
       }

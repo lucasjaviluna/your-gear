@@ -258,12 +258,12 @@ RAG productivo sigue bloqueado por backend/auth/retrieval. Propuesta para primer
 | 11.D | ADR y contrato de presentación | Separación y ADR integrados #97; elección final pendiente |
 | 11.E | Conversación, editor, scroll, historial, cancelación | Vista optativa integrada #97; interacción real pendiente |
 | 11.F | Widgets y estado de tarea/modelo/tokens | Proyección y barra compacta integradas #97; validación pendiente |
-| 11.G | Aprobaciones claras y proporcionales | En revisión: ruta/plan en un Enter; gates con efectos reforzados |
-| 11.H | Wizard 2.0 | En revisión: menú guiado, volver/omitir, sin F-keys obligatorias en wizard |
-| 11.I | Component & Memory Manager guiado | En revisión: acciones guiadas y política workspace; promoción YTK pendiente |
-| 11.J | Command palette, Settings y recuperación | Pendiente |
-| 11.K | Observabilidad bajo demanda | Pendiente |
-| 11.L | Validación de producto y candidato instalado | Pendiente |
+| 11.G | Aprobaciones claras y proporcionales | Integrado #98; validación UX pendiente |
+| 11.H | Wizard 2.0 | Integrado #98; validación wizard pendiente |
+| 11.I | Component & Memory Manager guiado | Integrado #98; promoción YTK pendiente |
+| 11.J | Command palette, Settings y recuperación | En revisión: Ctrl+K y búsqueda de secciones |
+| 11.K | Observabilidad bajo demanda | En revisión: muestra efímera de sesión |
+| 11.L | Validación de producto y candidato instalado | Protocolo y smoke offline en revisión; PTY/piloto pendientes |
 
 Orden: completar 11.A y comparar 11.B/11.C antes de decidir 11.D. No cambiar de lenguaje ni adoptar un fork sin evidencia. El core, CLI y gates se conservan. Hitos 3–10 mantienen sus pendientes históricos y se revalidan sobre el candidato nuevo; no se considera cerrada ninguna aceptación por este PR.
 
@@ -274,3 +274,6 @@ Orden: completar 11.A y comparar 11.B/11.C antes de decidir 11.D. No cambiar de 
 
 ## 11.G/H/I — interacción guiada (en revisión)
 #97 integrado (main cf7250a, CI 48224850517 exitoso). Menús con flechas, Enter y Esc, ruta/plan con una confirmación tras vista completa; otros gates conservan protección reforzada. Wizard usa acciones explícitas de dominio; memoria ofrece suspensión/reactivación por proyecto y no ofrece instalación/registro/probe sin pins aprobados. No cambia DB ni política global automáticamente. Ver [Hito 11](milestones/milestone-11.md). Pendientes: confianza independiente y promoción YTK, piloto real y selección final de runtime. Siguiente grupo 11.J/K/L.
+
+## 11.J/K/L — corte final previsto (en revisión)
+#98 mergeado (main fcb3401; CI 48428971366 en ejecución al revisar). Paleta explícita Ctrl+K, búsqueda de secciones, historial y recuperación; prompts slash literales. Muestra efímera acotada de 16 solicitudes, reporte validado por rol/modelo y omisiones explícitas. [Protocolo UX instalado](ux-pilot.md) y smoke offline ampliado. Hito 11 no cerrado: runtime/spikes, YTK, PTY, validación humana y distribución pendientes. No tag/release automático.

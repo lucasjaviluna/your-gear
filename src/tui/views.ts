@@ -51,7 +51,7 @@ export function planLines(s:TuiSession):string[]{
   return lines;
 }
 export function historyLines(s:TuiSession):string[]{
-  const lines=['HISTORIAL · workspace actual','F5 actualizar | ↑↓ seleccionar | F6 detalle | F7 recuperar'];
+  const lines=['HISTORIAL · workspace actual','↑↓ seleccionar | Enter detalle | r recuperar | F5 actualizar'];
   if(!s.history.length)lines.push('Sin workflows observados. F5 para consultar.');
   else{
     const start=Math.max(0,Math.min(s.historyIndex-3,s.history.length-7));
@@ -80,7 +80,7 @@ export function historyLines(s:TuiSession):string[]{
         const r=s.reconciliation;lines.push('Fase '+r.stage+' | posibles efectos '+(r.effectsMayHaveOccurred?'sí':'no registrados'),
           'Baseline: '+(r.baselineAvailable?'disponible':'ausente')+' | archivos no revisados: '+r.unreviewedBaselineFiles,
           ...r.files.map(f=>safeText(f.path)+' · '+f.status),
-          'F8 inicia recuperación con nuevas aprobaciones; no es rollback ni replay.');
+          'Enter inicia recuperación con nuevas aprobaciones; no es rollback ni replay.');
       }else lines.push('Sin reconciliación válida. Esc para volver a seleccionar.');
     }
   }else if(!record&&s.queries.history?.text&&!s.history.length)lines.push(s.queries.history.text);
@@ -88,6 +88,7 @@ export function historyLines(s:TuiSession):string[]{
   return lines;
 }
 export function metricLines(s:TuiSession):string[]{
+  if(s.liveMetrics)return sessionMetricLines(s);
   const days=windows[s.windowIndex],lines=['MÉTRICAS · historial local del usuario',s.metricsDetail?'Detalle de una ejecución · F5 volver a la muestra':'Ventana: '+(days===null?'todos los archivos':days+' días'),
     ...(s.metricsDetail?[]:['↑↓ traza | Enter detalle | F5 actualizar','F6 ventana | F7 JSON | F8 OTLP local | F9 enviar OTLP'])];
   if(s.exportEditing)lines.push('Ingresá endpoint explícito /v1/metrics; el dominio pedirá aprobación.');
@@ -230,4 +231,25 @@ export function gateChoiceLine(s:TuiSession){
   const opts=s.gate&&choices(s.gate);
   if(!opts)return undefined;
   return (s.gateArmed?'Confirmar: ':gateNeedsSecondConfirmation(s.gate!)?'Elegir ↑↓/←→: ':'Elegir ↑↓/←→ · Enter: ')+opts[s.gateChoice].label+' ('+(s.gateChoice+1)+'/'+opts.length+')';
+}
+
+export function sessionMetricLines(s:TuiSession):string[]{
+  const sample=s.sessionMetrics;
+  const lines=['MÉTRICAS · sesión local (no persistida)','Solicitudes finalizadas: '+sample.completed+' · retenidas: '+sample.retained+' · omitidas: '+sample.omitted];
+  if(!sample.retained)return [...lines,'Sin observaciones retenidas; consumo desconocido.','Ctrl+K: volver a conversación o consultar historial.'];
+  try{
+    const r=sample.report(),m=r.modelMetrics;
+    lines.push('Trazas completas válidas: '+m.includedRuns+' · excluidas: '+m.excludedRuns,
+      'Tokens reportados (muestra): '+shown(m.total.reportedTokens),
+      'Total conocido: '+(sample.omitted||m.excludedRuns||m.includedRuns===0?'desconocido':shown(m.total.totalTokens)),
+      'Uso desconocido: '+shown(m.total.unknownUsage)+' · intentos sin uso: '+m.total.missingUsageAttempts,
+      'Intentos: '+m.total.attempts+' · tiempo de intentos: '+shown(m.total.durationMs)+' ms',
+      'MODELOS / ROLES');
+    for(const row of m.byRoleAndModel)lines.push(row.operation+' · '+(row.model?safeText(row.model.provider+'/'+row.model.modelId):'modelo desconocido')+
+      ' · intentos '+row.attempts+' · tokens '+shown(row.totalTokens)+' · '+shown(row.durationMs)+' ms');
+    lines.push('Última solicitud: '+s.observation.elapsedMs+' ms · reintentos '+s.observation.retries,
+      'No incluye consultas de interfaz. No equivale a facturación ni garantiza costo cero.',
+      'Ctrl+K: conversación, historial de métricas o diagnóstico.');
+    return lines;
+  }catch{return [...lines,'Muestra no interpretable; no se estima consumo.'];}
 }
