@@ -69,7 +69,7 @@ test('wizard routes only explicit setup/catalog/doctor and never automatically i
   s.cancelDraft();assert.equal(s.wizard,undefined);
 });
 
-test('wizard YTK action is explicit, blocked by production catalog and skippable',async t=>{
+test('wizard YTK preflight explains blocked installation without invoking component and remains skippable',async t=>{
   const root=mkdtempSync(join(tmpdir(),'gear-wizard-component-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
   const agentDir=join(root,'user'),calls:string[][]=[];
   const s=new TuiSession(parseLaunch([]),async(args,p,c)=>{
@@ -80,9 +80,13 @@ test('wizard YTK action is explicit, blocked by production catalog and skippable
     return {exitCode:result.exitCode,cleanupFailed:false,cleanupUncertain:false};
   });
   await s.openWizard();s.wizard!.step='finish';
+  const frame=renderShell(s,100,24,{title:'YOUR GEAR',workspace:'fixture',inputLine:'> ',color:false}).lines.join('\n');
+  assert.match(frame,/Instalación YTK no disponible/);
+  assert.doesNotMatch(frame,/F8 instalar|F8: instalar/);
   await s.wizardInstallYtk();
   assert.match(s.wizard?.error??'',/release compatible|Plataforma no soportada/);
-  assert.deepEqual(calls,[['doctor','--json'],['component','install','ytk-memory']]);
+  assert.match(s.wizard?.error??'',/Enter: continuar sin instalar/);
+  assert.deepEqual(calls,[['doctor','--json']]);
   assert.equal(existsSync(agentDir),false);
   await s.advanceWizard();assert.equal(s.view,'session');assert.equal(s.wizard,undefined);
 });

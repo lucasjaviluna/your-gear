@@ -12,6 +12,14 @@ export type ApprovedRelease=Readonly<{version:string;trust:ReleaseTrust;binarySh
 /** Distributor-controlled, not a setting. No production key/version approved yet.
  * Never populate this from a downloaded .pub, workspace or environment. */
 export function approvedYtkRelease(_version?:string):ApprovedRelease|undefined{return undefined;}
+/** Read-only preflight shared by UI and installer. No trust is inferred from published assets. */
+export function ytkInstallBlockReason(platform:string=process.platform,arch:string=process.arch,approval:ApprovedRelease|undefined=approvedYtkRelease()):string|undefined{
+  const catalog=ytkCatalog(platform,arch,approval?.version);
+  if(!catalog.target)return 'Plataforma no soportada por el catálogo.';
+  if(!approval||approval.version!==catalog.version||!/^[a-f0-9]{64}$/.test(approval.trust.publicKeySha256))
+    return 'Falta release compatible y raíz de confianza independiente aprobada.';
+  return undefined;
+}
 type Options={agentDir:string;signal:AbortSignal;interactive:boolean;
   approve:(description:string)=>Promise<boolean>;onPhase?:(phase:InstallPhase)=>void};
 const failure=()=>new Error('Instalación YTK bloqueada: slot ocupado, ruta insegura, cancelación o error de publicación.');
@@ -24,9 +32,8 @@ const sha=(b:Uint8Array)=>createHash('sha256').update(b).digest('hex');
  * enter it from production. Injected approvals/transport are for tests only. */
 export async function installYtk(options:Options,approval:ApprovedRelease|undefined=approvedYtkRelease(),hop?:ReleaseHop){
   const catalog=ytkCatalog(process.platform,process.arch,approval?.version),target=catalog.target;
-  if(!target)return {status:'blocked' as const,reason:'Plataforma no soportada por el catálogo.'};
-  if(!approval||approval.version!==catalog.version||!/^[a-f0-9]{64}$/.test(approval.trust.publicKeySha256))
-    return {status:'blocked' as const,reason:'Falta release compatible y raíz de confianza independiente aprobada.'};
+  const blocked=ytkInstallBlockReason(process.platform,process.arch,approval);
+  if(blocked||!target||!approval)return {status:'blocked' as const,reason:blocked??'Falta release compatible y raíz de confianza independiente aprobada.'};
   const trust={publicKeySha256:approval.trust.publicKeySha256};
   if(!options.interactive)return {status:'blocked' as const,reason:'Instalación requiere aprobación interactiva.'};
   const {agentDir,signal}=options;

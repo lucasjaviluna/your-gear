@@ -5,6 +5,7 @@ import type {TelemetryEvent} from '../telemetry/events.ts';
 import {GearFailure} from '../reliability/failure.ts';
 import {sections,settingsFields,createSettingsEditor,settingsArgs,canInherit,type SettingsCenter} from './settings-center.ts';
 import {wizardChoices,wizardSetupArgs,type WizardState} from './wizard.ts';
+import {ytkInstallBlockReason} from '../components/install.ts';
 import {validAuthProvider} from '../configuration/authentication.ts';
 
 export const views=['session','plan','history','metrics','settings'] as const;
@@ -373,11 +374,13 @@ export class TuiSession{
   async wizardInstallYtk(){
     const w=this.wizard;if(!w||w.step!=='finish'||this.active||this.gate||this.closed)return;
     w.error=undefined;this.componentInstall=undefined;this.componentPhase=undefined;
+    const blocked=ytkInstallBlockReason();
+    if(blocked){w.error=blocked+' Enter: continuar sin instalar. F7: configuración.';this.notify();return;}
     const result=await this.query(['component','install','ytk-memory'],'settings');
     if(this.closed||this.wizard!==w)return result;
     const observed=this.componentInstall as Payload<'component-install'>|undefined;
-    if(observed?.status==='blocked')w.error=observed.reason;
-    else if(result?.exitCode!==0)w.error='Instalación no aplicada. F8 reintenta; Enter continúa sin memoria.';
+    if(observed?.status==='blocked')w.error=observed.reason+' Enter: continuar sin instalar. F7: configuración.';
+    else if(result?.exitCode!==0)w.error='Instalación no confirmada. F5: diagnóstico; F7: configuración; Enter: continuar sin instalar. Revisá el estado antes de reintentar.';
     else{await this.wizardDiagnostic();this.setNotice('Binario instalado; registro y activación separados.');}
     this.notify();return result;
   }
@@ -387,8 +390,8 @@ export class TuiSession{
     const result=await this.query(['component','register','ytk-memory'],'settings');
     if(this.closed||this.wizard!==w)return result;
     const observed=this.componentRegistration as Payload<'component-registration'>|undefined;
-    if(observed?.status==='blocked')w.error=observed.reason;
-    else if(result?.exitCode!==0)w.error='Registro no confirmado. Revisá la base; Enter continúa sin configurar.';
+    if(observed?.status==='blocked')w.error=observed.reason+' Enter: continuar sin configurar. F7: configuración.';
+    else if(result?.exitCode!==0)w.error='Registro no confirmado. F5: diagnóstico; F7: configuración; Enter: continuar sin configurar.';
     else{await this.wizardDiagnostic();this.setNotice('Registro guardado; probe MCP separado en Settings.');}
     this.notify();return result;
   }
