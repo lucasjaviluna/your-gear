@@ -28,13 +28,16 @@ test('conversation shows observed usage, missing data and full width; legacy and
   const session=new TuiSession(parseLaunch([]),async(_args,p)=>{
     const telemetry=createTelemetry('direct',event=>p.observe?.({kind:'observation',event}));
     telemetry.operation({operation:'direct',status:'started',attempt:1});
-    telemetry.operation({operation:'direct',status:'completed',attempt:1,durationMs:2,usage:{reportedTokens:7,unknownUsage:1,messages:1}});
+    telemetry.operation({operation:'direct',status:'completed',attempt:1,durationMs:2,usage:{reportedTokens:7,unknownUsage:1,messages:2}});
     p.observe?.({kind:'text',channel:'output',text:Array.from({length:100},(_,i)=>'fila '+i).join('\n')});
     telemetry.finish({...done,abortedDuringWork:false});
     return done;
   },()=>{},undefined,true);
   assert.match(conversationProjection(session).status,/Tokens reportados: \?/);
   await session.submit('hola');
+  assert.equal(session.observation.reportedTokens,7);
+  assert.equal(session.observation.unknownUsage,1);
+  assert.equal(session.observation.missingUsage,0);
   assert.match(conversationProjection(session).status,/Tokens reportados: 7 \(parcial\)/);
   for(const width of [40,80,120,240]){
     for(const height of [12,24,60]){
