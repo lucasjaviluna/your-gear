@@ -2,6 +2,7 @@ import {truncateToWidth,visibleWidth,wrapTextWithAnsi} from '@earendil-works/pi-
 import {planLines,historyLines,metricLines,settingsLines,gateTitle,gateChoiceLine} from './views.ts';
 import {safeText,views,type TuiSession} from './session.ts';
 import {conversationProjection} from './conversation.ts';
+import {paletteMatches} from './palette.ts';
 
 export const MIN_COLS=40,MIN_ROWS=12;
 const graphemes=new Intl.Segmenter(undefined,{granularity:'grapheme'});
@@ -24,7 +25,7 @@ export function gateLines(text:string,width:number){
   }
   return lines;
 }
-type Options={title:string;workspace:string;inputLine:string;offset?:number;gateOffset?:number;color?:boolean;conversation?:boolean;editorLines?:readonly string[]};
+type Options={title:string;workspace:string;inputLine:string;offset?:number;gateOffset?:number;color?:boolean;conversation?:boolean;editorLines?:readonly string[];paletteInput?:string};
 const fit=(text:string,width:number)=>truncateToWidth(text,Math.max(0,width),'');
 const pad=(text:string,width:number)=>{const x=fit(text,width);return x+' '.repeat(Math.max(0,width-visibleWidth(x)));};
 const labels={session:'Sesión',plan:'Plan',history:'Historial',metrics:'Métricas',settings:'Config'};
@@ -71,6 +72,17 @@ export function renderShell(session:TuiSession,columns:number,rows:number,option
       sep,...content,sep,fit('Vista '+(offset+1)+'-'+Math.min(lines.length,offset+page)+' / '+lines.length+' · PgUp/PgDn',width),
       fit((gateChoiceLine(session)??options.inputLine)+(offset<maxOffset?' · revisar hasta final':''),width),fit(width<65?'PgUp/Dn | ↑↓/←→ | Enter | Esc: no':'PgUp/PgDn: revisar | ↑↓/←→: elegir | Enter: confirmar | Esc: no',width)],offset,maxOffset};
   }
+  if(session.palette){
+    const matches=paletteMatches(session.palette.query),page=height-6;
+    const start=Math.max(0,Math.min(session.palette.index-Math.floor(page/2),Math.max(0,matches.length-page)));
+    const body=Array.from({length:page},(_,i)=>{
+      const command=matches[start+i];
+      return command?fit((start+i===session.palette!.index?'› ':'  ')+command.label,width):'';
+    });
+    if(!matches.length)body[0]=fit('Sin resultados. Editá la búsqueda.',width);
+    return {lines:[paint(header,36),fit('COMANDOS · buscar por nombre o sección',width),fit(options.paletteInput??'> '+session.palette.query,width),sep,...body,
+      fit(matches.length+' opciones · ↑↓ elegir · Enter abrir',width),fit('Esc volver · No ejecuta comandos de shell',width)],offset:0,maxOffset:0};
+  }
   if(options.conversation&&session.view==='session'){
     const projection=conversationProjection(session);
     const editor=session.active?['Trabajo activo: Ctrl+C solicita cancelación.']:(options.editorLines?.length?options.editorLines:[options.inputLine]);
@@ -81,7 +93,7 @@ export function renderShell(session:TuiSession,columns:number,rows:number,option
     const body=Array.from({length:page},(_,i)=>fit(lines[offset+i]??'',width));
     return {lines:[paint(fit(header+' · Conversación experimental',width),36),fit(projection.task,width),sep,...body,
       fit(projection.status,width),...visibleEditor.map(line=>fit(line,width)),
-      fit('Enter enviar | Alt+Enter línea | PgUp/Dn historial | Tab vistas | Ctrl+C',width)],offset,maxOffset};
+      fit(width<75?'Ctrl+K comandos | Enter | PgUp/Dn':'Ctrl+K comandos | Enter enviar | Alt+Enter línea | PgUp/Dn | Ctrl+C',width)],offset,maxOffset};
   }
   const content=shellContent(session,width),o=session.observation;
   const page=height-6,maxOffset=Math.max(0,content.lines.length-page),offset=Math.max(0,Math.min(maxOffset,options.offset??(session.settingsCenter||session.wizard?0:maxOffset)));
@@ -94,6 +106,6 @@ export function renderShell(session:TuiSession,columns:number,rows:number,option
   const navLine=views.map(v=>v===session.view?'['+labels[v]+']':labels[v]).join(' ');
   const status=(session.active?'ACTIVO':'LISTO')+' · '+session.notice+(o.gap?' · eventos incompletos':'');
   return {lines:[paint(header,36),fit(navLine,width),sep,...body,fit(status,width),
-    fit(session.active?'Trabajo activo: Ctrl+C solicita cancelación.':session.view==='session'||session.preferencesEditing||session.exportEditing||session.draft&&session.draft.step!=='ready'?options.inputLine:session.view==='history'?'↑↓ selección | F6 detalle | F7 recuperar | F8 iniciar':session.view==='metrics'?(session.metricsDetail?'F5 volver a muestra':'↑↓ traza | Enter detalle | F6 ventana | F7 JSON | F8 OTLP | F9 enviar'):session.view==='settings'?(session.wizard?((session.wizard.step==='model'&&session.wizard.manual||session.wizard.step==='auth'&&session.wizard.providerEditing)?options.inputLine:'↑↓ elegir | Enter | Esc volver'):session.settingsCenter?.editor?(session.settingsCenter.editor.choices.length?('←→ '+safeText(session.settingsCenter.editor.choices[session.settingsCenter.editor.index])+' | Enter | Esc'):options.inputLine):session.settingsCenter?'←→ sección | ↑↓ opción | Enter | Esc':'F7 Settings Center | F9 Wizard'):'PgUp/PgDn: revisar plan y evidencia',width),
-    fit(width<70?'Ctrl+C: cancelar/salir | Tab | PgUp/PgDn':'Tab: vistas | PgUp/PgDn | F5: consulta | F10: salir | Ctrl+C: cancelar',width)],offset,maxOffset};
+    fit(session.active?'Trabajo activo: Ctrl+C solicita cancelación.':session.view==='session'||session.preferencesEditing||session.exportEditing||session.draft&&session.draft.step!=='ready'?options.inputLine:session.view==='history'?'↑↓ selección | Enter detalle | r recuperar':session.view==='metrics'?(session.liveMetrics?'Ctrl+K: comandos | PgUp/PgDn: revisar':session.metricsDetail?'F5 volver a muestra':'↑↓ traza | Enter detalle | F6 ventana | F7 JSON | F8 OTLP | F9 enviar'):session.view==='settings'?(session.wizard?((session.wizard.step==='model'&&session.wizard.manual||session.wizard.step==='auth'&&session.wizard.providerEditing)?options.inputLine:'↑↓ elegir | Enter | Esc volver'):session.settingsCenter?.editor?(session.settingsCenter.editor.choices.length?('←→ '+safeText(session.settingsCenter.editor.choices[session.settingsCenter.editor.index])+' | Enter | Esc'):options.inputLine):session.settingsCenter?'←→ sección | ↑↓ opción | Enter | Esc':'F7 Settings Center | F9 Wizard'):'PgUp/PgDn: revisar plan y evidencia',width),
+    fit(width<70?'Ctrl+K comandos | Tab | PgUp/PgDn':'Ctrl+K comandos | Tab vistas | PgUp/PgDn | F5 consulta | Ctrl+C cancelar',width)],offset,maxOffset};
 }
