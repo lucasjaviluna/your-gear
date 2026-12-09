@@ -184,7 +184,9 @@ export class TuiSession{
   readonly launch:Launch;
   private readonly run:Run;
   private readonly changed:()=>void;
-  constructor(launch:Launch,run:Run,changed:()=>void=()=>{},metricsWindow?:string,private readonly keepTranscript=false){
+  private readonly keepTranscript:boolean;
+  constructor(launch:Launch,run:Run,changed:()=>void=()=>{},metricsWindow?:string,keepTranscript=false){
+    this.keepTranscript=keepTranscript;
     this.launch=Object.freeze({...launch,prefix:Object.freeze([...launch.prefix])});
     this.run=run;this.changed=changed;this.windowIndex=preferredWindowIndex(metricsWindow);
   }
