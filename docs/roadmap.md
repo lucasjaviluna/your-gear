@@ -277,3 +277,6 @@ Orden: completar 11.A y comparar 11.B/11.C antes de decidir 11.D. No cambiar de 
 
 ## 11.J/K/L — corte final previsto (en revisión)
 #98 mergeado (main fcb3401; CI 48428971366 en ejecución al revisar). Paleta explícita Ctrl+K, búsqueda de secciones, historial y recuperación; prompts slash literales. Muestra efímera acotada de 16 solicitudes, reporte validado por rol/modelo y omisiones explícitas. [Protocolo UX instalado](ux-pilot.md) y smoke offline ampliado. Hito 11 no cerrado: runtime/spikes, YTK, PTY, validación humana y distribución pendientes. No tag/release automático.
+
+### Promoción YTK 0.1.14 — evidencia previa
+Raíz de confianza confirmada por el titular, SHA-256 `9719f27be374283cbf64ab1c7d9ea0a0d17d95c1ed2993c9c88f71261c13b772`. Job de evidencia sobre los binarios publicados en Linux x64, Windows x64 y macOS arm64 (firma, hash, instalación, contratos de almacenamiento y MCP). Pendiente CI completo y revisión por target. No activar catálogo ni pins hasta contar con hashes y resultados; update/rollback exige segunda versión aprobada. Después, PR de promoción y candidato RC2.

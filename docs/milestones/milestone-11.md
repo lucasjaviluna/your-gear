@@ -39,3 +39,6 @@ Por decisión del usuario: #96 = 11.A/B/C; siguientes PRs = 11.D/E/F, 11.G/H/I, 
 
 ## 11.J/K/L — paleta, métricas y validación
 #98 mergeado en fcb3401; CI 48428971366 en ejecución al revisar. Ctrl+K abre menú buscable con etiquetas slash (no se interpretan prompts slash; no shell). Settings por sección, recuperación por historial, Enter detalle, r recuperación y Enter inicia tras reconciliación, con gates existentes. Muestra de sesión no persistida: hasta 16 runs, 1024 eventos y 256 KiB por run; omisiones explícitas, validador de trazas existente, consultas UI excluidas. /session-metrics y /metrics son opciones de paleta. [UX pilot](../ux-pilot.md) complementa P/C/G y smoke instalado del preview. No acredita PTY ni piloto, no publica candidato ni cierra hito.
+
+### Avance de 11.A/I — confianza YTK
+El titular confirmó la clave pública, validada contra la huella del release 0.1.14. Se añade evidencia reproducible sobre assets publicados; falta revisar los resultados por plataforma antes de promover. Ver [aceptación Component Manager](../component-manager-acceptance.md). El catálogo sigue cerrado hasta ese PR; no confundir fixture con producción.

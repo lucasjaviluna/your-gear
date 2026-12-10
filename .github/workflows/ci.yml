@@ -157,3 +157,24 @@ jobs:
           npm run test:component-native -- (Join-Path $env:GITHUB_WORKSPACE "ytk/native/ytk-memory") (Join-Path $env:RUNNER_TEMP "ytk-release-helper$suffix")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # Never publish fixture assets, logs with private paths, or trust pins.
+
+  published-ytk-evidence:
+    name: Published YTK 0.1.14 evidence
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - name: Verify published release and exercise actual native contracts
+        run: node scripts/verify-published-ytk.mjs
+      # No secrets, model account, publishing or promotion. Only reviewed evidence.

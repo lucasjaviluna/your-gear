@@ -53,3 +53,11 @@ Readiness separa:
 - ytk-recovery y demás requisitos anteriores: conservan su alcance.
 
 G queda abierto hasta CI, promoción y piloto PASS. No existe permiso de distribución automática; la decisión final del readiness sigue siendo humana.
+
+## Evidencia de promoción v0.1.14 — primera versión
+
+El titular proporcionó directamente la clave pública Ed25519 `46c0ef6d2611cb5200bd048a5e3a495a7758eddc14c38b30989f1bfce50d3d3a` el 9/12/2026. SHA-256 de sus 32 bytes decodificados: `9719f27be374283cbf64ab1c7d9ea0a0d17d95c1ed2993c9c88f71261c13b772`; coincide con la nota del release v0.1.14 (commit fuente declarado dc40ebedac01053cde72c1f02df408ba23222a57). No se tomó la clave de los assets. La aprobación de la raíz no constituye aprobación del binario.
+
+Nuevo job **Published YTK 0.1.14 evidence** ejecuta el verificador y el instalador de Gear sobre los artefactos publicados por HTTPS, con la raíz confirmada. En los tres targets se verifica firma, hash de archivo, extracción, hash de binario, rechazo/instalación y no overwrite, init/storage-doctor/registro, MCP real con datos sintéticos, aislamiento, suspensión, reactivación, backup/restore y reuse. Al completar, imprime `YTK_RELEASE_EVIDENCE` con los hashes y fases. No se publica ni se autoaprueba. No usa clave privada, credenciales de modelos ni datos reales.
+
+**Pendiente:** obtener CI verde del commit exacto y revisar los tres registros antes de incorporar hashes al catálogo y a los pins nativos en otro PR. No se pudo descargar directamente desde el entorno de revisión (sin acceso de red); por ello no se inventan hashes ni se activa instalación ahora. Una sola versión no acredita update/rollback ni migración entre esquemas; mantener esas transiciones bloqueadas. Tras promoción, convertir las pruebas que esperan catálogo vacío en pruebas explícitas de fail-closed con pin ausente/inválido, conservar fixtures independientes y revalidar TUI/Doctor y candidato instalado.
